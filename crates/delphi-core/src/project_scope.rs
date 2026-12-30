@@ -18,7 +18,11 @@ pub struct ProjectId(String);
 impl ProjectId {
     pub fn parse(s: &str) -> Result<ProjectId, String> {
         let hex = s.len() == 32 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        if s == DEFAULT_PROJECT || hex { Ok(ProjectId(s.to_string())) } else { Err(format!("`{}` is not a project id", s.chars().take(40).collect::<String>())) }
+        if s == DEFAULT_PROJECT || hex {
+            Ok(ProjectId(s.to_string()))
+        } else {
+            Err(format!("`{}` is not a project id", s.chars().take(40).collect::<String>()))
+        }
     }
 
     pub fn default_project() -> ProjectId {
@@ -147,14 +151,16 @@ pub fn mount_location(root: &Path) -> bool {
 
 /// How one marker on the walk is classified (`specs/058` §23.3.1, rows in order). `None` is "leaves the path rule" (rows 2 and 3).
 fn classify(dir: &Path, cwd: &Path, this_ws: &str, every: &BTreeMap<String, Vec<(String, PathBuf)>>) -> Option<Held> {
-    use crate::project_marker::{Marker, read};
+    use crate::project_marker::{read, Marker};
     let held = |kind, id: Option<&str>, workspace: Option<&str>, recorded: Option<&Path>, why: String| {
         Some(Held { kind, id: id.map(String::from), workspace: workspace.map(String::from), marker_dir: dir.to_path_buf(), why, recorded: recorded.map(Path::to_path_buf), spelling: false })
     };
     let id = match read(dir) {
         Marker::Absent => return None,
         // Row 1: malformed holds the folder.
-        Marker::Bad(p) => return held(HeldKind::Ambiguous, None, None, None, format!("the .delphi-project file in {} cannot be used: {p}", dir.display())),
+        Marker::Bad(p) => {
+            return held(HeldKind::Ambiguous, None, None, None, format!("the .delphi-project file in {} cannot be used: {p}", dir.display()));
+        }
         Marker::Id(id) => id,
     };
     // Row 2: an id registered nowhere in this home.
@@ -173,11 +179,7 @@ fn classify(dir: &Path, cwd: &Path, this_ws: &str, every: &BTreeMap<String, Vec<
         return held(HeldKind::Copy, Some(&id), Some(w), Some(root), format!("{} is a copy of the project registered at {} (workspace {w})", dir.display(), root.display()));
     }
     // Row 6: every recorded root is gone, its parent is a readable directory and it is not an absent mount location.
-    let gone = |root: &Path| {
-        matches!(std::fs::symlink_metadata(root), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-            && root.parent().is_some_and(|p| std::fs::read_dir(p).is_ok())
-            && !mount_location(root)
-    };
+    let gone = |root: &Path| matches!(std::fs::symlink_metadata(root), Err(e) if e.kind() == std::io::ErrorKind::NotFound) && root.parent().is_some_and(|p| std::fs::read_dir(p).is_ok()) && !mount_location(root);
     if records.iter().all(|(_, root)| gone(root)) {
         let (w, root) = &records[0];
         return held(HeldKind::Moved, Some(&id), Some(w), Some(root), format!("project {id} is registered at {} (workspace {w}), which is gone", root.display()));
@@ -247,7 +249,11 @@ fn read_list(path: &Path) -> std::io::Result<Vec<u8>> {
     }
     let mut out = Vec::new();
     f.take(LIST_MAX + 1).read_to_end(&mut out)?;
-    if out.len() as u64 > LIST_MAX { Err(refused("it is too large")) } else { Ok(out) }
+    if out.len() as u64 > LIST_MAX {
+        Err(refused("it is too large"))
+    } else {
+        Ok(out)
+    }
 }
 
 /// A list of projects that can be trusted, from its bytes: of a schema this build knows, each entry under its own id.
@@ -298,11 +304,15 @@ pub struct ProjectEntry {
 
 /// `(name, root)` of every registered project, by name; the name is the display name, else the directory's. Empty when the registry cannot be trusted.
 pub fn project_list(ws_dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(text) = read_list(&ws_dir.join("local/projects.json")) else { return Vec::new() };
+    let Ok(text) = read_list(&ws_dir.join("local/projects.json")) else {
+        return Vec::new();
+    };
     if registry(ws_dir).is_err() {
         return Vec::new();
     }
-    let Ok(reg) = serde_json::from_slice::<Registry>(&text) else { return Vec::new() };
+    let Ok(reg) = serde_json::from_slice::<Registry>(&text) else {
+        return Vec::new();
+    };
     let mut out: Vec<(String, PathBuf)> = reg
         .projects
         .into_values()
@@ -341,7 +351,14 @@ pub fn entries_of(bytes: &[u8]) -> Result<Vec<ProjectEntry>, String> {
 /// folders above it as far as they are needed to differ (`work/clients`). Projects in one parent folder show their own folder's name too.
 /// `None` for a name no other project has.
 pub fn told_apart(entries: &[ProjectEntry]) -> std::collections::BTreeMap<String, Option<String>> {
-    let folders = |p: &Path| p.components().filter_map(|c| match c { std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()), _ => None }).collect::<Vec<_>>();
+    let folders = |p: &Path| {
+        p.components()
+            .filter_map(|c| match c {
+                std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
     let distinct = |v: &[String]| v.iter().collect::<std::collections::BTreeSet<_>>().len() == v.len();
     entries
         .iter()
@@ -397,7 +414,9 @@ fn path_rule(ws_dir: &Path, cwd: &Path) -> Active {
     if records.is_empty() {
         return chosen(ProjectId::default_project());
     }
-    let Ok(cwd) = std::fs::canonicalize(cwd) else { return closed(format!("the directory {} cannot be resolved", cwd.display())) };
+    let Ok(cwd) = std::fs::canonicalize(cwd) else {
+        return closed(format!("the directory {} cannot be resolved", cwd.display()));
+    };
     let depth = |p: &Path| p.components().count();
     let Some(best) = records.iter().filter(|(_, root)| cwd.starts_with(root)).map(|(_, root)| depth(root)).max() else {
         return chosen(ProjectId::default_project());
@@ -477,14 +496,18 @@ pub fn admit_checked(ws_dir: &Path, launch_cwd: &Path, candidate: Candidate<'_>)
             match std::fs::canonicalize(p) {
                 // The candidate itself must be a directory: a file would resolve to its project's root. The canonical path must be
                 // valid UTF-8: the daemon link carries a folder as text and would otherwise rewrite it into another spelling.
-                Ok(c) if c.to_str().is_none() => return (Admission::Home(Refusal::NotAdmitted), None),
+                Ok(c) if c.to_str().is_none() => {
+                    return (Admission::Home(Refusal::NotAdmitted), None);
+                }
                 Ok(c) if c.is_dir() => c,
                 Ok(_) => return (Admission::Home(Refusal::NotAdmitted), None),
                 Err(_) => return (Admission::Home(Refusal::Stale), None),
             }
         }
         Candidate::Project(id) => match project_root(ws_dir, id).and_then(|r| std::fs::canonicalize(r).ok()) {
-            Some(root) if root.to_str().is_none() => return (Admission::Home(Refusal::NotAdmitted), None),
+            Some(root) if root.to_str().is_none() => {
+                return (Admission::Home(Refusal::NotAdmitted), None);
+            }
             Some(root) => root,
             None => return (Admission::Home(Refusal::Stale), None),
         },

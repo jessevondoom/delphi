@@ -100,15 +100,17 @@ impl Collector {
         }
     }
 
-    /// Render the slice as a Markdown table with column letters and row numbers.
-    pub fn render(&self, title: &str, hint: Option<&str>) -> (String, Vec<String>) {
+    /// Render the slice as a Markdown table with column letters and row numbers. The last answer says whether rows, columns or the ends
+    /// of cells beyond it were left out.
+    pub fn render(&self, title: &str, hint: Option<&str>) -> (String, Vec<String>, bool) {
         let r = self.range.unwrap_or(Range::rows(1, DEFAULT_ROWS));
         let mut loss = vec![];
         let last = if self.max_row == 0 { String::new() } else { format!(" · last cell {}{}", col_letters(self.max_col), self.max_row) };
-        let mut out = format!("{} ({} row{} × {} column{}{}{})\n", title, self.max_row, if self.max_row == 1 { "" } else { "s" }, self.max_col, if self.max_col == 1 { "" } else { "s" }, last, hint.map(|h| format!(" · {}", h)).unwrap_or_default());
+        let mut out =
+            format!("{} ({} row{} × {} column{}{}{})\n", title, self.max_row, if self.max_row == 1 { "" } else { "s" }, self.max_col, if self.max_col == 1 { "" } else { "s" }, last, hint.map(|h| format!(" · {}", h)).unwrap_or_default());
         if self.cell_count == 0 {
             out.push_str("(empty)\n");
-            return (out, loss);
+            return (out, loss, false);
         }
         let c1 = r.c1.max(1);
         let c2 = r.c2.min(self.max_col).min(c1.saturating_add(MAX_COLS - 1));
@@ -117,7 +119,7 @@ impl Collector {
         }
         let r_last = r.r2.min(self.max_row);
         if r.r1 > 1 && !self.header.is_empty() {
-            let h: Vec<String> = self.header.iter().filter(|(c, _)| **c >= c1 && **c <= c2).map(|(c, v)| format!("{}={}", col_letters(*c), clip(v))).collect();
+            let h: Vec<String> = self.header.iter().filter(|(c, _)| **c >= c1 && **c <= c2).map(|(c, v)| format!("{}={}", col_letters(*c), clip(v).0)).collect();
             out.push_str(&format!("Header (row 1): {}\n", h.join(", ")));
         }
         out.push_str("| row |");
@@ -129,30 +131,37 @@ impl Collector {
             out.push_str("---|");
         }
         out.push('\n');
+        let mut clipped = 0;
         for row in r.r1..=r_last {
             if self.cells.range((row, 0)..(row + 1, 0)).next().is_none() {
                 continue;
             }
             out.push_str(&format!("| {} |", row));
             for c in c1..=c2 {
-                out.push_str(&format!(" {} |", self.cells.get(&(row, c)).map(|v| clip(v)).unwrap_or_default()));
+                let (cell, cut) = self.cells.get(&(row, c)).map(|v| clip(v)).unwrap_or_default();
+                clipped += cut as usize;
+                out.push_str(&format!(" {} |", cell));
             }
             out.push('\n');
         }
         if r_last < self.max_row {
             out.push_str(&format!("(rows {}-{} of {} shown; pass range, for example `A{}:{}{}`)\n", r.r1, r_last, self.max_row, r_last + 1, col_letters(self.max_col), (r_last + DEFAULT_ROWS).min(self.max_row)));
         }
-        (out, loss)
+        if clipped > 0 {
+            loss.push(format!("{} has {} cell(s) cut at {} characters", title, clipped, MAX_CELL));
+        }
+        (out, loss, clipped > 0 || c2 < self.max_col || r_last < self.max_row)
     }
 }
 
-fn clip(v: &str) -> String {
+/// A cell as it is shown, and whether its end was cut off.
+fn clip(v: &str) -> (String, bool) {
     let flat: String = v.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().replace('|', "\\|");
     let flat = flat.trim();
     if flat.chars().count() > MAX_CELL {
-        format!("{}…", flat.chars().take(MAX_CELL).collect::<String>())
+        (format!("{}…", flat.chars().take(MAX_CELL).collect::<String>()), true)
     } else {
-        flat.to_string()
+        (flat.to_string(), false)
     }
 }
 
@@ -190,7 +199,7 @@ mod tests {
                 c.push(r, col, if r == 1 { format!("h{}", col) } else { format!("v{}-{}", r, col) });
             }
         }
-        let (t, loss) = c.render("Sheet1", None);
+        let (t, loss, _) = c.render("Sheet1", None);
         assert!(t.starts_with("Sheet1 (10 rows × 3 columns · last cell C10)"), "{}", t);
         assert!(t.contains("Header (row 1): A=h1, B=h2, C=h3") && t.contains("| 3 | v3-1 | v3-2 | v3-3 |") && t.contains("| 4 |"), "{}", t);
         assert!(!t.contains("| 5 |") && t.contains("rows 3-4 of 10 shown"), "{}", t);
@@ -203,7 +212,7 @@ mod tests {
         for col in 1..=60u32 {
             c.push(1, col, format!("c{}", col));
         }
-        let (t, loss) = c.render("S", None);
+        let (t, loss, _) = c.render("S", None);
         assert!(t.contains(" AN |") && !t.contains(" AO |"), "{}", t);
         assert!(loss[0].contains("60 columns"), "{:?}", loss);
     }
@@ -213,13 +222,13 @@ mod tests {
         let mut c = Collector::new(Range::rows(1, 5));
         c.push(1, 1, "a|b\nc".into());
         c.push(1, 2, "x".repeat(500));
-        let (t, _) = c.render("S", None);
+        let (t, ..) = c.render("S", None);
         assert!(t.contains("a\\|b c") && t.contains('…') && !t.contains(&"x".repeat(250)), "{}", t);
     }
 
     #[test]
     fn an_empty_table_says_so() {
-        let (t, _) = Collector::new(Range::rows(1, 5)).render("S", None);
+        let (t, ..) = Collector::new(Range::rows(1, 5)).render("S", None);
         assert!(t.contains("(empty)"));
     }
 }

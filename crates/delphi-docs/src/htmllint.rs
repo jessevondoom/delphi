@@ -24,21 +24,71 @@ use crate::xml::{attr, Ev};
 /// The audited runtime, shipped in the binary. A script identical to it gets the runtime profile.
 pub const RUNTIME_JS: &str = include_str!("runtime.js");
 
-const FORBIDDEN_TAGS: &[&str] = &[
-    "link", "iframe", "frame", "frameset", "object", "embed", "applet", "base", "form", "img", "picture", "source", "track", "audio", "video", "portal", "foreignobject", "use", "image", "animate", "set", "animatemotion",
-];
+const FORBIDDEN_TAGS: &[&str] =
+    &["link", "iframe", "frame", "frameset", "object", "embed", "applet", "base", "form", "img", "picture", "source", "track", "audio", "video", "portal", "foreignobject", "use", "image", "animate", "set", "animatemotion"];
 /// Attributes that carry an address. Only `href="#anchor"` is allowed.
-const URL_ATTRS: &[&str] = &[
-    "href", "src", "action", "formaction", "data", "poster", "srcset", "ping", "background", "xlink:href", "manifest", "cite", "longdesc", "usemap", "codebase", "icon", "profile", "lowsrc", "dynsrc", "srcdoc",
-];
+const URL_ATTRS: &[&str] = &["href", "src", "action", "formaction", "data", "poster", "srcset", "ping", "background", "xlink:href", "manifest", "cite", "longdesc", "usemap", "codebase", "icon", "profile", "lowsrc", "dynsrc", "srcdoc"];
 const OK_META_NAMES: &[&str] = &["viewport", "color-scheme", "description", "generator", "theme-color"];
 
 /// Words that must not appear in a free-form script (whole identifiers). Strict profile.
 const SCRIPT_WORDS: &[&str] = &[
-    "eval", "Function", "constructor", "__proto__", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "setTimeout", "setInterval", "setImmediate", "fetch", "XMLHttpRequest", "WebSocket", "EventSource",
-    "sendBeacon", "importScripts", "Worker", "SharedWorker", "ServiceWorker", "WebAssembly", "location", "navigator", "cookie", "localStorage", "sessionStorage", "indexedDB", "postMessage", "opener", "globalThis", "atob",
-    "btoa", "fromCharCode", "fromCodePoint", "unescape", "Reflect", "Proxy", "innerHTML", "outerHTML", "insertAdjacentHTML", "insertAdjacentElement", "srcdoc", "createElement", "createElementNS", "createContextualFragment",
-    "importNode", "adoptNode", "DOMParser", "setAttribute", "setAttributeNS", "setAttributeNode", "execCommand", "Image", "Audio", "FileReader", "BroadcastChannel", "MessageChannel", "Notification",
+    "eval",
+    "Function",
+    "constructor",
+    "__proto__",
+    "__defineGetter__",
+    "__defineSetter__",
+    "__lookupGetter__",
+    "setTimeout",
+    "setInterval",
+    "setImmediate",
+    "fetch",
+    "XMLHttpRequest",
+    "WebSocket",
+    "EventSource",
+    "sendBeacon",
+    "importScripts",
+    "Worker",
+    "SharedWorker",
+    "ServiceWorker",
+    "WebAssembly",
+    "location",
+    "navigator",
+    "cookie",
+    "localStorage",
+    "sessionStorage",
+    "indexedDB",
+    "postMessage",
+    "opener",
+    "globalThis",
+    "atob",
+    "btoa",
+    "fromCharCode",
+    "fromCodePoint",
+    "unescape",
+    "Reflect",
+    "Proxy",
+    "innerHTML",
+    "outerHTML",
+    "insertAdjacentHTML",
+    "insertAdjacentElement",
+    "srcdoc",
+    "createElement",
+    "createElementNS",
+    "createContextualFragment",
+    "importNode",
+    "adoptNode",
+    "DOMParser",
+    "setAttribute",
+    "setAttributeNS",
+    "setAttributeNode",
+    "execCommand",
+    "Image",
+    "Audio",
+    "FileReader",
+    "BroadcastChannel",
+    "MessageChannel",
+    "Notification",
 ];
 /// Words that are ordinary English or class names when they stand alone but a problem as a property: `a.href = …`,
 /// `win.open(…)`, `document.write(…)`. Flagged only after a `.`.

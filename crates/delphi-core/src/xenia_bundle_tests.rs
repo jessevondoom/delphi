@@ -11,7 +11,17 @@ use delphi_xenia::record::Check;
 const TREE: &str = "0123456789abcdef0123456789abcdef01234567";
 
 fn tree(locator: &str) -> Pointer {
-    Pointer { scheme: Scheme::Git, locator: locator.into(), pin: Pin { kind: PinKind::GitTree, value: Some(TREE.into()) }, hash: None, range: None, label: "The bundle tree".into(), content_type: ContentType::Other, bytes: None, access_hint: None }
+    Pointer {
+        scheme: Scheme::Git,
+        locator: locator.into(),
+        pin: Pin { kind: PinKind::GitTree, value: Some(TREE.into()) },
+        hash: None,
+        range: None,
+        label: "The bundle tree".into(),
+        content_type: ContentType::Other,
+        bytes: None,
+        access_hint: None,
+    }
 }
 
 fn bdraft(name: &str, tags: &[&str]) -> BundleDraft {

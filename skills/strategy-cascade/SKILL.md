@@ -1,6 +1,6 @@
 ---
 name: strategy-cascade
-description: "Cascade a chosen direction through five choices, aspiration to management systems, then tactics and dated steps, each with a measure and a stop-doing. Use when a direction must become who does what."
+description: "Turn an agreed direction into choices, tactics and dated actions, each with an owner, a measure and something to stop doing. Use when a strategy must become a plan people carry out."
 authorized_agents:
   - strategist
 input_schema:
@@ -22,10 +22,10 @@ output_schema:
       description: "The cascade document, as text or as the path it was written to"
     trace:
       type: string
-      description: "What `strategy_trace` reported on it"
+      description: "The gaps the trace showed, and the answer to each"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Strategy Cascade
 
@@ -34,6 +34,7 @@ A direction becomes work only when each choice narrows the next, down to an acti
 ## When to use
 - A direction or a kernel (`strategy-kernel`) exists and nobody can yet say who does what.
 - A plan lists actions and it is unclear which choice each one serves.
+- In everyday words: who does what by when, make the plan happen, objectives, targets, carry it out.
 
 ## The choices, in order
 1. **Aspiration:** what winning looks like, in terms someone could observe.
@@ -45,7 +46,7 @@ A direction becomes work only when each choice narrows the next, down to an acti
 Then **tactics** (the few moves that put a choice into effect), then **actions** (the dated steps).
 
 ## Layout
-The cascade is a strategy document in the layout of `strategy-kernel`, with the choices written above it and tactics between policies and actions. `strategy_trace` reads only `## Diagnosis`, `## Guiding policies` and `## Actions` (headings and item lines as `strategy-kernel` describes them); the other sections are for the reader.
+The cascade is a strategy document in the layout of `strategy-kernel`, with the choices written above it and tactics between policies and actions. The trace runs through `## Diagnosis`, `## Guiding policies` and `## Actions`; the other sections are for the reader.
 
 ```markdown
 # Strategy: faster checkout
@@ -87,11 +88,11 @@ A weekly p99 review owned by payments; a budget check in CI.
 2. Write or copy the diagnosis and the guiding policies (`strategy-kernel`). Where to play and how to win are stated again as policies, so the actions can name them.
 3. Under each policy write the tactics: a few, not a backlog.
 4. Turn each tactic into actions. Every action names its policies, an **owner** (a role or a person, not "the team"), a **measure** (what will be observed, and by when), and a **stop doing** (what is dropped to make room).
-5. Run `strategy_trace` (`path` for a file you may read, `text` otherwise). A strategy file lives at `missions/<id>/strategy/<name>.md`, and `strategy_trace` can be passed that path. An action with no policy is cut or its choice is written down; a policy with no action is either given one or removed. The tool notes an action with no owner or measure. It does not read the choices, the tactics or the stop-doing: check those by eye. A statement about what will be true at a later date is a forecast: write `Forecast (YYYY-MM-DD): …` on its own line with a `Tripwire:` line under it (an observable that would show it wrong; layout in `strategy-kernel`). The tool reports a labelled forecast with no date or no tripwire.
+5. Trace the links by eye, as `strategy-kernel` step 6 describes. An action with no policy is cut or its choice is written down; a policy with no action is either given one or removed. Every action has an owner, a measure and a stop-doing. A statement about what will be true at a later date is a forecast: write `Forecast (YYYY-MM-DD): …` on its own line with a `Tripwire:` line under it (an observable that would show it wrong; layout in `strategy-kernel`).
 6. Report the cascade, the trace result and the choice most likely to be wrong.
 
 ## Done when
-Each of the five choices is one or two sentences and leaves something out; every action has an owner, a measure and a stop-doing; `strategy_trace` reports a complete trace or each remaining finding is answered in a sentence.
+Each of the five choices is one or two sentences and leaves something out; every action has an owner, a measure and a stop-doing; the trace is complete or each gap is answered in a sentence.
 
 ## Pitfalls
 - An aspiration that is a slogan. If no observation could show it reached, rewrite it.
@@ -101,4 +102,4 @@ Each of the five choices is one or two sentences and leaves something out; every
 - Treating a complete trace as proof the choices are right. It shows the links exist.
 
 ## Sources
-The five-choice cascade is taken from A. G. Lafley and Roger Martin, *Playing to Win: How Strategy Really Works* (Harvard Business Review Press, 2013). This text was written from secondary summaries, not from the primary work, and has not been checked against it. The operator ratified this work for citation on 2026-11-17 (`specs/124` §16, OD-3 answered). That it exists was confirmed on 2026-11-18 from web search results and recorded in Delphi's knowledge base, not validated; the scout's own research returned no claim. It is cited as a bibliographic reference only: no passage is quoted or relied on.
+The five-choice cascade is taken from A. G. Lafley and Roger Martin, *Playing to Win: How Strategy Really Works* (Harvard Business Review Press, 2013). This text was written from secondary summaries, not from the primary work, and has not been checked against it. It is cited as a bibliographic reference only: no passage is quoted or relied on.

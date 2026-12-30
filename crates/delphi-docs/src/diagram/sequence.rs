@@ -63,7 +63,9 @@ pub(super) fn parse(v: &Value) -> Result<Sequence, DocError> {
         let reply = match m.get("kind").and_then(|k| k.as_str()).unwrap_or("call") {
             "call" | "message" => false,
             "reply" | "return" => true,
-            other => return Err(bad(format!("message {} has kind `{}`; use call or reply", i + 1, other))),
+            other => {
+                return Err(bad(format!("message {} has kind `{}`; use call or reply", i + 1, other)));
+            }
         };
         messages.push(Message { from, to, label, reply });
     }

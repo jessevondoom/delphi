@@ -1,6 +1,6 @@
 ---
 name: safe-refactoring
-description: "Restructure code while keeping its public behaviour and API surface unchanged, in small steps with tests green. Use for cleanup, renames and extractions."
+description: "Restructure, simplify or clean up code while its behavior stays unchanged, in small steps with tests green. Use for renaming, extracting, splitting and moving code."
 authorized_agents:
   - builder
 input_schema:
@@ -32,6 +32,7 @@ A refactor changes structure, not behaviour. If behaviour changes, it is a featu
 
 ## When to use
 - Renaming, extracting, moving, or simplifying code with existing coverage.
+- In everyday words: tidy up, messy, clean up, rename, split a giant function, legacy, same behavior.
 
 ## Steps
 1. Make sure the code is covered. If not, add characterization tests that pin current behaviour before moving anything.

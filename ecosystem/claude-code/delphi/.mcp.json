@@ -1,5 +1,0 @@
-{
-  "mcpServers": {
-    "delphi": { "command": "${HOME}/.local/bin/delphi", "args": ["mcp"] }
-  }
-}

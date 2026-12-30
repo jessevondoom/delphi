@@ -1,0 +1,5 @@
+{
+  "name": "delphi",
+  "description": "Delphi (next): twelve role workers, plus hooks and four tools that are thin calls to the delphi binary.",
+  "version": "0.0.1"
+}

@@ -192,7 +192,18 @@ mod tests {
 
     #[test]
     fn protected_kinds_match_the_spec_case_insensitively() {
-        for p in ["GOVERNANCE.md", "review.md", "context/heuristics.md", "heuristics.md", "agents/builder/AGENT.md", "skills/custom/x/scripts/run.sh", "skills/x/SKILL.md", "themes/greek/theme.md", "memory/agents/builder/lessons.md", "Agents/X/agent.MD"] {
+        for p in [
+            "GOVERNANCE.md",
+            "review.md",
+            "context/heuristics.md",
+            "heuristics.md",
+            "agents/builder/AGENT.md",
+            "skills/custom/x/scripts/run.sh",
+            "skills/x/SKILL.md",
+            "themes/greek/theme.md",
+            "memory/agents/builder/lessons.md",
+            "Agents/X/agent.MD",
+        ] {
             assert!(is_protected(p), "{}", p);
         }
         for p in ["missions/m/notes.md", "context/domains/a.md", "specs/001.md", "README.md"] {
@@ -229,7 +240,13 @@ mod tests {
         let a = "[[endpoints]]\nid = \"a\"\nfamily = \"claude\"\npath = \"harness\"\n[theme]\nname = \"greek\"\n";
         let before_e1 = "[[endpoints]]\nfamily = \"claude\"\nid = \"a\"\npath = \"harness\"\n";
         assert_eq!(access_blocks(a), before_e1, "no [bridge]: the same projection, so a pin made before E1 still verifies");
-        for b in ["[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n", "[bridge.copilot]\ncredential = \"env:T\"\n", "[bridge.copilot]\nprobed = \"0123456789abcdef\"\n", "[bridge.limits]\ndaily_calls = 3\n", "[bridge.jobs]\npages = \"auto\"\n"] {
+        for b in [
+            "[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n",
+            "[bridge.copilot]\ncredential = \"env:T\"\n",
+            "[bridge.copilot]\nprobed = \"0123456789abcdef\"\n",
+            "[bridge.limits]\ndaily_calls = 3\n",
+            "[bridge.jobs]\npages = \"auto\"\n",
+        ] {
             let with = access_blocks(&format!("{a}{b}"));
             assert_ne!(access_blocks(a), with, "{b} is pinned");
             assert!(with.contains("[bridge."), "{with}");

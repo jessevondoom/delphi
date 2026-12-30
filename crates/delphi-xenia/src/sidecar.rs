@@ -64,10 +64,7 @@ impl Sidecar {
 
     /// The sidecar as the publisher writes it: fixed field order, no trailing newline games.
     pub fn to_json(&self) -> String {
-        format!(
-            "{{\n  \"alg\": \"ed25519\",\n  \"kid\": \"{}\",\n  \"signed_at\": \"{}\",\n  \"roster_epoch\": {},\n  \"hash\": \"{}\",\n  \"sig\": \"{}\"\n}}\n",
-            self.kid, self.signed_at, self.roster_epoch, self.hash, self.sig
-        )
+        format!("{{\n  \"alg\": \"ed25519\",\n  \"kid\": \"{}\",\n  \"signed_at\": \"{}\",\n  \"roster_epoch\": {},\n  \"hash\": \"{}\",\n  \"sig\": \"{}\"\n}}\n", self.kid, self.signed_at, self.roster_epoch, self.hash, self.sig)
     }
 }
 

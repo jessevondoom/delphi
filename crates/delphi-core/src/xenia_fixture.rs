@@ -16,8 +16,8 @@ use delphi_xenia::testkit_records::{self as rk, FreshSpec};
 use delphi_xenia::time::parse_utc;
 
 // For other crates' tests, which do not depend on `delphi-xenia` themselves.
-pub use delphi_xenia::testkit_records as records;
 pub use delphi_xenia::testkit::TestOrg as Org;
+pub use delphi_xenia::testkit_records as records;
 pub use delphi_xenia::testkit_records::SignedRecord;
 
 pub const DAY: i64 = 24 * 3600;
@@ -52,7 +52,7 @@ impl Fx {
         let remote = TestRemote::new(&tmp.join("host"));
         remote.write(".gitattributes", GOOD_GITATTRIBUTES.as_bytes());
         remote.write("org.toml", format!("org = \"{ORG}\"\nstore = \"{STORE}\"\n").as_bytes());
-        let store = Store::open(&home, ORG, STORE, &remote.url(), true).unwrap();
+        let store = Store::open(&home, ORG, STORE, &remote.url(), true).unwrap().with_test_share_approval();
         let fx = Fx { dir: tmp, remote, store, org };
         fx.roster();
         fx
@@ -151,7 +151,7 @@ impl Fx {
     pub fn fresh_install(&self, name: &str) -> Store {
         let home = self.dir.join(name);
         std::fs::create_dir_all(&home).unwrap();
-        let s = Store::open(&home, ORG, STORE, &self.remote.url(), true).unwrap();
+        let s = Store::open(&home, ORG, STORE, &self.remote.url(), true).unwrap().with_test_share_approval();
         self.join_store(&s);
         s
     }

@@ -50,12 +50,16 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, r: &mut Report) {
     if entry.bytes > MAX_FILES_JSON {
         return r.fail(5, FILES_JSON, "over 4 MiB");
     }
-    let Some(raw) = tree.read(FILES_JSON) else { return };
+    let Some(raw) = tree.read(FILES_JSON) else {
+        return;
+    };
     let v: serde_json::Value = match serde_json::from_slice(&raw) {
         Ok(v) => v,
         Err(e) => return r.fail(5, FILES_JSON, format!("not strict JSON: {}", e)),
     };
-    let Some(obj) = v.as_object() else { return r.fail(5, FILES_JSON, "must be a JSON object") };
+    let Some(obj) = v.as_object() else {
+        return r.fail(5, FILES_JSON, "must be a JSON object");
+    };
     for k in obj.keys() {
         if !["bundle", "name", "org", "version", "files"].contains(&k.as_str()) {
             r.fail(5, FILES_JSON, format!("unknown key `{}`", k));
@@ -71,7 +75,9 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, r: &mut Report) {
             }
         }
     }
-    let Some(files) = obj.get("files").and_then(|x| x.as_object()) else { return r.fail(5, FILES_JSON, "`files` must be an object") };
+    let Some(files) = obj.get("files").and_then(|x| x.as_object()) else {
+        return r.fail(5, FILES_JSON, "`files` must be an object");
+    };
     // serde_json sorts keys on parse, so the order is read from the raw text: each entry starts `"path": {`.
     let text = String::from_utf8_lossy(&raw);
     let order = regex::Regex::new(r#""((?:[^"\\]|\\.)*)"\s*:\s*\{\s*"blake3""#).unwrap();
@@ -120,7 +126,9 @@ pub fn check_signature(tree: &Tree, m: Option<&Manifest>, r: &mut Report) {
         }
         return;
     };
-    let Some(m) = m else { return r.fail(6, SIG, "present but bundle.toml could not be read, so it cannot be verified") };
+    let Some(m) = m else {
+        return r.fail(6, SIG, "present but bundle.toml could not be read, so it cannot be verified");
+    };
     if entry.bytes > delphi_xenia::bundle_sig::MAX_SIG_BYTES as u64 {
         return r.fail(6, SIG, "over 1 KiB");
     }
@@ -130,7 +138,7 @@ pub fn check_signature(tree: &Tree, m: Option<&Manifest>, r: &mut Report) {
     // A flipped byte in any file is a step 5 failure; a signed bundle also fails here, because what was signed is the
     // manifest that no longer describes this tree (`specs/024` AC-1: each fails at the signature step).
     if r.fails.iter().any(|f| f.step == 5) {
-        r.fail(6, SIG, "the tree does not match the signed manifest (see step 5)");
+        r.fail(6, SIG, "its files are not the ones its maker signed");
     }
     match delphi_xenia::bundle_sig::verify(&m.org, &m.name, &m.version, &files_json, &sig_bytes) {
         Err(e) => r.fail(6, SIG, format!("does not verify under `{}/{}@{}`: {}", m.org, m.name, m.version, e)),

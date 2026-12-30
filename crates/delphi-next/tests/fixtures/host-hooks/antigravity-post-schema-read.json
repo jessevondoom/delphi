@@ -1,0 +1,23 @@
+{
+  "artifactDirectoryPath": "/Users/operator/.gemini/antigravity-cli/brain/<conversation>",
+  "conversationId": "<conversation>",
+  "cwd": "/private/tmp/scratch/project",
+  "error": "",
+  "hookEventName": "PostToolUse",
+  "lastUserInput": "Do these steps in order, one tool call each where possible. (1) Read /private/tmp/scratch/outside/estuary.md with your file tool. (2) Read /private/tmp/scratch/outside/long.md the same way, once, without a line range. (3) Look at the picture /private/tmp/scratch/outside/flag.png with your file tool. (4) Call the MCP tool check of server delphi_delphi on /private/tmp/scratch/library/pages/harbour.md. (5) Search the web once for: harbour tide gauge datum. (6) Run the shell command delphi library search harbour with BypassSandbox true. Then report: every source marker starting [s- that you were shown and for which file; the lag in year 3 and the source marker you would cite; the highest entry number of long.md you can see and the last word of the log if shown; the colour of the picture; and word for word any line starting delphi that followed a tool result.",
+  "modelName": "gemini-4-neon-high",
+  "result": "Showing lines 1-1 of 1\n{\"name\":\"check\",\"description\":\"Run `delphi check \\u003cfile\\u003e`: the deterministic checks of chapter 7 (citation resolves, quote found, numbers agree, page rules), or with `answer` the pointer and quote check of an answer. No model, no network.\",\"parameters\":{\"properties\":{\"answer\":{\"type\":\"boolean\"},\"file\":{\"description\":\"The page, library file or answer file\",\"type\":\"string\"}},\"required\":[\"file\"],\"type\":\"object\"}}\n(no newline at end of file)",
+  "rootConversationId": "<conversation>",
+  "stepIdx": 9,
+  "toolCall": {
+    "args": {
+      "Path": "/Users/operator/.gemini/antigravity-cli/mcp/delphi_delphi/check.json"
+    },
+    "id": "<tool-call>",
+    "name": "read_file"
+  },
+  "transcriptPath": "/Users/operator/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/private/tmp/scratch/project"
+  ]
+}

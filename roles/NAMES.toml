@@ -1,0 +1,78 @@
+# The display names and badges of the roles (ROLE-9), carried from old Delphi's themes. A label only: it changes no role's text or behaviour.
+# Choose a theme with `theme = "<name>"` in config.toml; `greek` is used otherwise.
+
+[badges]
+orchestrator = "⟦•─•⟧"
+architect = "⟦•o•⟧"
+red-team = "⟦¬_¬⟧"
+strategist = "⟦•u•⟧"
+scout = "⟦•••⟧"
+validator = "⟦¬_•⟧"
+builder = "⟦•=•⟧"
+investigator = "⟦•_•⟧"
+writer = "⟦•_•⟧"
+administrator = "⟦•.•⟧"
+advocate = "⟦•^•⟧"
+assistant = "⟦•‿•⟧"
+messenger = "⟦•w•⟧"
+
+[themes.greek]
+orchestrator = "Athena"
+architect = "Daedalus"
+red-team = "Ares"
+strategist = "Odysseus"
+scout = "Argos"
+validator = "Horkos"
+builder = "Hephaestus"
+investigator = "Artemis"
+writer = "Apollo"
+administrator = "Hades"
+advocate = "Prometheus"
+assistant = "Ganymede"
+messenger = "Hermes"
+
+[themes.adventure]
+orchestrator = "Princess Bubblegum"
+architect = "Billy the Hero"
+red-team = "Marceline"
+strategist = "Simon Petrikov"
+scout = "Lady Rainicorn"
+validator = "Gumball Guardian"
+builder = "Jake the Dog"
+investigator = "Huntress Wizard"
+writer = "Turtle Princess"
+administrator = "Peppermint Butler"
+advocate = "Finn the Human"
+assistant = "BMO"
+messenger = "Choose Goose"
+
+[themes.ponies]
+orchestrator = "Princess Celestia"
+architect = "Twilight Sparkle"
+red-team = "Tempest Shadow"
+strategist = "Starlight Glimmer"
+scout = "Rainbow Dash"
+validator = "Zecora"
+builder = "Applejack"
+investigator = "Maud Pie"
+writer = "Rarity"
+administrator = "Princess Luna"
+advocate = "Fluttershy"
+assistant = "Spike the Dragon"
+messenger = "Derpy Hooves"
+
+# Short forms people type.
+[aliases]
+architect = ["daed", "billy", "twilight"]
+strategist = ["odys", "simon", "petrikov", "starlight"]
+builder = ["heph", "jake", "aj"]
+advocate = ["prom", "finn", "flutter"]
+assistant = ["gany", "beemo", "spike"]
+orchestrator = ["bubblegum", "pb", "celestia"]
+red-team = ["marcy", "tempest"]
+scout = ["rainicorn", "lady", "rainbow", "dash"]
+validator = ["gumball", "guardian", "zec"]
+investigator = ["huntress", "hw", "maud"]
+writer = ["turtle", "rar"]
+administrator = ["peppermint", "pepbut", "luna"]
+messenger = ["goose", "derpy"]

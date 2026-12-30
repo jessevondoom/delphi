@@ -1,0 +1,207 @@
+# Realistic task sentences and the skill that should be among the results of `skill find` (SKILL-14), written 2026-12-25.
+# Columns, tab-separated: set, role or -, accepted skills (comma-separated), hit or miss (as measured), sentence.
+#   tune, held  written by the builder before the search existed. Copied descriptions unedited: tune 13 of 24, held 13 of 24.
+#               `held` was meant to stay unseen but was read before the last wording pass, so both now only guard against regressions.
+#   blind       written by another model that saw the skill names only. First run 24 of 40; the "In everyday words" lines were then added
+#               with its misses in view, so it too is a regression set now.
+#   blind2      the same, written after those lines and never tuned on: the honest figure is its count of `hit` rows. Do not tune on it;
+#               write a new set to measure a change. The labels are the writer's own; a few suit another skill as well.
+#   new5        2026-12-26, for the skills added that day; their writer wrote these and tuned the descriptions on them.
+#   new5b       the same, written after most of that tuning. One light
+#               wording pass followed; before it, 8 of 13 requests named the skill first. Same writer, so not blind.
+#   new7        2026-12-26, for bundle-what-you-know; written after its description, by the same writer. The description was then reworded
+#               only so that older sets kept their hits. Not blind.
+#   new8        2026-12-27, for operator-dashboard; the same writer, some of them in its "In everyday words" line. Not blind.
+# This measures whether a sentence finds a skill, not whether the skill improves the work.
+tune	-	ci-triage	hit	The pipeline went red overnight and I can't tell whether it is our change or just noise
+tune	-	git-bisect-hunt	hit	This export used to work in March and now it silently drops rows; find which change broke it
+tune	-	benchmark-profiling	hit	Is the new parser really faster than the old one? Give me numbers I can trust
+tune	-	threat-modeling	hit	What could an attacker do with the new file upload endpoint?
+tune	-	transcript-action-extraction	hit	Here are the notes from yesterday's call, who promised to do what by when?
+tune	-	positioning-and-product-strategy	hit	How should we describe our product so buyers see why we are different from the alternatives
+tune	-	strategy-kernel	hit	Write a one page strategy for entering the Nordic market
+tune	-	scenario-and-premortem	hit	What might the world look like in three years and how would our plan hold up
+tune	-	divergent-options	hit	Give me several different designs for the onboarding flow before we pick one
+tune	-	trade-off-matrix	hit	We have three vendors to choose between, score them on price, support and lock-in
+tune	-	literature-survey	hit	What has already been published about spaced repetition for adults?
+tune	-	primary-source-verification,fact-validation	hit	A blog post says the API allows 500 requests a second, is that true?
+tune	-	concision-audit	hit	This report is forty pages and says everything twice, cut it down
+tune	-	tonal-calibration	hit	Rewrite this engineering note so that the board can follow it
+tune	-	diagram-generation	hit	Draw how a request travels through the services
+tune	-	repo-cartography	hit	I just inherited this codebase, where do I start?
+tune	-	dependency-audit	hit	Should we keep using this library? The last release was two years ago
+tune	-	safe-refactoring	hit	Clean up the billing module without changing what it does
+tune	-	tdd-execution	hit	Implement the discount rules, tests first
+tune	-	cognitive-walkthrough	hit	Pretend you are a first time user signing up and tell me where you get stuck
+tune	-	accessibility-audit	hit	Can someone who is colour blind or uses only a keyboard operate this form?
+tune	-	executive-briefing-distillation	hit	I have five minutes before the meeting with the CEO, tell me what I must decide
+tune	-	adr-authoring	hit	Write down why we chose Postgres so nobody argues about it again next year
+tune	-	multi-source-synthesis	hit	Pull these eight interview notes together into one picture
+held	-	safe-refactoring	hit	Rename the customer class everywhere and split up that giant function
+held	-	failure-mode-audit	hit	What happens if the installer is killed halfway through?
+held	-	hypothesis-flipping	hit	We have tried everything and the bug still comes back, what are we wrong about
+held	-	advantage-analysis	hit	Why couldn't a bigger competitor just copy us?
+held	-	narrative-briefing	hit	Announce the new version to our users
+held	-	documentation-architecture	hit	The README is out of date and half the links are dead
+held	-	risk-roi-analysis	hit	Is it worth spending two months on a mobile app?
+held	-	scope-creep-detection	hit	Did this pull request do more than we asked for?
+held	-	roadmap-sequencing	hit	Which of these projects should come first and what is blocked by what
+held	-	git-pr-packaging	hit	Get this branch ready for my colleague to look at
+held	-	git-merge-and-conflict-resolution	hit	Main has moved on and my branch no longer merges cleanly
+held	-	assumption-stress-test,scenario-and-premortem	hit	Poke holes in this launch plan before we commit to it
+held	-	api-contract-design	hit	The mobile and backend teams need to agree on what the endpoint sends back
+held	-	quality-scenarios	hit	The site must stay quick when ten thousand people visit at once, make that concrete
+held	-	close-source-search	hit	What did people in the team actually think about the reorganisation? Look in our chats and mail
+held	-	user-joy-heuristics	hit	The settings screen works but it feels dull and annoying
+held	-	ast-code-search	hit	Where is the tax rate calculated and who calls it?
+held	-	external-comms-dispatch	hit	Answer the customer who is angry about the outage
+held	-	retrospective-facilitation	hit	The project is finished, what should we do differently next time?
+held	-	fact-validation	hit	Check the statistics in this draft article before it is published
+held	architect	oblique-strategies,divergent-options	hit	Every design we try is either too slow or too expensive, we are stuck
+held	-	adversarial-test-gen	hit	Try to break the date parser with weird input
+held	-	strategy-cascade	hit	The direction is agreed, now turn it into who does what by which quarter
+held	-	task-decomposition,work-breakdown-structures	hit	Break this big project into pieces that people can pick up
+blind	-	accessibility-audit	hit	Can you check whether our hospital's patient portal works for people using screen readers or keyboard only?
+blind	-	adr-authoring	hit	I need to record why we picked Postgres over DynamoDB so the team stops relitigating it next quarter.
+blind	-	advantage-analysis	hit	How does our bakery chain's sourcing setup actually beat the two rivals in town, and where do they still win?
+blind	-	adversarial-test-gen	hit	Could you dream up nasty inputs that try to break our checkout form's coupon field before launch?
+blind	-	api-contract-design	hit	Help me define the request and response shapes for our booking endpoints so the mobile and web teams stop guessing.
+blind	-	ast-code-search	hit	Find every place in our billing service where a function calls the old currency helper with two arguments.
+blind	-	assumption-stress-test	hit	Our museum membership pricing rests on guesses about renewals; poke holes in those guesses before the board meeting.
+blind	-	benchmark-profiling	hit	Our report generator takes forever on big budgets; figure out where the time is actually going.
+blind	-	ci-triage	hit	The pipeline went red overnight on three jobs; sort out which failures matter and which are just noise.
+blind	-	clarity-synthesis	hit	Turn these five confused stakeholder comments about the bookshop plan into one clear statement of what they want.
+blind	-	close-source-search	hit	I need the exact passages from only these three vetted reports that mention rent increases.
+blind	-	cognitive-walkthrough	hit	Step through our onboarding flow as a first-time user who doesn't know the jargon, and tell me where they'd get stuck.
+blind	-	concision-audit	hit	This grant proposal is bloated; find every sentence that can be cut without losing any meaning.
+blind	-	contradiction-pruning	hit	Our internal wiki disagrees with itself about refund windows; find the clashing pages and flag which to delete.
+blind	-	dependency-audit	hit	Which libraries in our hospital scheduling app are old or risky, and what would upgrading them cost?
+blind	-	diagram-generation	hit	Sketch a picture of how orders flow between our warehouse, the courier and the shop so the new hire gets it.
+blind	-	divergent-options	hit	We're launching a museum café; give me a wide spread of unusual concepts before we narrow down.
+blind	-	documentation-architecture	hit	Our handbook for the design team is a mess; propose how the pages should be organized and linked together.
+blind	-	executive-briefing-distillation	hit	My CEO reads one page only; boil this 40-page quarterly review into something she can absorb in two minutes.
+blind	-	external-comms-dispatch	hit	Draft a message to our suppliers announcing the price change and get it out to the list tomorrow morning.
+blind	-	fact-validation	hit	Check whether the 2019 population figure and the claimed growth rate in this pitch are actually correct.
+blind	-	failure-mode-audit	hit	What could go wrong when our bakery's online ordering goes down at peak hour, and how bad would each case be?
+blind	-	git-bisect-hunt	hit	Something broke the export button sometime in the last sixty commits; help me find the exact change that caused it.
+blind	-	git-merge-and-conflict-resolution	hit	Two teammates edited the same paragraph in separate branches; help me combine them without losing either change.
+blind	-	literature-survey	hit	Give me a rundown of recent papers on sleep and remote-work productivity so I can cite the main findings.
+blind	-	multi-source-synthesis	hit	I have interviews, survey results and a competitor memo; pull them together into one picture of customer churn.
+blind	-	narrative-briefing	miss	Turn these quarterly numbers into a story my board will follow from start to finish without getting lost.
+blind	-	positioning-and-product-strategy	hit	Where should our new meal-kit sit against the cheap grocers and the premium delivery apps?
+blind	-	quality-scenarios	hit	Describe the situations in which our hospital booking system must stay fast, and what counts as acceptable.
+blind	-	repo-cartography	hit	I just joined the team; give me a map of which folders in our codebase handle payments and which handle emails.
+blind	-	retrospective-facilitation	hit	Run the questions for our sprint wrap-up so everyone speaks and we leave with three concrete fixes.
+blind	-	risk-roi-analysis	hit	Is the warehouse robot purchase worth the money once you weigh the chance it fails halfway through?
+blind	-	roadmap-sequencing	hit	Our six planned features need an order; which should come first given the dependencies and what sales needs?
+blind	-	safe-refactoring	hit	Tidy up this messy billing module without changing what it outputs for any customer.
+blind	-	spec-authoring	hit	Write up what the new library-lending app must do, including edge cases, so the developers can start building.
+blind	-	strategy-kernel	hit	Boil our three-year plan for the independent bookshop down to the core choice and the key bets.
+blind	-	threat-modeling	hit	What could a malicious person do to our clinic's patient records system, and where should we harden first?
+blind	-	tonal-calibration	hit	My apology email to the parents sounds stiff; adjust the warmth so it stays professional but not robotic.
+blind	-	trade-off-matrix	hit	Put our three office-move options side by side on cost, commute and space so I can compare them.
+blind	-	transcript-action-extraction	hit	From this hour-long meeting recording text, list every task people agreed to and who owns each one.
+blind2	-	spec-premortem	miss	Our library's new lending app goes to the board Friday; help me imagine how it could fail before we commit to it.
+blind2	-	scenario-and-premortem	hit	Walk me through a few futures where our farm co-op's grant application falls apart, and what would cause each.
+blind2	-	socratic-interrogation	miss	Don't just agree with my plan to close the city library branch; question my reasoning until I can defend it.
+blind2	-	scope-creep-detection	hit	Our charity's website rebuild keeps growing; tell me which requests have quietly drifted beyond what we agreed to.
+blind2	-	pr-alignment-review	hit	Does this pull request for the bank's loan calculator match what the ticket actually asked for?
+blind2	-	task-decomposition	hit	I need to launch the games studio's spring event; break it into bite-sized pieces my team can start tomorrow.
+blind2	-	work-breakdown-structures	miss	Map out every deliverable and sub-part of the magazine's redesign so nothing gets forgotten in the schedule.
+blind2	-	strategy-cascade	miss	Turn our city council's three-year priorities into department goals that each team can actually track.
+blind2	-	strategic-pattern-matching	hit	Which past moves by rival newspapers look like ours right now, and what did they end up doing next?
+blind2	-	tdd-execution	hit	Write failing tests first for the reminder feature in our school scheduling app, then build it until they pass.
+blind2	-	user-joy-heuristics	hit	Give me quick checks on whether the onboarding flow for our meditation app feels delightful, not just functional.
+blind2	-	systems-pattern-catalog	miss	List the recurring feedback loops and bottleneck shapes we keep seeing across our food bank's operations, with examples.
+blind2	-	knowledge-compaction	hit	Our team wiki is bloated with duplicate notes; condense it into a leaner version without losing anything important.
+blind2	-	handoff-packaging	hit	I'm leaving on parental leave Monday; organize my project files and notes so my colleague can pick everything up.
+blind2	-	hypothesis-flipping	hit	Our churn explanation seems obvious, so argue the opposite side for our subscription box and show what evidence would support it.
+blind2	-	primary-source-verification	hit	Before we cite this quote from the mayor's speech in our newsletter, confirm it against the original recording or transcript.
+blind2	-	oblique-strategies	hit	I'm stuck on the logo for our bakery's brand refresh; give me unexpected prompts to shake loose new directions.
+blind2	-	git-pr-packaging	hit	Clean up my commits on this branch and write a clear description so the maintainers can merge it quickly.
+blind2	-	critical-path-sequencing	hit	Our film festival has forty dependent steps; work out the order that actually sets our finish date.
+blind2	-	dual-horizon-search	miss	I need both the newest findings and the classic foundational papers on school phone bans for our education report.
+blind2	-	encyclopedia-synthesis	hit	Pull together everything we've gathered on regional bee farming into one reference entry our volunteers can read.
+blind2	-	protocol-schema-translation	hit	Convert this hospital charity's donor data field layout into the format our new CRM expects, mapping each column.
+blind2	-	advantage-analysis	hit	Compare our hardware startup's edge over two competitors and tell me where we truly outperform them.
+blind2	-	benchmark-profiling	hit	Measure how our sports league's scheduling tool performs against comparable tools, and where its slow spots are.
+blind2	-	clarity-synthesis	hit	Our grant report is a tangled mess of interview notes; make the key takeaways clear to a non-expert funder.
+blind2	-	divergent-options	hit	Give me a wide spread of very different options for reusing the old tram depot, not just the obvious three.
+blind2	-	executive-briefing-distillation	hit	My CEO has four minutes before the board call; boil this 40-page market study down to what she needs.
+blind2	-	failure-mode-audit	miss	Look over our hospital's new patient intake process and tell me every way it could break down in practice.
+blind2	-	narrative-briefing	hit	Turn these quarterly numbers for our museum into a short story-style update the trustees will actually read.
+blind2	-	positioning-and-product-strategy	hit	Help me work out where our bike-share app should sit against cheaper rivals in smaller towns.
+blind2	-	retrospective-facilitation	hit	Run a fair end-of-sprint discussion with my game dev team about what went well and what didn't.
+blind2	-	safe-refactoring	hit	Tidy up the messy billing module in our utility company's codebase without changing how anything behaves.
+blind2	-	strategy-kernel	hit	Boil our election campaign's sprawling plans down to the core diagnosis, the guiding approach, and first actions.
+blind2	-	threat-modeling	hit	What could go wrong security-wise if we let volunteers upload photos to our animal shelter's public portal?
+blind2	-	tonal-calibration	miss	Adjust this apology letter from our airline so it sounds sincere, not defensive, without making it longer.
+blind2	-	transcript-action-extraction	hit	From this two-hour recording of our school board meeting, list every commitment someone agreed to and who owns it.
+blind2	-	assumption-stress-test	hit	Our budget model assumes donations keep rising every year; poke holes in that and show what happens if they don't.
+blind2	-	literature-survey	hit	Find and summarize the main studies on remote work productivity so I can brief our leadership team tomorrow.
+blind2	-	trade-off-matrix	hit	Lay out the costs and benefits of building versus buying our scheduling system so the council can compare them side by side.
+blind2	-	repo-cartography	hit	I just inherited our nonprofit's codebase; give me a map of which folders do what and how they connect.
+new5	-	project-roundup	hit	Catch me up on this project, I have been away for two weeks
+new5	-	project-roundup	hit	Write a status update on the festival for the board
+new5	-	project-roundup	hit	Where does the oral history project stand?
+new5	-	build-an-argument	hit	Help me write a persuasive essay on why the library should stay open
+new5	-	build-an-argument	hit	I need to make the case to my boss for a four day week
+new5	-	build-an-argument	hit	What is the strongest counterargument to my thesis?
+new5	-	navigate-requirements	hit	What does the grant require before we can apply?
+new5	-	navigate-requirements	hit	Do we need permission to hold a concert in the park?
+new5	-	navigate-requirements	hit	Which company policy applies to travel and who has to approve it?
+new5	-	business-and-product-strategy	hit	Should we start a bakery subscription business, and why now?
+new5	-	business-and-product-strategy	hit	Help me work out a strategy for our new product
+new5	-	business-and-product-strategy	hit	What should we build next and how do we win?
+new5	administrator	navigate-requirements	hit	What are the requirements for charity registration?
+new5	administrator	navigate-requirements	hit	Read the data protection policy and tell me what we must do
+new5	administrator	navigate-requirements	hit	Get this proposal through governance
+new5	administrator	navigate-requirements	hit	Explain our expenses policy
+new5	-	project-roundup	hit	Give me a recap of what happened on the archive project since May
+new5	-	project-roundup	hit	Bring our new trustee up to speed on the building works
+new5	-	project-roundup	hit	Summarise progress so far for our funder
+new5	-	build-an-argument	hit	Write an op-ed against the new parking charges
+new5	-	build-an-argument	hit	Turn my notes into a thesis about Woolf and time
+new5	-	build-an-argument	hit	How do I convince the committee to fund a second season?
+new5	-	navigate-requirements	hit	Are we eligible for this arts council grant?
+new5	-	navigate-requirements	hit	What paperwork do we need to serve food at the fair?
+new5	administrator	navigate-requirements	hit	Which regulations cover hiring volunteers under 18?
+new5	administrator	navigate-requirements	hit	Who has to sign off a change to the safeguarding policy?
+new5	-	business-and-product-strategy	hit	Is now the right time to launch our own brand of tea?
+new5	-	business-and-product-strategy	hit	Write a business plan for a repair cafe
+new5	-	business-and-product-strategy	hit	Our magazine is losing readers, what direction should the business take?
+new5b	-	project-roundup	miss	Remind me where we left off with the heritage trail
+new5b	-	project-roundup	hit	Prepare a monthly progress report for the client
+new5b	-	project-roundup	hit	What has been decided and what is still stuck on the renovation?
+new5b	-	build-an-argument	hit	Draft a position paper arguing for free school meals
+new5b	-	build-an-argument	hit	My essay has lots of facts but no point, help me find one
+new5b	-	build-an-argument	hit	Write a persuasive speech for the residents' meeting
+new5b	-	navigate-requirements	hit	What rules do we have to follow to open a community kitchen?
+new5b	-	navigate-requirements	hit	Walk me through the approval process for buying new equipment
+new5b	administrator	navigate-requirements	hit	Check if our plan meets the funder's conditions
+new5b	administrator	navigate-requirements	hit	What does the new procurement policy mean for our small suppliers?
+new5b	-	business-and-product-strategy	hit	We want to start a small publishing house, what's our story and how do we win?
+new5b	-	business-and-product-strategy	hit	Why should we build this app at all, and why this year?
+new5b	-	business-and-product-strategy	hit	Help me rethink the direction of our family business
+new5	-	council	hit	run a council on this
+new5	-	council	hit	get me several views on this decision
+new5	-	council	hit	panel review
+new5	orchestrator	council	hit	Have a few different agents weigh in on whether we should sell the building
+new5	-	council	hit	I want a second opinion from several experts before we sign the lease
+new7	-	bundle-what-you-know	hit	I am leaving in March, help me pass on what I know to whoever takes over
+new7	-	bundle-what-you-know	hit	Put together everything a new volunteer coordinator should know about how we work
+new7	-	bundle-what-you-know	hit	Make a bundle for our partner charity
+new7	-	bundle-what-you-know	miss	People keep asking me the same questions about our grants, can I give them something?
+new7	-	bundle-what-you-know	hit	How do I share our know-how with the Leeds office?
+new7	administrator	bundle-what-you-know	hit	We need an onboarding pack for new trustees
+new7	writer	bundle-what-you-know	hit	Write down how our organisation does things so colleagues can use it
+new7	-	bundle-what-you-know	hit	Can my colleague's Delphi know what mine knows?
+new7	-	bundle-what-you-know	hit	Turn our policies and decisions into a file I can hand to staff
+new7	-	bundle-what-you-know	miss	Our caretaker retires soon and it is all in their head
+theater	-	security-theater	hit	This confirmation prompt is annoying and seems pointless
+theater	architect	security-theater	hit	Is this extra approval step worth it or just friction?
+theater	red-team	security-theater	hit	Does this limit really stop an attacker or can they go round it?
+new8	-	operator-dashboard	hit	Show me what changed in the policy so I can approve it
+new8	-	operator-dashboard	hit	Which reviews are still waiting for me?
+new8	writer	operator-dashboard	hit	I need the board to approve these changes to the constitution one by one
+new8	orchestrator	operator-dashboard	hit	Open the dashboard

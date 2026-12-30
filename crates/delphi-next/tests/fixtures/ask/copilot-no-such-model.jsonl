@@ -1,0 +1,4 @@
+{"type": "session.start", "data": {"selectedModel": "gpt-9-nonesuch", "copilotVersion": "1.0.129"}}
+{"type": "session.error", "data": {"errorType": "query", "message": "Execution failed: Model \"gpt-9-nonesuch\" is not available."}}
+{"type": "assistant.idle", "data": {}}
+{"type": "result", "exitCode": 1, "usage": {"premiumRequests": 0, "totalApiDurationMs": 0}}

@@ -1,0 +1,14 @@
+# Short searches and the files that held every word, in order, before LIB-5's repairs. Frozen.
+crane grease | quay-crane-repair
+oil lamp | lamp-oil-switch
+iron water | well-water
+the harbour | 2026-02-council-minutes paint-boats walking-guide
+rust bridge | bridge-weight
+bell school field | school-bell
+council meeting | 2026-02-council-minutes 2026-03-council-minutes 2026-04-council-minutes
+council met late | 2026-02-council-minutes 2026-03-council-minutes 2026-04-council-minutes
+copper paint | paint-boats
+old one | 2026-02-council-minutes 2026-03-council-minutes 2026-04-council-minutes letters-to-the-paper open-questions phone-in-notes telephone-box visitor-book
+frost ice | 2026-04-council-minutes
+keeper night | lamp-oil-switch
+lime kiln | 

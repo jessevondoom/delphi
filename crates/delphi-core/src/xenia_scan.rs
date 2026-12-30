@@ -102,16 +102,19 @@ fn entropy(s: &str) -> f64 {
         *counts.entry(c).or_insert(0usize) += 1;
     }
     let n = s.chars().count() as f64;
-    counts.values().map(|&c| { let p = c as f64 / n; -p * p.log2() }).sum()
+    counts
+        .values()
+        .map(|&c| {
+            let p = c as f64 / n;
+            -p * p.log2()
+        })
+        .sum()
 }
 
 /// A long run of mixed characters that looks random: at least 24 characters, letters and digits both, and an
 /// entropy above what words and paths reach. Tuned to flag keys and hashes and to leave ordinary prose alone.
 fn high_entropy(token: &str) -> bool {
-    token.len() >= 24
-        && token.bytes().any(|b| b.is_ascii_digit())
-        && token.bytes().any(|b| b.is_ascii_alphabetic())
-        && entropy(token) >= 3.6
+    token.len() >= 24 && token.bytes().any(|b| b.is_ascii_digit()) && token.bytes().any(|b| b.is_ascii_alphabetic()) && entropy(token) >= 3.6
 }
 
 fn scan_field(p: &Patterns, ctx: &ScanContext, field: &str, text: &str, free: bool, out: &mut ScanReport) {
@@ -311,11 +314,7 @@ mod tests {
     #[test]
     fn flags_do_not_block_and_are_masked() {
         let ctx = ScanContext { identifiers: vec!["Initech".into()], ..Default::default() };
-        let r = scan_text(
-            "body",
-            "See https://wiki.internal.example/page for Initech; ask jane@initech.example. Customer cus_9sdf8sdf8sd. Blob Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZg9z.",
-            &ctx,
-        );
+        let r = scan_text("body", "See https://wiki.internal.example/page for Initech; ask jane@initech.example. Customer cus_9sdf8sdf8sd. Blob Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZg9z.", &ctx);
         assert!(r.passed(), "{:?}", r.blocks);
         let flagged: Vec<_> = r.flags.iter().map(|f| f.class).collect();
         for want in ["url", "identifier", "email", "customer-id", "high-entropy"] {

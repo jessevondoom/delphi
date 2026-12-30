@@ -1,7 +1,7 @@
 //! Freshness statements, played by the attacker (spec 011 §10 tests 12 and 15; spec 012 test 15).
 
 use super::*;
-use crate::testkit::{TestOrg, MemberSpec};
+use crate::testkit::{MemberSpec, TestOrg};
 use crate::testkit_records::FreshSpec;
 
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";

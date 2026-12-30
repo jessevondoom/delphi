@@ -1,13 +1,11 @@
 {
   "name": "delphi",
-  "description": "Delphi for host agents: roles, project knowledge, Councils and memory over MCP",
-  "owner": { "name": "jessevondoom" },
+  "owner": { "name": "Delphi" },
   "plugins": [
     {
       "name": "delphi",
-      "source": "./ecosystem/claude-code/delphi",
-      "description": "Delphi's roles, skills, project specs and memory, over MCP",
-      "version": "0.7.5"
+      "source": "./plugins/claude-code",
+      "description": "Delphi for Claude Code: twelve role workers, hooks and four tools"
     }
   ]
 }

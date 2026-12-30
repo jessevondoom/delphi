@@ -184,7 +184,17 @@ pub struct Past {
 impl Past {
     /// This entry as the version a bundle had before it was replaced at `to`.
     pub fn of(e: &Entry, to: &str) -> Past {
-        Past { hash: e.hash.clone(), version: e.version.clone(), from: e.added_at.clone(), to: to.to_string(), publisher_kid: e.publisher_kid.clone(), provenance: e.provenance.clone(), gone: false, left_by: String::new(), source: Some(e.source.clone()) }
+        Past {
+            hash: e.hash.clone(),
+            version: e.version.clone(),
+            from: e.added_at.clone(),
+            to: to.to_string(),
+            publisher_kid: e.publisher_kid.clone(),
+            provenance: e.provenance.clone(),
+            gone: false,
+            left_by: String::new(),
+            source: Some(e.source.clone()),
+        }
     }
 
     /// The short form of the hash for lines a person reads.
@@ -220,7 +230,11 @@ impl Entry {
 
     /// The knowledge tier now in force: `user_ratified` when raised, else `federated_verified`. Never read from the bundle.
     pub fn tier_name(&self) -> &'static str {
-        if self.raised() { RATIFIED } else { DEFAULT_TIER }
+        if self.raised() {
+            RATIFIED
+        } else {
+            DEFAULT_TIER
+        }
     }
 
     /// `acme/acme-platform@1.4.0 · unsigned · validated bundle source`, the breadcrumb's bundle label (`specs/024` §3.6):
@@ -317,13 +331,10 @@ pub fn active_entries(ws: &Path) -> Vec<Entry> {
 /// What the pathguard and the index need: (`org/name`, the active hash's `knowledge/` directory) for every active bundle.
 /// A bundle whose id is not a plain id, or whose cache entry is missing, is left out.
 pub fn active_roots(home: &Path, ws: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(lock) = read(ws) else { return Vec::new() };
-    lock.bundle
-        .iter()
-        .filter(|e| e.is_active() && plain_id(&e.org) && plain_id(&e.name))
-        .map(|e| (e.id(), cache_dir(home, &e.org, &e.name, &e.hash).join("knowledge")))
-        .filter(|(_, p)| p.is_dir())
-        .collect()
+    let Ok(lock) = read(ws) else {
+        return Vec::new();
+    };
+    lock.bundle.iter().filter(|e| e.is_active() && plain_id(&e.org) && plain_id(&e.name)).map(|e| (e.id(), cache_dir(home, &e.org, &e.name, &e.hash).join("knowledge"))).filter(|(_, p)| p.is_dir()).collect()
 }
 
 #[cfg(test)]
@@ -369,8 +380,16 @@ mod tests {
     #[test]
     fn update_is_read_modify_write_and_a_failing_closure_writes_nothing() {
         let t = tempfile::tempdir().unwrap();
-        update(t.path(), |l| { l.bundle.push(entry("a")); Ok(()) }).unwrap();
-        assert!(update(t.path(), |l| { l.bundle.push(entry("b")); Err::<(), _>("no".to_string()) }).is_err());
+        update(t.path(), |l| {
+            l.bundle.push(entry("a"));
+            Ok(())
+        })
+        .unwrap();
+        assert!(update(t.path(), |l| {
+            l.bundle.push(entry("b"));
+            Err::<(), _>("no".to_string())
+        })
+        .is_err());
         assert_eq!(read(t.path()).unwrap().bundle.len(), 1);
     }
 

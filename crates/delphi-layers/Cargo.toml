@@ -1,0 +1,20 @@
+[package]
+name = "delphi-layers"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Layers and bundles (spec chapter 16, LAYER-1 to LAYER-11): core, org, team and user resolved from files on disk at each call, with no daemon. Org bundles verify through the copied delphi-bundle crate."
+license = "MIT"
+publish = false
+
+[dependencies]
+# Bundle validation, signature and `[extends.<role>]` come from the copied crate: no new verification is written here (LAYER-5, LAYER-6).
+delphi-bundle = { path = "../delphi-bundle" }
+# The team snapshot's signature, in its own domain (team.rs).
+delphi-xenia = { path = "../delphi-xenia" }
+blake3 = "1.8.7"
+toml = "1.1"
+serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
+
+[dev-dependencies]
+tempfile = "3.8"

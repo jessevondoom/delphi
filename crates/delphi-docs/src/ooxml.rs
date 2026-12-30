@@ -81,11 +81,15 @@ impl Pkg<'_> {
         let (dir, file) = part.rsplit_once('/').unwrap_or(("", part));
         let path = if dir.is_empty() { format!("_rels/{}.rels", file) } else { format!("{}/_rels/{}.rels", dir, file) };
         let mut out = HashMap::new();
-        let Ok(Some(xml)) = self.part(&path) else { return out };
+        let Ok(Some(xml)) = self.part(&path) else {
+            return out;
+        };
         let _ = crate::xml::walk(&xml, self.limits.max_nodes, |ev| {
             if let crate::xml::Ev::Start { name, attrs } = ev {
                 if name == "Relationship" {
-                    let (Some(id), Some(target)) = (crate::xml::attr(&attrs, "Id"), crate::xml::attr(&attrs, "Target")) else { return };
+                    let (Some(id), Some(target)) = (crate::xml::attr(&attrs, "Id"), crate::xml::attr(&attrs, "Target")) else {
+                        return;
+                    };
                     let external = crate::xml::attr(&attrs, "TargetMode") == Some("External");
                     let target = if external { target.to_string() } else { resolve(part, target) };
                     out.insert(id.to_string(), Rel { target, kind: crate::xml::attr(&attrs, "Type").unwrap_or("").rsplit('/').next().unwrap_or("").to_string(), external });

@@ -1,0 +1,25 @@
+# The frozen planted-error set of `check` (C4). One page per line: the page, and the rule that must fail it, or `clean`.
+# Do not edit to make a test pass: a change to this set is a new set, and its counts are reported as a new line in the win register.
+pages/planted-unknown-source.md	CHK-3
+pages/planted-failed-capture.md	CHK-3
+pages/planted-altered-capture.md	CHK-3
+pages/planted-not-citable.md	CHK-3
+pages/planted-quote-absent.md	CHK-4
+pages/planted-quote-one-word.md	CHK-4
+pages/planted-claim-quote.md	CHK-4
+pages/planted-number.md	CHK-6
+pages/planted-percent.md	CHK-6
+pages/planted-year.md	CHK-6
+pages/planted-decimal.md	CHK-6
+pages/planted-no-marker.md	CHK-5
+pages/planted-anchor.md	CHK-7
+pages/planted-page-link.md	CHK-7
+pages/planted-raw-marker.md	CHK-7
+pages/clean-quote.md	clean
+pages/clean-claim.md	clean
+pages/clean-numbers.md	clean
+pages/clean-list.md	clean
+# The second set: since CHK-5 and CHK-7 of 2026-12-27 a code block is a place code does not read, and raw HTML is read as words.
+pages/planted-fenced.md	clean
+pages/planted-raw-html.md	clean
+pages/planted-mermaid.md	clean

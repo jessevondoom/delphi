@@ -169,12 +169,7 @@ fn render(r: &Record) -> Res<String> {
     pointer_block("pointers", &r.pointers, &mut t)?;
     pointer_block("evidence", &r.evidence, &mut t)?;
     t.push_str(&format!("related: {}\n", list(&r.related)?));
-    t.push_str(&format!(
-        "redaction:\n  scanner: {}\n  scanner_version: {}\n  result: passed\n  content_hash: {}\n",
-        q(&r.redaction.scanner)?,
-        q(&r.redaction.scanner_version)?,
-        q(&r.redaction.content_hash)?
-    ));
+    t.push_str(&format!("redaction:\n  scanner: {}\n  scanner_version: {}\n  result: passed\n  content_hash: {}\n", q(&r.redaction.scanner)?, q(&r.redaction.scanner_version)?, q(&r.redaction.content_hash)?));
     t.push_str(&format!("body_kind: {}\n", r.body_kind.as_str()));
     match &r.kind_fields {
         KindFields::Memory(m) => {
@@ -220,7 +215,11 @@ fn self_check(r: &Record, bytes: &[u8]) -> Res<()> {
     // Only `kid` matters to the cross-check; the rest of the sidecar is not read by `check_parsed`.
     let car = Sidecar { kid: r.author.clone(), signed_at: "2000-01-01T00:00:00Z".into(), roster_epoch: 1, hash: crate::hash::of(bytes), sig: String::new() };
     let parsed = check_parsed(Pinned { org: &r.org, store: &r.store }, &at, &car, bytes).map_err(SerializeError::Invalid)?;
-    if parsed == *r { Ok(()) } else { Err(SerializeError::NotCanonical) }
+    if parsed == *r {
+        Ok(())
+    } else {
+        Err(SerializeError::NotCanonical)
+    }
 }
 
 /// Write `r` with `redaction.content_hash` computed from its own body and pointer text (the publish gate's

@@ -1,6 +1,6 @@
 ---
 name: cognitive-walkthrough
-description: "Name a persona and job story, then walk a command, screen or workflow with the four walkthrough questions. Findings are simulated, not observed. Use when reviewing usability before release."
+description: "Walk through a screen, command or workflow as a first-time user with a goal, and note where that person would get stuck or confused. Findings are simulated, not observed. Use to review usability."
 authorized_agents:
   - advocate
 input_schema:
@@ -29,23 +29,24 @@ output_schema:
       description: "Step-by-step friction analysis; each finding labelled `simulated, not observed` with the screen, output or snapshot it was read from"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Cognitive Walkthrough
 
-Simulate one person with one goal moving through a workflow, and ask at each step whether they would get it right. This skill carries what `persona-simulation` used to (`specs/124` §4): the persona and the job story are its first two steps.
+Simulate one person with one goal moving through a workflow, and ask at each step whether they would get it right.
 
 No user is watched here. A walkthrough predicts where a person may stumble; it does not show that they do.
 
 ## When to use
-- Reviewing a new spec, CLI sub-command or console screen for usability before release.
+- Reviewing a new spec, command or screen for usability before release.
 - Working out why people make a mistake or get stuck during onboarding.
 - Framing a capability around the progress a person wants, not the engineering inside it.
+- In everyday words: new user, newcomer, sign up, confusing, get lost, step through, try it as a customer would.
 
 ## Steps
 1. **Name the persona:** one person, with an end goal (the concrete outcome), an experience goal (how they want to feel) and what they already know. Say which parts you assumed.
 2. **Write the job story:** *"When [context], I want to [action], so I can [progress]."*
-3. **Find the evidence:** for each step, the real thing a person would see: the command's actual output, the screen, or its golden snapshot (`ui/test/snapshots*`). Read it; do not walk through a screen from memory.
+3. **Find the evidence:** for each step, the real thing a person would see: the command's actual output, the screen, or a snapshot of it. Read it; do not walk through a screen from memory.
 4. **Ask the four questions at each step:**
    - *Will the user try to achieve the right effect?*
    - *Will the user notice that the correct action is available?*

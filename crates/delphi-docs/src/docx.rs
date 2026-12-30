@@ -59,7 +59,25 @@ fn heading_level(style_id: &str, styles: &HashMap<String, String>) -> usize {
 
 impl<'a> W<'a> {
     fn new(mode: Mode, styles: &'a HashMap<String, String>, links: &'a HashMap<String, String>) -> W<'a> {
-        W { mode, styles, links, out: String::new(), stack: vec![], skip: None, p: String::new(), in_p: false, lvl: 0, list: None, prev_list: false, collecting: false, marks: vec![], link_ends: vec![], tbls: vec![], label: None, counts: Counts::default() }
+        W {
+            mode,
+            styles,
+            links,
+            out: String::new(),
+            stack: vec![],
+            skip: None,
+            p: String::new(),
+            in_p: false,
+            lvl: 0,
+            list: None,
+            prev_list: false,
+            collecting: false,
+            marks: vec![],
+            link_ends: vec![],
+            tbls: vec![],
+            label: None,
+            counts: Counts::default(),
+        }
     }
 
     fn in_cell(&self) -> bool {
@@ -67,7 +85,11 @@ impl<'a> W<'a> {
     }
 
     fn sep(&self) -> &'static str {
-        if self.mode == Mode::Body { "\n\n" } else { "\n" }
+        if self.mode == Mode::Body {
+            "\n\n"
+        } else {
+            "\n"
+        }
     }
 
     fn block(&mut self, text: String) {
@@ -285,7 +307,9 @@ impl<'a> W<'a> {
 
 fn styles_of(pkg: &Pkg) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let Ok(Some(xml)) = pkg.part("word/styles.xml") else { return map };
+    let Ok(Some(xml)) = pkg.part("word/styles.xml") else {
+        return map;
+    };
     let mut cur: Option<String> = None;
     let _ = walk(&xml, pkg.limits.max_nodes, |ev| match ev {
         Ev::Start { name, attrs } if name == "style" => cur = attr(&attrs, "styleId").map(String::from),
@@ -310,24 +334,34 @@ pub fn extract(pkg: &Pkg) -> Result<Extract, DocError> {
     let styles = styles_of(pkg);
     let links: HashMap<String, String> = pkg.rels("word/document.xml").into_iter().filter(|(_, r)| r.external && r.kind == "hyperlink").map(|(k, r)| (k, r.target)).collect();
     let mut loss = vec![];
+    let mut truncated = false;
     let (mut text, counts, err) = run(&doc, Mode::Body, pkg, &styles, &links);
     if let Some(e) = err {
         loss.push(format!("the document text stops early: {}", e));
+        truncated = true;
     }
+    let mut part = |xml: &[u8], mode: Mode, what: &str| {
+        let (text, _, err) = run(xml, mode, pkg, &styles, &links);
+        if let Some(e) = err {
+            loss.push(format!("the {} stop early: {}", what, e));
+            truncated = true;
+        }
+        text
+    };
     if let Some(xml) = pkg.part("word/footnotes.xml")? {
-        let (notes, _, _) = run(&xml, Mode::Notes, pkg, &styles, &links);
+        let notes = part(&xml, Mode::Notes, "footnotes");
         if !notes.trim().is_empty() {
             text.push_str(&format!("\n## Footnotes\n\n{}", notes));
         }
     }
     if let Some(xml) = pkg.part("word/endnotes.xml")? {
-        let (notes, _, _) = run(&xml, Mode::Notes, pkg, &styles, &links);
+        let notes = part(&xml, Mode::Notes, "endnotes");
         if !notes.trim().is_empty() {
             text.push_str(&format!("\n## Endnotes\n\n{}", notes.replace("[^", "[^e")));
         }
     }
     if let Some(xml) = pkg.part("word/comments.xml")? {
-        let (c, _, _) = run(&xml, Mode::Comments, pkg, &styles, &links);
+        let c = part(&xml, Mode::Comments, "comments");
         if !c.trim().is_empty() {
             text.push_str(&format!("\n## Comments\n\n{}", c));
         }
@@ -346,5 +380,5 @@ pub fn extract(pkg: &Pkg) -> Result<Extract, DocError> {
     if hf > 0 {
         loss.push(format!("{} header/footer part(s) not read", hf));
     }
-    Ok(Extract { format: Format::Docx, text: text.trim_end().to_string(), unit: Unit::Line, total_units: None, truncated: false, loss, supported: true })
+    Ok(Extract { format: Format::Docx, text: text.trim_end().to_string(), unit: Unit::Line, total_units: None, truncated, loss, supported: true })
 }

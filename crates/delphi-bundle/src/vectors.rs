@@ -30,13 +30,7 @@ pub fn read_header(bytes: &[u8]) -> Result<Header, String> {
     let n = u64::from_le_bytes(bytes[8..16].try_into().unwrap()) as usize;
     let head: Value = serde_json::from_slice(bytes.get(16..16usize.saturating_add(n)).ok_or("truncated header")?).map_err(|e| format!("header is not JSON: {}", e))?;
     let text = |k: &str| head[k].as_str().map(String::from).ok_or_else(|| format!("header lacks {}", k));
-    Ok(Header {
-        model_id: text("model_id")?,
-        format: text("format")?,
-        dim: head["dim"].as_u64().ok_or("header lacks dim")? as usize,
-        count: head["count"].as_u64().ok_or("header lacks count")? as usize,
-        body_at: 16 + n,
-    })
+    Ok(Header { model_id: text("model_id")?, format: text("format")?, dim: head["dim"].as_u64().ok_or("header lacks dim")? as usize, count: head["count"].as_u64().ok_or("header lacks count")? as usize, body_at: 16 + n })
 }
 
 /// Every entry key of a cache, walking the length-prefixed windows without keeping the vectors.
@@ -72,7 +66,9 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
     if v["vectors"].as_u64() != Some(1) {
         r.fail(12, idx, "`vectors` must be 1");
     }
-    let Some(caches) = v["caches"].as_array() else { return r.fail(12, idx, "`caches` must be a list") };
+    let Some(caches) = v["caches"].as_array() else {
+        return r.fail(12, idx, "`caches` must be a list");
+    };
     let named: HashSet<String> = caches.iter().filter_map(|c| c["file"].as_str().map(|f| format!("vectors/{}", f))).collect();
     for e in tree.under("vectors/").filter(|e| e.path != idx && !named.contains(&e.path)) {
         r.note(12, &e.path, "is not named in vectors/index.json; ignored");
@@ -104,7 +100,9 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
             r.warn(12, &path, format!("dtype `{}` needs the DLPHVEC1 reader revision; ignored by this build", c["dtype"].as_str().unwrap_or("")));
             continue;
         }
-        let Some(bytes) = tree.read(&path) else { continue };
+        let Some(bytes) = tree.read(&path) else {
+            continue;
+        };
         let h = match read_header(&bytes) {
             Ok(h) => h,
             Err(e) => {

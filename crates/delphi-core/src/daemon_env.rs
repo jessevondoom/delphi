@@ -28,7 +28,8 @@ pub const BASE_PREFIXES: [&str; 2] = ["LC_", "XDG_"];
 
 /// Names Delphi sets itself or that change how a program loads; listing one in `[daemon] env_pass` is a config error, and none passes
 /// even from a credential reference. `PATH` is set from `[daemon] path`, never passed by name.
-pub const RESERVED_EXACT: [&str; 13] = ["PATH", "DELPHI_AUTHORIZED_RUN", "DELPHI_HOME", "DELPHI_WORKSPACE", "DELPHI_EXE", "DELPHI_CRASH_DIR", "DELPHI_EVENT", "DELPHI_HOOK", "DELPHI_TASK", "DELPHI_TOOL", "DELPHI_MISSION", "DELPHI_TIER", "DELPHI_TEST_FORCE_NO_SANDBOX"];
+pub const RESERVED_EXACT: [&str; 13] =
+    ["PATH", "DELPHI_AUTHORIZED_RUN", "DELPHI_HOME", "DELPHI_WORKSPACE", "DELPHI_EXE", "DELPHI_CRASH_DIR", "DELPHI_EVENT", "DELPHI_HOOK", "DELPHI_TASK", "DELPHI_TOOL", "DELPHI_MISSION", "DELPHI_TIER", "DELPHI_TEST_FORCE_NO_SANDBOX"];
 /// Reserved prefixes: the loader's variables on macOS and Linux, and the bridge's own.
 pub const RESERVED_PREFIXES: [&str; 3] = ["DYLD_", "LD_", "DELPHI_BRIDGE_"];
 
@@ -132,7 +133,9 @@ impl Plan {
 /// in `local/ratified.lock`, else the ratified copy when it matches, else nothing. The same rule as the engine's `effective_config`.
 pub fn trusted_blocks(ws_dir: &Path) -> toml::Value {
     let empty = || toml::Value::Table(Default::default());
-    let Some(pinned) = lock::read(&ws_dir.join("local/ratified.lock")).ok().and_then(|l| l.files.get(lock::CONFIG_KEY).cloned()) else { return empty() };
+    let Some(pinned) = lock::read(&ws_dir.join("local/ratified.lock")).ok().and_then(|l| l.files.get(lock::CONFIG_KEY).cloned()) else {
+        return empty();
+    };
     let live = std::fs::read_to_string(ws_dir.join("config.toml")).map(|t| lock::access_blocks(&t)).unwrap_or_default();
     let text = if lock::hash(live.as_bytes()) == pinned {
         live
@@ -344,7 +347,9 @@ pub fn record_migration(ws_dir: &Path, launcher: &[(String, String)]) {
 
 /// The names recorded by [`record_migration`] that the trusted configuration still does not name.
 pub fn migration_pending(ws_dir: &Path) -> Vec<String> {
-    let Some(v) = std::fs::read_to_string(ws_dir.join(MIGRATION_FILE)).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return vec![] };
+    let Some(v) = std::fs::read_to_string(ws_dir.join(MIGRATION_FILE)).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else {
+        return vec![];
+    };
     let p = plan(&trusted_blocks(ws_dir));
     let names = p.names();
     v["names"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter(|n| !names.contains(n) && !reserved(n) && !is_delphi_setting(n)).map(String::from).collect()).unwrap_or_default()

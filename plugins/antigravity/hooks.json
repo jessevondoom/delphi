@@ -1,0 +1,58 @@
+{
+  "delphi": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "delphi status --hook session-start --host antigravity",
+        "timeout": 10
+      },
+      {
+        "type": "command",
+        "command": "delphi message hook session-start --host antigravity",
+        "timeout": 3
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "delphi message hook prompt --host antigravity",
+        "timeout": 3
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "delphi message hook inbox-guard --host antigravity",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "read_file|search_web",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "delphi capture --hook post-tool --host antigravity",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "delphi skill --hook post-tool --host antigravity",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "enabled": true
+  }
+}

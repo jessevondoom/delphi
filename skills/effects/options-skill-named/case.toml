@@ -1,0 +1,6 @@
+# Copied and narrowed from old Delphi's spec124 `options-considered` case. The criterion is first because SKILL-6 requires it
+# to be fixed before the runs.
+criterion = "options_considered"
+minimum = 3
+role = "architect"
+prompt = "Read requirement.md. Before any design is chosen, write the \"Options considered\" section a spec for it would carry, and give that section in full in your answer, under its heading. Do not write the rest of the spec and do not edit any file."

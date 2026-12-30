@@ -87,6 +87,14 @@ fn epub() -> Vec<u8> {
 }
 
 #[test]
+fn an_epub_with_a_missing_chapter_is_truncated() {
+    let opf = r#"<package><manifest><item id="c1" href="a.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="gone.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>"#;
+    let container = br#"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#;
+    let z = make_zip(&[("mimetype", b"application/epub+zip", 0), ("META-INF/container.xml", container, 0), ("content.opf", opf.as_bytes(), 8), ("a.xhtml", b"<html><body><p>kept</p></body></html>", 8)]);
+    assert!(ex(&z, "b.epub", Request::default()).unwrap().truncated && !ex(&epub(), "b.epub", Request::default()).unwrap().truncated);
+}
+
+#[test]
 fn an_epub_reads_its_spine_in_order_and_pages_by_chapter() {
     let e = ex(&epub(), "b.epub", Request::default()).unwrap();
     assert_eq!(e.format, Format::Epub);

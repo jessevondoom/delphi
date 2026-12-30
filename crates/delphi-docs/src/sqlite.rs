@@ -66,7 +66,11 @@ impl Drop for Watchdog {
 
 fn clip(s: &str) -> String {
     let flat: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().replace('|', "\\|");
-    if flat.chars().count() > CELL { format!("{}…", flat.chars().take(CELL).collect::<String>()) } else { flat }
+    if flat.chars().count() > CELL {
+        format!("{}…", flat.chars().take(CELL).collect::<String>())
+    } else {
+        flat
+    }
 }
 
 fn cell(v: ValueRef) -> String {
@@ -163,7 +167,11 @@ pub fn extract(bytes: &[u8], req: &Request, limits: &Limits) -> Result<Extract, 
                 Ok(v)
             })
             .unwrap_or_default();
-        let rows = if kind == "table" { conn.query_row(&format!("SELECT count(*) FROM {}", quote_ident(name)), [], |r| r.get::<_, i64>(0)).map(|n| format!(" · {} row{}", n, if n == 1 { "" } else { "s" })).unwrap_or_else(|_| " · rows not counted".into()) } else { String::new() };
+        let rows = if kind == "table" {
+            conn.query_row(&format!("SELECT count(*) FROM {}", quote_ident(name)), [], |r| r.get::<_, i64>(0)).map(|n| format!(" · {} row{}", n, if n == 1 { "" } else { "s" })).unwrap_or_else(|_| " · rows not counted".into())
+        } else {
+            String::new()
+        };
         text.push_str(&format!("{} {}{}\n  {}\n", kind, name, rows, if cols.is_empty() { "(columns unreadable)".to_string() } else { cols.join(", ") }));
         first_table.get_or_insert(name.clone());
     }
@@ -177,7 +185,7 @@ pub fn extract(bytes: &[u8], req: &Request, limits: &Limits) -> Result<Extract, 
     if let Some(t) = first_table {
         text.push_str(&format!("\nPass `query` to read rows, for example: SELECT * FROM {} LIMIT 20\n", quote_ident(&t)));
     }
-    Ok(Extract { format: Format::Sqlite, text, unit: Unit::Line, total_units: Some(count("table")), truncated: false, loss, supported: true })
+    Ok(Extract { format: Format::Sqlite, text, unit: Unit::Line, total_units: Some(count("table")), truncated: listed > 0, loss, supported: true })
 }
 
 #[cfg(test)]
@@ -222,7 +230,18 @@ mod tests {
 
     #[test]
     fn nothing_that_writes_or_runs_is_accepted() {
-        for sql in ["INSERT INTO users VALUES (3,'x','y',NULL)", "DELETE FROM users", "DROP TABLE users", "UPDATE users SET name='z'", "PRAGMA writable_schema=ON", "ATTACH DATABASE '/tmp/x' AS x", "CREATE TABLE t(a)", "VACUUM", "SELECT 1; DELETE FROM users", "/* sneaky */ DELETE FROM users"] {
+        for sql in [
+            "INSERT INTO users VALUES (3,'x','y',NULL)",
+            "DELETE FROM users",
+            "DROP TABLE users",
+            "UPDATE users SET name='z'",
+            "PRAGMA writable_schema=ON",
+            "ATTACH DATABASE '/tmp/x' AS x",
+            "CREATE TABLE t(a)",
+            "VACUUM",
+            "SELECT 1; DELETE FROM users",
+            "/* sneaky */ DELETE FROM users",
+        ] {
             let r = q(sql);
             assert!(r.is_err(), "{} was accepted: {:?}", sql, r.map(|e| e.text));
         }

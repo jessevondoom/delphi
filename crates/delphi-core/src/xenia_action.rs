@@ -27,12 +27,26 @@ pub const WAIT: Duration = Duration::from_secs(15 * 60);
 pub enum Action {
     Publish(Box<MemoryDraft>),
     Endorse(crate::xenia_member::EndorseSpec),
-    Dispute { target: String, note: String },
-    Retract { target: String },
-    Withdraw { target: String, reason: TombstoneReason, note: Option<String> },
-    Restore { target: String, note: Option<String> },
+    Dispute {
+        target: String,
+        note: String,
+    },
+    Retract {
+        target: String,
+    },
+    Withdraw {
+        target: String,
+        reason: TombstoneReason,
+        note: Option<String>,
+    },
+    Restore {
+        target: String,
+        note: Option<String>,
+    },
     /// After a routine rotation: re-sign the old key's records with the new key.
-    Republish { old_did: String },
+    Republish {
+        old_did: String,
+    },
 }
 
 /// Where the files an operator names live, to tell the gate which scope a file belongs to.
@@ -121,13 +135,20 @@ impl Action {
             "endorse" => {
                 let checked = match o.get("checked") {
                     None => vec![Check::TargetOpen, Check::SummaryMatches],
-                    Some(s) => s.split(',').map(|c| Check::TABLE.iter().find(|(n, _)| *n == c.trim()).map(|(_, v)| *v).ok_or_else(|| format!("--checked is a list of: {}", Check::TABLE.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ")))).collect::<Result<_, _>>()?,
+                    Some(s) => s
+                        .split(',')
+                        .map(|c| Check::TABLE.iter().find(|(n, _)| *n == c.trim()).map(|(_, v)| *v).ok_or_else(|| format!("--checked is a list of: {}", Check::TABLE.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "))))
+                        .collect::<Result<_, _>>()?,
                 };
                 Ok(Action::Endorse(crate::xenia_member::EndorseSpec { target: need("a record id")?, scope: csv(o.get("scope")), checked, note }))
             }
             "dispute" => Ok(Action::Dispute { target: need("a record id")?, note: note.ok_or("dispute needs --note: say what is wrong")? }),
             "retract" => Ok(Action::Retract { target: need("a record id")? }),
-            "withdraw" => Ok(Action::Withdraw { target: need("a record id")?, reason: pick(TombstoneReason::TABLE, "reason", o.get("reason"), TombstoneReason::Other).and_then(|r| if o.contains_key("reason") { Ok(r) } else { Err("withdraw needs --reason".to_string()) })?, note }),
+            "withdraw" => Ok(Action::Withdraw {
+                target: need("a record id")?,
+                reason: pick(TombstoneReason::TABLE, "reason", o.get("reason"), TombstoneReason::Other).and_then(|r| if o.contains_key("reason") { Ok(r) } else { Err("withdraw needs --reason".to_string()) })?,
+                note,
+            }),
             "restore" => Ok(Action::Restore { target: need("a record id")?, note }),
             "republish" => Ok(Action::Republish { old_did: o.get("old").cloned().ok_or("republish needs --old <did of the retired key> (after a routine rotation, from the new key)")? }),
             other => Err(format!("unknown action `{other}` (one of: {})", Action::WORDS.join(", "))),
@@ -149,10 +170,14 @@ impl Action {
     /// One line for the top of the card.
     pub fn title(&self) -> String {
         match self {
-            Action::Publish(d) => format!("Publish a memory to the org store: {}", one_line(&d.title)),
+            Action::Publish(d) => {
+                format!("Publish a memory to the org store: {}", one_line(&d.title))
+            }
             Action::Endorse(s) => format!("Endorse {} (you attest that you opened it and its pointers and that the summary matches)", one_line(&s.target)),
             Action::Dispute { target, .. } => format!("Dispute {} (flags it to the stewards; changes no tier)", one_line(target)),
-            Action::Retract { target } => format!("Withdraw your endorsement of {}", one_line(target)),
+            Action::Retract { target } => {
+                format!("Withdraw your endorsement of {}", one_line(target))
+            }
             Action::Withdraw { target, reason, .. } => format!("Withdraw {} from the org store ({})", one_line(target), reason.as_str()),
             Action::Restore { target, .. } => format!("Restore {}", one_line(target)),
             Action::Republish { old_did } => format!("Re-sign the records of the retired key {} with this key", one_line(old_did)),
@@ -176,7 +201,7 @@ impl Action {
 /// A character that changes how text reads without showing up as text: controls, bidirectional overrides and
 /// isolates, zero-width characters and tag characters. One definition for every line of a card.
 pub(crate) fn is_hidden(c: char) -> bool {
-    c.is_control() || ('\u{202a}'..='\u{202e}').contains(&c) || ('\u{2066}'..='\u{2069}').contains(&c) || ('\u{200b}'..='\u{200f}').contains(&c) || c == '\u{feff}' || ('\u{e0000}'..='\u{e007f}').contains(&c)
+    c.is_control() || ('\u{202a}'..='\u{202e}').contains(&c) || ('\u{2066}'..='\u{2069}').contains(&c) || c == '\u{61c}' || ('\u{200b}'..='\u{200f}').contains(&c) || c == '\u{feff}' || ('\u{e0000}'..='\u{e007f}').contains(&c)
 }
 
 fn one_line(s: &str) -> String {
@@ -300,7 +325,9 @@ impl Pending {
             match self.done.recv() {
                 Ok(Msg::Done(r)) => return *r,
                 Ok(Msg::Preview(_)) => continue,
-                Err(_) => return Err(PublishError::Io("the publishing thread ended without a result".into())),
+                Err(_) => {
+                    return Err(PublishError::Io("the publishing thread ended without a result".into()));
+                }
             }
         }
     }

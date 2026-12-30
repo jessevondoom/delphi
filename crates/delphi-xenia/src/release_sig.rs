@@ -127,7 +127,9 @@ impl TrustList {
             let active = match k.status.as_str() {
                 "active" => true,
                 "revoked" => false,
-                _ => return Err(Error::BadSidecar("a release key's status is neither active nor revoked")),
+                _ => {
+                    return Err(Error::BadSidecar("a release key's status is neither active nor revoked"));
+                }
             };
             if out.iter().any(|(kid, _)| *kid == k.kid) {
                 return Err(Error::BadSidecar("a release key is listed twice"));
@@ -170,7 +172,9 @@ pub fn check(version: &str, manifest_json: &str, sig_text: &str, keys_json: &str
     };
     let sig = match verify(version, manifest_json.as_bytes(), sig_text.as_bytes()) {
         Ok(s) => s,
-        Err(e) => return Check::Invalid(format!("the release signature does not hold ({e}): the files, the version or the signature are not what was signed")),
+        Err(e) => {
+            return Check::Invalid(format!("the release signature does not hold ({e}): the files, the version or the signature are not what was signed"));
+        }
     };
     match keys.trust(&sig.kid) {
         Trust::Active => Check::Signed { kid: sig.kid, signed_at: sig.signed_at },

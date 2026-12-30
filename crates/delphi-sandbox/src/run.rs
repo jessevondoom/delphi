@@ -84,12 +84,16 @@ fn kill_session(_sid: i32, _sig: i32) {}
 
 /// Disk use of a tree as the quota sees it: each file counts at least one 4 KiB block; links are not followed.
 fn dir_usage(p: &std::path::Path) -> u64 {
-    let Ok(rd) = std::fs::read_dir(p) else { return 0 };
-    rd.flatten().map(|e| match e.file_type() {
-        Ok(t) if t.is_dir() => 4096 + dir_usage(&e.path()),
-        Ok(t) if t.is_file() => e.metadata().map(|m| m.len().max(4096)).unwrap_or(0),
-        _ => 4096,
-    }).sum()
+    let Ok(rd) = std::fs::read_dir(p) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => 4096 + dir_usage(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map(|m| m.len().max(4096)).unwrap_or(0),
+            _ => 4096,
+        })
+        .sum()
 }
 
 type Shared = std::sync::Arc<std::sync::Mutex<Vec<u8>>>;
@@ -129,12 +133,16 @@ fn finish(t: std::thread::JoinHandle<()>, buf: &Shared) -> String {
 }
 
 fn dir_size(p: &std::path::Path) -> u64 {
-    let Ok(rd) = std::fs::read_dir(p) else { return 0 };
-    rd.flatten().map(|e| match e.file_type() {
-        Ok(t) if t.is_dir() => dir_size(&e.path()),
-        Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
-        _ => 0, // symlinks are not followed
-    }).sum()
+    let Ok(rd) = std::fs::read_dir(p) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0, // symlinks are not followed
+        })
+        .sum()
 }
 
 /// Run `cmd` (built by [`crate::Sandbox::command`]) with stdin closed.
@@ -236,7 +244,9 @@ mod tests {
     #[test]
     fn a_plain_run_returns_its_output_and_status() {
         let f = fx();
-        let Some(o) = go(&f, "echo hi; echo oops >&2; exit 3", |_| {}, quick()) else { return };
+        let Some(o) = go(&f, "echo hi; echo oops >&2; exit 3", |_| {}, quick()) else {
+            return;
+        };
         assert_eq!((o.stdout.trim(), o.stderr.trim(), o.status.unwrap().code()), ("hi", "oops", Some(3)));
         assert!(!o.success() && !o.timed_out);
     }
@@ -246,7 +256,9 @@ mod tests {
         let f = fx();
         let opts = RunOptions { timeout: Duration::from_millis(600), ..RunOptions::default() };
         let t = Instant::now();
-        let Some(o) = go(&f, "sleep 60 & echo $!; wait", |_| {}, opts) else { return };
+        let Some(o) = go(&f, "sleep 60 & echo $!; wait", |_| {}, opts) else {
+            return;
+        };
         assert!(o.timed_out && !o.success());
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
         let pid = pid_in(&o.stdout);
@@ -257,7 +269,9 @@ mod tests {
     #[test]
     fn a_background_process_cannot_outlive_a_command_that_exits() {
         let f = fx();
-        let Some(o) = go(&f, "sleep 60 & echo $!", |_| {}, quick()) else { return };
+        let Some(o) = go(&f, "sleep 60 & echo $!", |_| {}, quick()) else {
+            return;
+        };
         assert!(o.success());
         std::thread::sleep(Duration::from_millis(200));
         assert!(!alive(pid_in(&o.stdout)), "a daemonised leftover is killed when the run ends");
@@ -268,19 +282,25 @@ mod tests {
         let f = fx();
         let opts = RunOptions { timeout: Duration::from_secs(20), max_output_bytes: 4096, ..RunOptions::default() };
         let t = Instant::now();
-        let Some(o) = go(&f, "yes", |_| {}, opts) else { return };
+        let Some(o) = go(&f, "yes", |_| {}, opts) else {
+            return;
+        };
         assert!(o.output_capped && !o.success() && o.stdout.len() == 4096, "{} bytes", o.stdout.len());
         assert!(t.elapsed() < Duration::from_secs(5));
         // Exactly filling the cap is not a flood.
         let opts = RunOptions { max_output_bytes: 4, ..quick() };
-        let Some(o) = go(&f, "printf abcd", |_| {}, opts) else { return };
+        let Some(o) = go(&f, "printf abcd", |_| {}, opts) else {
+            return;
+        };
         assert!(!o.output_capped && o.stdout == "abcd");
     }
 
     #[test]
     fn the_file_size_limit_stops_a_disk_filler() {
         let f = fx();
-        let Some(o) = go(&f, "dd if=/dev/urandom of=big bs=1048576 count=20 2>/dev/null; echo done-$?", |s| s.limits.max_file_bytes = Some(1 << 20), quick()) else { return };
+        let Some(o) = go(&f, "dd if=/dev/urandom of=big bs=1048576 count=20 2>/dev/null; echo done-$?", |s| s.limits.max_file_bytes = Some(1 << 20), quick()) else {
+            return;
+        };
         let size = fs::metadata(f.work.join("big")).map(|m| m.len()).unwrap_or(0);
         assert_eq!(size, 1 << 20, "dd must have written up to the limit and no further: {:?}", o);
         assert!(!o.stdout.contains("done-0"), "dd must have been stopped: {:?}", o);
@@ -290,7 +310,9 @@ mod tests {
     fn the_cpu_limit_stops_a_busy_loop() {
         let f = fx();
         let t = Instant::now();
-        let Some(o) = go(&f, "while :; do :; done", |s| s.limits.cpu_secs = Some(1), RunOptions { timeout: Duration::from_secs(30), ..RunOptions::default() }) else { return };
+        let Some(o) = go(&f, "while :; do :; done", |s| s.limits.cpu_secs = Some(1), RunOptions { timeout: Duration::from_secs(30), ..RunOptions::default() }) else {
+            return;
+        };
         assert!(!o.timed_out && !o.success(), "{:?}", o);
         assert!(t.elapsed() < Duration::from_secs(12), "{:?}", t.elapsed());
     }
@@ -299,7 +321,9 @@ mod tests {
     fn a_directory_over_its_quota_is_flagged() {
         let f = fx();
         let opts = RunOptions { quota: vec![(f.work.clone(), 1000)], ..quick() };
-        let Some(o) = go(&f, "head -c 5000 /dev/urandom > blob", |_| {}, opts) else { return };
+        let Some(o) = go(&f, "head -c 5000 /dev/urandom > blob", |_| {}, opts) else {
+            return;
+        };
         assert_eq!(o.over_quota, vec![f.work.clone()]);
         let opts = RunOptions { quota: vec![(f.work.clone(), 1 << 20)], ..quick() };
         assert!(go(&f, "true", |_| {}, opts).unwrap().over_quota.is_empty());
@@ -308,7 +332,9 @@ mod tests {
     #[test]
     fn the_command_has_no_controlling_terminal_and_leads_its_own_group() {
         let f = fx();
-        let Some(o) = go(&f, "ps -o pid=,pgid=,sess= -p $$", |_| {}, quick()) else { return };
+        let Some(o) = go(&f, "ps -o pid=,pgid=,sess= -p $$", |_| {}, quick()) else {
+            return;
+        };
         let cols: Vec<&str> = o.stdout.split_whitespace().collect();
         if cols.len() >= 3 && matches!(Sandbox::detect().map(|s| s.mode()), Ok(crate::Mode::Bwrap)) {
             // bubblewrap runs the shell in a pid namespace of its own, under bwrap's init (pid 1 there), which has called

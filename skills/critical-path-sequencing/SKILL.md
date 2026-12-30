@@ -1,6 +1,6 @@
 ---
 name: critical-path-sequencing
-description: "Sequence task dependency DAGs, calculate float and critical path bottlenecks, and balance Little's Law WIP limits. Use when optimizing multi-agent execution order or resolving project stalls."
+description: "Work out the critical path, slack and parallel waves of dependent tasks, and what is delaying the finish. Use to schedule work, find a bottleneck or see why a project is blocked."
 authorized_agents:
   - strategist
 input_schema:
@@ -30,7 +30,7 @@ output_schema:
       description: "Parallel task waves safe to dispatch concurrently without violating WIP limits"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Critical Path Sequencing
 
@@ -40,6 +40,7 @@ Calculate critical paths, early/late starts, and dependency waves across task DA
 - When scheduling multi-agent dispatches across dependent tasks.
 - When identifying why a release is blocked or delayed.
 - When organizing parallel exploratory work by `scout` or `investigator` alongside `builder`.
+- In everyday words: what is holding us up, deadline, late, delay, in parallel, how soon can we finish.
 
 ## Steps
 1. **DAG Validation:** Check that task dependencies form a Directed Acyclic Graph with zero circular references.

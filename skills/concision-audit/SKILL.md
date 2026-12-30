@@ -1,6 +1,6 @@
 ---
 name: concision-audit
-description: "Audit documents and knowledge-base articles for bloat, redundancy and unverified claims, and cut them. Use when a document is long or restates others."
+description: "Cut a document that is too long, wordy or repetitive: remove bloat, duplicated text and claims without support, and account for each cut. Use to shorten a report, page or guide."
 authorized_agents:
   - writer
 input_schema:
@@ -20,7 +20,7 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
-  - write:missions
+  - write:project
 ---
 # Concision Audit
 
@@ -28,6 +28,7 @@ Nothing in excess. Every line should earn its place or be removed.
 
 ## When to use
 - A document is long, repeats another, or is loaded into agent context where tokens cost.
+- In everyday words: bloated, trim, tighten, shorter, wordy, half the length, padding.
 
 ## Steps
 1. Measure first: line count and size against any cap that applies (skills and manifests 500 lines, rule files 25 rules).

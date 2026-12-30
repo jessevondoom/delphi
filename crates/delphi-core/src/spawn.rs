@@ -60,7 +60,17 @@ pub fn workspace_hash(workspace: &Path) -> io::Result<String> {
 pub fn layout(home: &Path, workspace: &Path) -> io::Result<Layout> {
     let h = workspace_hash(workspace)?;
     let run_dir = home.join("run");
-    Ok(Layout { sock: run_dir.join(format!("{}.sock", h)), narrator_sock: run_dir.join(format!("{}.narrator.sock", h)), relay_sock: run_dir.join(format!("{}.relay.sock", h)), host_sock: run_dir.join(format!("{}.host.sock", h)), app_sock: run_dir.join(format!("{}.app.sock", h)), lock: run_dir.join(format!("{}.lock", h)), log: run_dir.join(format!("{}.log", h)), presence: run_dir.join(format!("{}.json", h)), run_dir })
+    Ok(Layout {
+        sock: run_dir.join(format!("{}.sock", h)),
+        narrator_sock: run_dir.join(format!("{}.narrator.sock", h)),
+        relay_sock: run_dir.join(format!("{}.relay.sock", h)),
+        host_sock: run_dir.join(format!("{}.host.sock", h)),
+        app_sock: run_dir.join(format!("{}.app.sock", h)),
+        lock: run_dir.join(format!("{}.lock", h)),
+        log: run_dir.join(format!("{}.log", h)),
+        presence: run_dir.join(format!("{}.json", h)),
+        run_dir,
+    })
 }
 
 /// Create `run/` with mode 0700 (and tighten it if it already exists).
@@ -158,7 +168,11 @@ pub fn wait_lock_released(l: &Layout, deadline: Instant) -> io::Result<Released>
 fn lock_held_error(l: &Layout, waited: Duration) -> io::Error {
     io::Error::new(
         io::ErrorKind::AlreadyExists,
-        format!("a daemon process still holds this workspace's lock ({}) after {} s but answers on no socket: it is still shutting down, or it hangs. Nothing was started; try again, or stop that process", l.lock.display(), waited.as_secs()),
+        format!(
+            "a daemon process still holds this workspace's lock ({}) after {} s but answers on no socket: it is still shutting down, or it hangs. Nothing was started; try again, or stop that process",
+            l.lock.display(),
+            waited.as_secs()
+        ),
     )
 }
 
@@ -191,7 +205,9 @@ fn read_ready(pipe: &mut File, deadline: Instant) -> io::Result<String> {
             continue;
         }
         match pipe.read(&mut byte)? {
-            0 => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "daemon exited before it was ready")),
+            0 => {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "daemon exited before it was ready"));
+            }
             _ if byte[0] == b'\n' => return Ok(String::from_utf8_lossy(&out).into_owned()),
             _ => out.push(byte[0]),
         }
@@ -282,7 +298,9 @@ fn connect_or_spawn_once(opts: &SpawnOptions, grant: Option<&[u8]>, launcher: &[
     // The console's seat claim (`specs/136` §3.2 item 1) rides on the starter's own hello, the one that presents the attempt secret.
     let backend = crate::starter::choose(opts.home, launcher);
     match start_inner(opts, launcher, Want::Console, backend, &crate::starter::Tools::system(), driver)? {
-        Start::Started(Started { console: Some((client, token)), pid, version, hello, .. }) => Ok(Attached { client, scope: Scope::Console, spawned: true, daemon_pid: pid, daemon_version: version, replaced: None, stale: false, token, sock: l.sock.clone(), hello }),
+        Start::Started(Started { console: Some((client, token)), pid, version, hello, .. }) => {
+            Ok(Attached { client, scope: Scope::Console, spawned: true, daemon_pid: pid, daemon_version: version, replaced: None, stale: false, token, sock: l.sock.clone(), hello })
+        }
         // Another launcher's daemon answered meanwhile: attach to it as any launcher does.
         _ => try_attach(&l, driver)?.ok_or_else(|| io::Error::other("a daemon answered and then went away").into()),
     }
@@ -628,15 +646,7 @@ fn spawn_granted(opts: &SpawnOptions, grant: &[u8]) -> Result<Attached, ClientEr
     for (k, v) in granted_env(std::env::vars()) {
         cmd.env(k, v);
     }
-    cmd.arg("--ready-fd")
-        .arg(ready_fd.to_string())
-        .arg("--lock-fd")
-        .arg(lock_fd.to_string())
-        .args(&opts.extra_args)
-        .args(["--grant-fd".to_string(), grant_fd.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(log);
+    cmd.arg("--ready-fd").arg(ready_fd.to_string()).arg("--lock-fd").arg(lock_fd.to_string()).args(&opts.extra_args).args(["--grant-fd".to_string(), grant_fd.to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
     unsafe {
         cmd.pre_exec(move || {
             // Pass the locked descriptor and the readiness pipe across exec; detach from our session.
@@ -672,7 +682,18 @@ fn spawn_granted(opts: &SpawnOptions, grant: &[u8]) -> Result<Attached, ClientEr
     let mut client = Client::connect(&l.sock)?;
     // An authorized run's console does not claim the driver seat.
     let hello = client.hello(&token)?;
-    Ok(Attached { client, scope: Scope::Console, spawned: true, daemon_pid: hello["pid"].as_u64().unwrap_or(0), daemon_version: hello["binary_version"].as_str().unwrap_or("").to_string(), replaced: None, stale: false, token, sock: l.sock.clone(), hello })
+    Ok(Attached {
+        client,
+        scope: Scope::Console,
+        spawned: true,
+        daemon_pid: hello["pid"].as_u64().unwrap_or(0),
+        daemon_version: hello["binary_version"].as_str().unwrap_or("").to_string(),
+        replaced: None,
+        stale: false,
+        token,
+        sock: l.sock.clone(),
+        hello,
+    })
 }
 
 /// Connect to a running daemon and obtain a console token through the TTY challenge.
@@ -683,7 +704,18 @@ fn try_attach(l: &Layout, driver: Option<&Value>) -> Result<Option<Attached>, Cl
     };
     let token = client.issue_token(Scope::Console)?;
     let hello = client.hello_driving(&token, driver)?;
-    Ok(Some(Attached { client, scope: Scope::Console, spawned: false, daemon_pid: hello["pid"].as_u64().unwrap_or(0), daemon_version: hello["binary_version"].as_str().unwrap_or("").to_string(), replaced: None, stale: false, token, sock: l.sock.clone(), hello }))
+    Ok(Some(Attached {
+        client,
+        scope: Scope::Console,
+        spawned: false,
+        daemon_pid: hello["pid"].as_u64().unwrap_or(0),
+        daemon_version: hello["binary_version"].as_str().unwrap_or("").to_string(),
+        replaced: None,
+        stale: false,
+        token,
+        sock: l.sock.clone(),
+        hello,
+    }))
 }
 
 #[cfg(test)]
@@ -692,7 +724,19 @@ mod granted_env_tests {
 
     #[test]
     fn a_granted_daemon_inherits_the_allowlist_and_no_secret() {
-        let vars = [("PATH", "/usr/bin"), ("HOME", "/Users/x"), ("LANG", "C"), ("ANTHROPIC_API_KEY", "sk-secret"), ("OPENAI_API_KEY", "sk-secret2"), ("GITHUB_TOKEN", "ghp_secret"), ("AWS_SECRET_ACCESS_KEY", "aws"), ("DELPHI_HOME", "/x"), ("DELPHI_BRIDGE_TOKEN", "t"), ("DELPHI_RELEASE_VERSION", "1.2.3"), ("SSH_AUTH_SOCK", "/sock")];
+        let vars = [
+            ("PATH", "/usr/bin"),
+            ("HOME", "/Users/x"),
+            ("LANG", "C"),
+            ("ANTHROPIC_API_KEY", "sk-secret"),
+            ("OPENAI_API_KEY", "sk-secret2"),
+            ("GITHUB_TOKEN", "ghp_secret"),
+            ("AWS_SECRET_ACCESS_KEY", "aws"),
+            ("DELPHI_HOME", "/x"),
+            ("DELPHI_BRIDGE_TOKEN", "t"),
+            ("DELPHI_RELEASE_VERSION", "1.2.3"),
+            ("SSH_AUTH_SOCK", "/sock"),
+        ];
         let kept = granted_env(vars.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         let names: Vec<&str> = kept.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(names, ["PATH", "HOME", "LANG", "DELPHI_RELEASE_VERSION", "DELPHI_AUTHORIZED_RUN"]);

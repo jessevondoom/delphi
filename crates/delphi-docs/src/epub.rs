@@ -82,14 +82,16 @@ pub fn extract(pkg: &Pkg, req: &Request) -> Result<Extract, DocError> {
     }
     let mut text = format!("{}\n\n", head);
     let mut loss = vec![];
-    let mut shown_to = first - 1;
+    let (mut shown_to, mut truncated) = (first - 1, false);
     for n in first..=last {
         let path = &chapters[n - 1];
         let Some(bytes) = pkg.part(path)? else {
             loss.push(format!("chapter {} (`{}`) is missing from the book", n, path));
+            truncated = true;
             continue;
         };
         let (md, l) = crate::html::to_markdown(&String::from_utf8_lossy(&bytes), pkg.limits.max_nodes);
+        truncated |= l.iter().any(|x| x.starts_with(crate::html::STOPS));
         loss.extend(l.into_iter().filter(|x| !x.contains("without alt text")));
         let block = format!("## Chapter {}\n\n{}\n\n", n, md);
         if shown_to >= first && text.len() + block.len() > pkg.limits.max_output {
@@ -102,5 +104,5 @@ pub fn extract(pkg: &Pkg, req: &Request) -> Result<Extract, DocError> {
         text.push_str(&format!("(chapters {}-{} of {} shown; pass start/end to page)\n", first, shown_to, total));
     }
     loss.push("images, styles and fonts are not read".to_string());
-    Ok(Extract { format: Format::Epub, text, unit: Unit::Page, total_units: Some(total), truncated: shown_to < last, loss, supported: true })
+    Ok(Extract { format: Format::Epub, text, unit: Unit::Page, total_units: Some(total), truncated: truncated || shown_to < last, loss, supported: true })
 }

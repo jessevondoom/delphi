@@ -48,7 +48,9 @@ fn lzw(data: &[u8], min: u32, want: usize) -> Vec<u8> {
     };
     while out.len() < want {
         while nbits < width {
-            let Some(&byte) = data.get(pos) else { return out };
+            let Some(&byte) = data.get(pos) else {
+                return out;
+            };
             buf |= (byte as u32) << nbits;
             nbits += 8;
             pos += 1;

@@ -1,7 +1,7 @@
 //! Signing domains and strict Ed25519 verification (spec 012 §3, spec 011 §3.4 step 2, threat T20).
 //!
 //! **A signature is over a [`Domain`], never over free text.** A `Domain` can only be built by one of the
-//! four constructors below, each of which validates every field (a newline in `org` would shift the fields
+//! constructors below, each of which validates every field (a newline in `org` would shift the fields
 //! of the signed string) and takes `org`, `store`, `kind`, `id` and `kid` from the *verifier's* own
 //! configuration and the file's path, never from the record. That is what makes a record copied to another
 //! store, renamed, or presented under another key fail verification, and it means no code path can ask the
@@ -114,6 +114,28 @@ impl Domain {
 }
 
 impl Domain {
+    /// `delphi-team-snapshot-v1\n<team id>\n<kid>\n<hash of files.txt>\n<signed_at>` (delphi SHARE-3, LAYER-8): a team repository's
+    /// snapshot. The team id is the verifier's own pin, never read from the repository. The leading label differs from every other
+    /// domain, so a roster member's signature on a bundle, whatever its org, name and version, can never pass as a snapshot, nor the
+    /// other way round.
+    pub fn team_snapshot(team: &str, kid: &str, files_hash: &str, signed_at: &str) -> Result<Domain> {
+        if !is_slug(team, 32) {
+            return Err(Error::BadField("team"));
+        }
+        if !did::is_valid(kid) {
+            return Err(Error::BadField("kid is not a did:key"));
+        }
+        if !hash::is_valid(files_hash) {
+            return Err(Error::BadField("hash"));
+        }
+        if !is_utc_timestamp(signed_at) {
+            return Err(Error::BadField("signed_at"));
+        }
+        Ok(Domain(format!("delphi-team-snapshot-v1\n{team}\n{kid}\n{files_hash}\n{signed_at}")))
+    }
+}
+
+impl Domain {
     /// `delphi-app/1\n<nonce>\n<daemon instance>\n<protocol major>\n<socket path>` (specs/120 §3 item 2): what the desktop app signs on
     /// every connection. The nonce is the daemon's, new for each connection; the instance id, the protocol major and the socket path are
     /// the VERIFIER's own (this daemon, the socket it bound), so a signature made for another daemon, another socket or an earlier
@@ -200,9 +222,7 @@ mod tests {
     }
 
     // Ed25519 group order L, little-endian.
-    const L: [u8; 32] = [
-        0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
-    ];
+    const L: [u8; 32] = [0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10];
 
     #[test]
     fn an_app_handshake_names_one_connection_to_one_daemon_socket() {
@@ -212,7 +232,12 @@ mod tests {
         let (public, sig) = sign_seed(&[7u8; 32], &d);
         verify_key(&public, &d, &sig).unwrap();
         // Another nonce, daemon, protocol or socket is another message; another key does not verify.
-        for other in [Domain::app_handshake(&"ac".repeat(32), &inst, 1, "/h/run/x.app.sock"), Domain::app_handshake(&nonce, &"ce".repeat(16), 1, "/h/run/x.app.sock"), Domain::app_handshake(&nonce, &inst, 2, "/h/run/x.app.sock"), Domain::app_handshake(&nonce, &inst, 1, "/h/run/x.narrator.sock")] {
+        for other in [
+            Domain::app_handshake(&"ac".repeat(32), &inst, 1, "/h/run/x.app.sock"),
+            Domain::app_handshake(&nonce, &"ce".repeat(16), 1, "/h/run/x.app.sock"),
+            Domain::app_handshake(&nonce, &inst, 2, "/h/run/x.app.sock"),
+            Domain::app_handshake(&nonce, &inst, 1, "/h/run/x.narrator.sock"),
+        ] {
             assert!(verify_key(&public, &other.unwrap(), &sig).is_err());
         }
         assert!(verify_key(&sign_seed(&[8u8; 32], &d).0, &d, &sig).is_err());
@@ -293,6 +318,22 @@ mod tests {
         assert_eq!(d.as_str(), format!("xenia/1\nacme\nacme-main\nmemory\n{ID}\n{}\n{h}\n7\n2026-10-24T09:00:03Z", kid()));
         assert_eq!(Domain::roster("acme", "acme-main", 2, &h).unwrap().as_str(), format!("xenia-roster/1\nacme\nacme-main\n2\n{h}"));
         assert_eq!(Domain::freshness("acme", "acme-main", &h).unwrap().as_str(), format!("xenia-fresh/1\nacme\nacme-main\n{h}"));
+    }
+
+    #[test]
+    fn every_domain_has_its_own_leading_label() {
+        let (h, k, at) = (hash::of(b"x"), kid(), "2026-10-24T09:00:03Z");
+        let all = [
+            rec("acme", "s", Kind::Memory, ID, &k, 1).unwrap(),
+            Domain::roster("acme", "s", 1, &h).unwrap(),
+            Domain::freshness("acme", "s", &h).unwrap(),
+            Domain::bundle("acme", "n", "1", &k, &h, at).unwrap(),
+            Domain::release("1", &k, &h, at).unwrap(),
+            Domain::team_snapshot("acme", &k, &h, at).unwrap(),
+            Domain::app_handshake(&"ab".repeat(32), &"cd".repeat(16), 1, "/s").unwrap(),
+        ];
+        let labels: std::collections::BTreeSet<&str> = all.iter().map(|d| d.as_str().split('\n').next().unwrap()).collect();
+        assert_eq!(labels.len(), all.len(), "{labels:?}");
     }
 
     #[test]

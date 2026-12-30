@@ -27,7 +27,11 @@ pub fn parse(s: &str) -> Result<[u8; 32]> {
 }
 
 fn nibble(b: u8) -> u8 {
-    if b.is_ascii_digit() { b - b'0' } else { b - b'a' + 10 }
+    if b.is_ascii_digit() {
+        b - b'0'
+    } else {
+        b - b'a' + 10
+    }
 }
 
 #[cfg(test)]

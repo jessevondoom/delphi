@@ -59,7 +59,9 @@ fn locator(src: &Value) -> Result<Locator, String> {
         "github" => (github_url(get("repo").ok_or("a github source needs `repo`")?)?, None),
         "url" => (get("url").ok_or("a url source needs `url`")?.to_string(), None),
         "git-subdir" => (get("url").ok_or("a git-subdir source needs `url`")?.to_string(), Some(safe_subdir(get("path").ok_or("a git-subdir source needs `path`")?)?)),
-        other => return Err(format!("source type `{}` is not fetched (Delphi fetches github, url and git-subdir by commit only)", other.chars().take(30).collect::<String>())),
+        other => {
+            return Err(format!("source type `{}` is not fetched (Delphi fetches github, url and git-subdir by commit only)", other.chars().take(30).collect::<String>()));
+        }
     };
     if !url.starts_with("https://") || url.contains(char::is_whitespace) || url.chars().any(|c| c.is_control()) {
         return Err("the repository URL must be https".into());
@@ -82,7 +84,9 @@ pub fn parse(text: &str) -> Result<Vec<MarketEntry>, String> {
     let plugins = v.get("plugins").and_then(|p| p.as_array()).ok_or("marketplace.json has no `plugins` list")?;
     let mut out = Vec::new();
     for p in plugins {
-        let Some(name) = p.get("name").and_then(|n| n.as_str()) else { continue };
+        let Some(name) = p.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
         let s = |k: &str| p.get(k).and_then(|x| x.as_str()).map(String::from);
         out.push(MarketEntry {
             name: name.to_string(),
@@ -115,7 +119,7 @@ pub struct Published<'a> {
     pub subdir: Option<&'a str>,
 }
 
-pub fn write(p: &Published, bundles: &[Listing]) -> Result<String, String> {
+pub fn write(p: &Published, bundles: &[Listing], destination: &str, review: &mut delphi_core::share_check::Review<'_>) -> Result<String, String> {
     if !is_sha(p.sha) {
         return Err("--sha must be a full commit id (40 or 64 lowercase hex digits): an entry without a pinned commit would be refused by every reader".into());
     }
@@ -152,5 +156,7 @@ pub fn write(p: &Published, bundles: &[Listing]) -> Result<String, String> {
         }));
     }
     let v = json!({"name": p.marketplace_name, "owner": {"name": p.owner}, "plugins": plugins});
-    Ok(serde_json::to_string_pretty(&v).unwrap() + "\n")
+    let text = serde_json::to_string_pretty(&v).unwrap() + "\n";
+    review.check("Export marketplace listing", destination, &std::collections::BTreeMap::from([(".claude-plugin/marketplace.json".into(), text.as_bytes().to_vec())]))?;
+    Ok(text)
 }

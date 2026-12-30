@@ -172,11 +172,16 @@ struct Body {
     html: Vec<String>,
     attachments: Vec<String>,
     nested: usize,
+    /// Something of the text was left out.
+    cut: bool,
+    /// The same of an HTML body, which counts only where that is the one shown.
+    html_cut: bool,
 }
 
 fn walk_part(raw: &str, depth: usize, body: &mut Body, limits: &Limits, parts: &mut usize) {
     *parts += 1;
     if depth > 8 || *parts > 500 {
+        body.cut = true;
         return;
     }
     let (head, content) = split_head_body(raw);
@@ -220,13 +225,22 @@ fn walk_part(raw: &str, depth: usize, body: &mut Body, limits: &Limits, parts: &
     let charset = param(ct, "charset").unwrap_or_else(|| "utf-8".into());
     let text = if charset.eq_ignore_ascii_case("utf-8") && cte.trim() != "base64" && cte.trim() != "quoted-printable" { utf8_or_latin1(&bytes) } else { decode_charset(&bytes, &charset) };
     match mime.as_str() {
-        "text/html" => body.html.push(crate::html::to_markdown(&text, limits.max_nodes).0),
-        "text/calendar" => body.plain.push(format!("[calendar invitation]\n{}", ics_text(&text))),
+        "text/html" => {
+            let (text, loss) = crate::html::to_markdown(&text, limits.max_nodes);
+            body.html_cut |= loss.iter().any(|l| l.starts_with(crate::html::STOPS));
+            body.html.push(text);
+        }
+        "text/calendar" => {
+            let (text, cut) = ics_text(&text);
+            body.cut |= cut;
+            body.plain.push(format!("[calendar invitation]\n{text}"));
+        }
         _ => body.plain.push(text.trim_end().to_string()),
     }
 }
 
-fn render_message(raw: &str, limits: &Limits) -> (String, Vec<String>) {
+/// The message as text, what was lost, and whether some of the text was left out.
+fn render_message(raw: &str, limits: &Limits) -> (String, Vec<String>, bool) {
     let (head, _) = split_head_body(raw);
     let hs = headers(head);
     let mut out = String::new();
@@ -247,6 +261,7 @@ fn render_message(raw: &str, limits: &Limits) -> (String, Vec<String>) {
         }
     } else if !body.html.is_empty() {
         out.push_str(&body.html.join("\n\n"));
+        body.cut |= body.html_cut;
         loss.push("the message has only an HTML body; it was converted to text".to_string());
     } else {
         out.push_str("(no text body)");
@@ -256,13 +271,18 @@ fn render_message(raw: &str, limits: &Limits) -> (String, Vec<String>) {
         for a in body.attachments.iter().take(50) {
             out.push_str(&format!("- {}\n", a));
         }
+        body.cut |= body.attachments.len() > 50;
     }
-    (out.trim_end().to_string(), loss)
+    (out.trim_end().to_string(), loss, body.cut)
 }
 
 /// A header value that was raw 8-bit UTF-8 (read as Latin-1) is turned back into text.
 fn utf8_or_latin1_str(s: &str) -> String {
-    if s.chars().all(|c| (c as u32) < 256) { utf8_or_latin1(&to_bytes(s)) } else { s.to_string() }
+    if s.chars().all(|c| (c as u32) < 256) {
+        utf8_or_latin1(&to_bytes(s))
+    } else {
+        s.to_string()
+    }
 }
 
 fn cap(mut text: String, limits: &Limits) -> (String, bool) {
@@ -278,9 +298,9 @@ fn cap(mut text: String, limits: &Limits) -> (String, bool) {
 }
 
 pub fn eml(bytes: &[u8], limits: &Limits) -> Result<Extract, DocError> {
-    let (text, loss) = render_message(&latin1(bytes), limits);
+    let (text, loss, cut) = render_message(&latin1(bytes), limits);
     let (text, truncated) = cap(text, limits);
-    Ok(Extract { format: Format::Email, text, unit: Unit::Line, total_units: None, truncated, loss, supported: true })
+    Ok(Extract { format: Format::Email, text, unit: Unit::Line, total_units: None, truncated: truncated || cut, loss, supported: true })
 }
 
 /// Message boundaries in an mbox: lines starting `From ` at the start or after a blank line.
@@ -311,9 +331,9 @@ pub fn mbox(bytes: &[u8], req: &Request, limits: &Limits) -> Result<Extract, Doc
     if let Some(m) = &req.member {
         let n: usize = m.trim_start_matches('#').parse().map_err(|_| DocError(format!("`{}` is not a message number; use #N from the listing", m)))?;
         let msg = msgs.get(n).ok_or_else(|| DocError(format!("no message #{}; the mailbox has {}", n, msgs.len())))?;
-        let (text, loss) = render_message(msg, limits);
+        let (text, loss, cut) = render_message(msg, limits);
         let (text, truncated) = cap(format!("message #{}\n{}", n, text), limits);
-        return Ok(Extract { format: Format::Mbox, text, unit: Unit::Member, total_units: Some(msgs.len()), truncated, loss, supported: true });
+        return Ok(Extract { format: Format::Mbox, text, unit: Unit::Member, total_units: Some(msgs.len()), truncated: truncated || cut, loss, supported: true });
     }
     let first = req.start.unwrap_or(0);
     let last = req.end.map(|e| e + 1).unwrap_or(first + 100).min(first + 100).min(msgs.len());
@@ -360,7 +380,8 @@ fn ics_when(prop: &str, value: &str) -> String {
     }
 }
 
-fn ics_text(text: &str) -> String {
+/// The entries of a calendar, and whether some were left out.
+fn ics_text(text: &str) -> (String, bool) {
     // unfold continuation lines
     let mut lines: Vec<String> = vec![];
     for l in text.lines() {
@@ -374,9 +395,11 @@ fn ics_text(text: &str) -> String {
     }
     let mut out = String::new();
     let mut cur: Option<(String, Vec<(String, String)>)> = None;
-    let mut count = 0;
+    let (mut count, mut cut) = (0, false);
     for l in lines {
-        let Some((prop, value)) = l.split_once(':') else { continue };
+        let Some((prop, value)) = l.split_once(':') else {
+            continue;
+        };
         let name = prop.split(';').next().unwrap_or("").to_ascii_uppercase();
         match name.as_str() {
             "BEGIN" if matches!(value.trim(), "VEVENT" | "VTODO" | "VJOURNAL") => cur = Some((value.trim().to_string(), vec![])),
@@ -385,6 +408,7 @@ fn ics_text(text: &str) -> String {
                     count += 1;
                     if count > 500 {
                         out.push_str("(more than 500 entries; the rest are not shown)\n");
+                        cut = true;
                         break;
                     }
                     let get = |k: &str| props.iter().find(|(n, _)| n.split(';').next().unwrap_or("") == k).map(|(n, v)| (n.clone(), ics_unescape(v)));
@@ -420,13 +444,13 @@ fn ics_text(text: &str) -> String {
             }
         }
     }
-    out.trim_end().to_string()
+    (out.trim_end().to_string(), cut)
 }
 
 pub fn ics(bytes: &[u8], limits: &Limits) -> Result<Extract, DocError> {
-    let text = ics_text(&String::from_utf8_lossy(bytes));
+    let (text, cut) = ics_text(&String::from_utf8_lossy(bytes));
     let (text, truncated) = cap(if text.is_empty() { "(no events or tasks)".to_string() } else { text }, limits);
-    Ok(Extract { format: Format::Calendar, text, unit: Unit::Line, total_units: None, truncated, loss: vec![], supported: true })
+    Ok(Extract { format: Format::Calendar, text, unit: Unit::Line, total_units: None, truncated: truncated || cut, loss: vec![], supported: true })
 }
 
 #[cfg(test)]
@@ -479,6 +503,23 @@ mod tests {
         assert!(e.text.contains("Organizer: dana@x.com") || e.text.contains("Organizer: mailto"), "{}", e.text);
         assert!(e.text.contains("Attendees: Lee, sam@x.com") && e.text.contains("Repeats: FREQ=WEEKLY") && e.text.contains("Line one\nLinetwo"), "{}", e.text);
         assert!(e.text.contains("## All day\nWhen: 2026-11-01"), "{}", e.text);
+    }
+
+    #[test]
+    fn what_is_left_out_of_a_mail_or_a_calendar_counts_as_cut() {
+        let events = |n: usize| format!("BEGIN:VCALENDAR\n{}END:VCALENDAR\n", "BEGIN:VEVENT\nSUMMARY:Tide\nEND:VEVENT\n".repeat(n));
+        let calendar = |n| ics(events(n).as_bytes(), &Limits::default()).unwrap().truncated;
+        assert!(calendar(501) && !calendar(500));
+        let invited = |n| read(&format!("Content-Type: text/calendar\n\n{}", events(n))).truncated;
+        assert!(invited(501) && !invited(500));
+        let parts = |n: usize| read(&format!("Content-Type: multipart/mixed; boundary=Z\n\n{}--Z--\n", "--Z\nContent-Type: text/plain\n\nword\n".repeat(n))).truncated;
+        assert!(parts(500) && !parts(499), "the message itself is one of the 500");
+        let nested = |n: usize| read(&format!("{}Content-Type: text/plain\n\ninside\n", "Content-Type: message/rfc822\n\n".repeat(n)));
+        assert!(nested(9).truncated && !nested(9).text.contains("inside") && !nested(8).truncated && nested(8).text.contains("inside"));
+        let files = |n: usize| read(&format!("Content-Type: multipart/mixed; boundary=Z\n\n{}--Z--\n", "--Z\nContent-Type: application/pdf; name=a.pdf\n\nx\n".repeat(n))).truncated;
+        assert!(files(51) && !files(50));
+        let html = |max_nodes| eml(b"Content-Type: text/html\n\n<p>a</p><p>b</p><p>c</p><p>d</p>", &Limits { max_nodes, ..Limits::default() }).unwrap().truncated;
+        assert!(html(3) && !html(1000));
     }
 
     #[test]

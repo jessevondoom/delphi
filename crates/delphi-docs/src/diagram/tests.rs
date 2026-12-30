@@ -3,7 +3,9 @@ use serde_json::json;
 
 pub(crate) fn samples() -> Vec<(&'static str, Value)> {
     vec![
-        ("flow-deploy", json!({
+        (
+            "flow-deploy",
+            json!({
             "type": "flow", "title": "A failed smoke test rolls the release back", "subtitle": "release pipeline",
             "nodes": [
                 {"id": "merge", "label": "Merge to main", "kind": "start", "group": "CI"},
@@ -22,23 +24,32 @@ pub(crate) fn samples() -> Vec<(&'static str, Value)> {
                 {"from": "stage", "to": "smoke"}, {"from": "smoke", "to": "ok"},
                 {"from": "ok", "to": "prod", "label": "yes"}, {"from": "ok", "to": "back", "label": "no"},
                 {"from": "prod", "to": "done"}, {"from": "back", "to": "merge", "label": "fix and retry"}
-            ]})),
-        ("flow-right", json!({
+            ]}),
+        ),
+        (
+            "flow-right",
+            json!({
             "type": "flow", "title": "Documents become pages in four steps", "direction": "right",
             "nodes": [
                 {"id": "read", "label": "read_doc", "group": "Read"}, {"id": "plan", "label": "Plan the sections", "group": "Write"},
                 {"id": "chart", "label": "write_chart", "group": "Write"}, {"id": "report", "label": "write_report", "group": "Write"},
                 {"id": "open", "label": "Operator opens it", "kind": "end"}
             ],
-            "edges": [{"from": "read", "to": "plan"}, {"from": "plan", "to": "chart"}, {"from": "plan", "to": "report"}, {"from": "chart", "to": "report", "label": "embed"}, {"from": "report", "to": "open"}]})),
-        ("tree-crates", json!({
+            "edges": [{"from": "read", "to": "plan"}, {"from": "plan", "to": "chart"}, {"from": "plan", "to": "report"}, {"from": "chart", "to": "report", "label": "embed"}, {"from": "report", "to": "open"}]}),
+        ),
+        (
+            "tree-crates",
+            json!({
             "type": "tree", "title": "Delphi is a handful of crates", "subtitle": "what depends on what is the layout of the workspace",
             "root": {"label": "delphi", "children": [
                 {"label": "delphi-core", "children": [{"label": "pathguard"}, {"label": "provenance"}, {"label": "sandbox policy"}]},
                 {"label": "delphi-engine", "children": [{"label": "tools"}, {"label": "artifacts"}, {"label": "approvals"}]},
                 {"label": "delphi-docs", "children": [{"label": "readers"}, {"label": "chart engine"}, {"label": "diagrams"}]},
-                {"label": "delphi-adapter"}]}})),
-        ("timeline-milestones", json!({
+                {"label": "delphi-adapter"}]}}),
+        ),
+        (
+            "timeline-milestones",
+            json!({
             "type": "timeline", "title": "Documents and dataviz shipped in eleven slices", "subtitle": "spec 095",
             "events": [
                 {"when": "2026-10-25", "label": "Spec ratified", "detail": "five decisions as recommended", "group": "Reading"},
@@ -47,16 +58,22 @@ pub(crate) fn samples() -> Vec<(&'static str, Value)> {
                 {"when": "2026-10-28", "label": "Charts", "detail": "six forms in SVG", "group": "Creating"},
                 {"when": "2026-11-02", "label": "Decks and reports", "group": "Creating"},
                 {"when": "2026-11-03", "label": "Sheets and more charts", "detail": "xlsx, csv, five forms", "group": "Creating"},
-                {"when": "2026-11-09", "label": "PNG and diagrams", "group": "Creating"}]})),
-        ("matrix-forms", json!({
+                {"when": "2026-11-09", "label": "PNG and diagrams", "group": "Creating"}]}),
+        ),
+        (
+            "matrix-forms",
+            json!({
             "type": "matrix", "title": "Every chart form answers one question", "corner": "form",
             "rows": ["bar", "line", "stacked-bar", "donut", "heatmap", "box"],
             "columns": ["Compare", "Trend", "Parts of a whole", "Spread", "Best for"],
             "cells": [
                 ["yes", "no", "no", "no", "categories"], ["partial", "yes", "no", "no", "time"],
                 ["partial", "partial", "yes", "no", "totals"], ["no", "no", "yes", "no", "2 to 4 parts"],
-                ["partial", "partial", "no", "no", "a grid"], ["partial", "no", "no", "yes", "groups"]]})),
-        ("sequence-approval", json!({
+                ["partial", "partial", "no", "no", "a grid"], ["partial", "no", "no", "yes", "groups"]]}),
+        ),
+        (
+            "sequence-approval",
+            json!({
             "type": "sequence", "title": "A scripted page always asks the operator",
             "participants": [{"id": "agent", "label": "Agent"}, {"id": "engine", "label": "Engine"}, {"id": "op", "label": "Operator"}, {"id": "fs", "label": "Mission folder"}],
             "messages": [
@@ -65,7 +82,8 @@ pub(crate) fn samples() -> Vec<(&'static str, Value)> {
                 {"from": "engine", "to": "op", "label": "approval card with the full script"},
                 {"from": "op", "to": "engine", "label": "approve once", "kind": "reply"},
                 {"from": "engine", "to": "fs", "label": "write page and provenance record"},
-                {"from": "engine", "to": "agent", "label": "created report.html", "kind": "reply"}]})),
+                {"from": "engine", "to": "agent", "label": "created report.html", "kind": "reply"}]}),
+        ),
     ]
 }
 
@@ -308,7 +326,9 @@ fn a_huge_diagram_is_refused_as_a_png_with_a_pointer_to_svg() {
 #[test]
 #[ignore = "writes files for a person to look at"]
 fn write_diagram_samples() {
-    let Ok(dir) = std::env::var("DELPHI_DOCS_CHART_OUT") else { return };
+    let Ok(dir) = std::env::var("DELPHI_DOCS_CHART_OUT") else {
+        return;
+    };
     for (name, mut spec) in samples() {
         for dark in [false, true] {
             spec["theme"] = json!(if dark { "dark" } else { "light" });

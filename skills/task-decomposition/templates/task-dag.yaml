@@ -1,16 +1,16 @@
-# Task DAG. Check with: delphi check dag <this file> --repo .
+# Task DAG. Check by eye: every depends_on id exists and there is no cycle.
 # tier: deep-reasoning | code-craft | high-context-discovery | fast-triage
 # weight: relative effort, 1 (small) to 5 (large). depends_on: ids that must finish first.
 tasks:
   - id: design-interface
     summary: "Draft the interface and its error cases."
     tier: deep-reasoning
-    spec: specs/001-governance-and-manifests.md
+    spec: path/to/the-spec.md
     weight: 2
   - id: implement-core
     summary: "Implement the interface against the acceptance criteria."
     tier: code-craft
-    spec: specs/001-governance-and-manifests.md
+    spec: path/to/the-spec.md
     depends_on: [design-interface]
     weight: 4
   - id: survey-callers

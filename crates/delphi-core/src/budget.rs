@@ -22,7 +22,10 @@ pub enum Unit {
 #[derive(Debug, PartialEq, Eq)]
 pub enum BudgetError {
     /// The reservation doesn't fit in the remaining headroom.
-    Exceeded { requested: u64, available: u64 },
+    Exceeded {
+        requested: u64,
+        available: u64,
+    },
     DuplicateReservation(String),
     UnknownReservation(String),
 }
@@ -31,7 +34,9 @@ impl std::fmt::Display for BudgetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             BudgetError::Exceeded { requested, available } => write!(f, "budget exceeded: reservation of {} exceeds the {} remaining", requested, available),
-            BudgetError::DuplicateReservation(id) => write!(f, "reservation `{}` already exists", id),
+            BudgetError::DuplicateReservation(id) => {
+                write!(f, "reservation `{}` already exists", id)
+            }
             BudgetError::UnknownReservation(id) => write!(f, "no open reservation `{}`", id),
         }
     }
@@ -67,10 +72,7 @@ impl Price {
 
     /// Actual cost of a completed call in micro-USD, priced per token class.
     pub fn actual_micro(&self, u: &UsagePayload) -> u64 {
-        ceil_micro(u.input_tokens, self.input)
-            + ceil_micro(u.cache_read_tokens, self.cache_read)
-            + ceil_micro(u.cache_write_tokens, self.cache_write)
-            + ceil_micro(u.output_tokens + u.thinking_tokens, self.output)
+        ceil_micro(u.input_tokens, self.input) + ceil_micro(u.cache_read_tokens, self.cache_read) + ceil_micro(u.cache_write_tokens, self.cache_write) + ceil_micro(u.output_tokens + u.thinking_tokens, self.output)
     }
 }
 
@@ -252,8 +254,11 @@ mod tests {
     fn rebuild_from_events_and_charge_interrupted_calls() {
         let mk = |kind: &str, payload: serde_json::Value| EventEnvelope::new("m1", kind, payload);
         let usage = |id: &str, cost: f64| {
-            let mut e = mk("agent.usage", json!({"provider": "anthropic", "input_tokens": 10, "output_tokens": 5, "cost_usd": cost, "reserved_usd": 0.5,
-                "usage_source": "reported", "cost_model": "metered", "outcome": "ok", "reservation_id": id}));
+            let mut e = mk(
+                "agent.usage",
+                json!({"provider": "anthropic", "input_tokens": 10, "output_tokens": 5, "cost_usd": cost, "reserved_usd": 0.5,
+                "usage_source": "reported", "cost_model": "metered", "outcome": "ok", "reservation_id": id}),
+            );
             e.agent = Some("builder".into());
             e.span_id = Some("s".into());
             e.task_id = Some("t".into());
@@ -303,8 +308,12 @@ mod tests {
     #[test]
     fn subscription_budget_counts_tokens() {
         let mut b = Budget::tokens(10_000);
-        let mut e = EventEnvelope::new("m1", "agent.usage", json!({"provider": "anthropic", "input_tokens": 1000, "cache_read_tokens": 200, "output_tokens": 300, "thinking_tokens": 50,
-            "cost_usd": 0.0, "reserved_usd": 0.0, "usage_source": "estimated", "cost_model": "subscription", "outcome": "ok"}));
+        let mut e = EventEnvelope::new(
+            "m1",
+            "agent.usage",
+            json!({"provider": "anthropic", "input_tokens": 1000, "cache_read_tokens": 200, "output_tokens": 300, "thinking_tokens": 50,
+            "cost_usd": 0.0, "reserved_usd": 0.0, "usage_source": "estimated", "cost_model": "subscription", "outcome": "ok"}),
+        );
         e.agent = Some("builder".into());
         b.apply_event(&e, &|_| None);
         assert_eq!(b.spent(), 1_550);
@@ -312,8 +321,20 @@ mod tests {
 
     #[test]
     fn actual_cost_is_priced_per_token_class() {
-        let u = UsagePayload { provider: "anthropic".into(), input_tokens: 1_000, cache_read_tokens: 10_000, cache_write_tokens: 2_000, output_tokens: 500, thinking_tokens: 500,
-            cost_usd: 0.0, reserved_usd: 0.0, usage_source: "reported".into(), cost_model: "metered".into(), outcome: "ok".into(), reservation_id: None };
+        let u = UsagePayload {
+            provider: "anthropic".into(),
+            input_tokens: 1_000,
+            cache_read_tokens: 10_000,
+            cache_write_tokens: 2_000,
+            output_tokens: 500,
+            thinking_tokens: 500,
+            cost_usd: 0.0,
+            reserved_usd: 0.0,
+            usage_source: "reported".into(),
+            cost_model: "metered".into(),
+            outcome: "ok".into(),
+            reservation_id: None,
+        };
         assert_eq!(PRICE.actual_micro(&u), 1_000 * 3 + 3_000 + (2_000.0_f64 * 3.75) as u64 + 1_000 * 15);
     }
 }

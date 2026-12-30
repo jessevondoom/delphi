@@ -187,13 +187,7 @@ impl TestOrg {
             store: STORE.into(),
             epoch: 1,
             prev_hash: None,
-            members: vec![
-                MemberSpec::new(&a, "alice").admin(),
-                MemberSpec::new(&b, "bob").admin(),
-                MemberSpec::new(&c, "carol").admin(),
-                MemberSpec::new(&d, "dave").steward(&["rust"]),
-                MemberSpec::new(&e, "erin"),
-            ],
+            members: vec![MemberSpec::new(&a, "alice").admin(), MemberSpec::new(&b, "bob").admin(), MemberSpec::new(&c, "carol").admin(), MemberSpec::new(&d, "dave").steward(&["rust"]), MemberSpec::new(&e, "erin")],
         };
         t.push_signed(genesis, &["alice", "bob", "carol"]);
         t

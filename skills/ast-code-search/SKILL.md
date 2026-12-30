@@ -1,6 +1,6 @@
 ---
 name: ast-code-search
-description: "Find where a symbol is defined, used and how data flows to it, using structural search before text search. Use when locating code to understand or change."
+description: "Find where a function, type or value is defined in the code, who calls it and how data flows to it, using structural search before text search. Use to understand or change code."
 authorized_agents:
   - architect
   - investigator
@@ -32,6 +32,7 @@ Find the definition first, then the callers, then follow the data. Report locati
 
 ## When to use
 - You need to know where something is defined, who calls it, or what would break if it changed.
+- In everyday words: where is this calculated, who uses it, find every call or place, usages, references.
 
 ## Steps
 1. Locate the definition. Prefer a structural tool (`ast-grep`, tree-sitter, the language server) over plain text when the name is common; fall back to `rg` with word boundaries.

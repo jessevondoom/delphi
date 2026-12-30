@@ -11,26 +11,8 @@
 /// The ASCII stand-in for each non-ASCII glyph a face uses, chosen so that every distinct face keeps a distinct ASCII form
 /// (no two core roles collapse onto one, except the twins, who share a face to begin with). `…` and `●` are the activity
 /// faces' (thinking, surprise), not any role's.
-pub const FACE_GLYPHS: [(char, char); 18] = [
-    ('•', '0'),
-    ('─', '-'),
-    ('·', '.'),
-    ('¬', '~'),
-    ('‿', 'v'),
-    ('ᴥ', 'Y'),
-    ('ω', 'W'),
-    ('◉', '@'),
-    ('◔', 'c'),
-    ('■', '#'),
-    ('▪', '#'),
-    ('☆', '*'),
-    ('✦', '+'),
-    ('×', 'x'),
-    ('≈', '%'),
-    ('°', '\''),
-    ('…', '.'),
-    ('●', 'O'),
-];
+pub const FACE_GLYPHS: [(char, char); 18] =
+    [('•', '0'), ('─', '-'), ('·', '.'), ('¬', '~'), ('‿', 'v'), ('ᴥ', 'Y'), ('ω', 'W'), ('◉', '@'), ('◔', 'c'), ('■', '#'), ('▪', '#'), ('☆', '*'), ('✦', '+'), ('×', 'x'), ('≈', '%'), ('°', '\''), ('…', '.'), ('●', 'O')];
 
 /// The badge's brackets. They are not part of a face (a theme's `ascii_glyphs` does not list them).
 pub const BRACKET_GLYPHS: [(char, char); 2] = [('⟦', '['), ('⟧', ']')];
@@ -46,15 +28,7 @@ pub fn requested_by_env() -> bool {
 /// `s` with every non-ASCII character replaced through the tables (faces and brackets), so a badge or a face comes out as
 /// ASCII of the same width. A character the tables do not know becomes `?`: the result is always ASCII.
 pub fn ascii_cells(s: &str) -> String {
-    s.chars()
-        .map(|c| {
-            if c.is_ascii() {
-                c
-            } else {
-                FACE_GLYPHS.iter().chain(BRACKET_GLYPHS.iter()).find(|(g, _)| *g == c).map(|(_, a)| *a).unwrap_or('?')
-            }
-        })
-        .collect()
+    s.chars().map(|c| if c.is_ascii() { c } else { FACE_GLYPHS.iter().chain(BRACKET_GLYPHS.iter()).find(|(g, _)| *g == c).map(|(_, a)| *a).unwrap_or('?') }).collect()
 }
 
 /// Free text (a one-off agent's label, `specs/087` §4.3 item 4) as ASCII: every non-ASCII character becomes `?`. The face

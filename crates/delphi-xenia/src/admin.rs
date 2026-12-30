@@ -60,13 +60,19 @@ pub enum Refusal {
     Roster(RosterError),
     /// The file names another org or store than this one.
     WrongScope,
-    NotNextEpoch { expected: u64, found: u64 },
+    NotNextEpoch {
+        expected: u64,
+        found: u64,
+    },
     /// `prev_hash` is not the hash of the epoch this install holds as head: a proposal built on an old head.
     StaleBase,
     /// The change would leave the roster with no admin.
     LastAdmin,
     /// The change reduces the admins below the local minimum.
-    BelowMinimumAdmins { after: usize, min: usize },
+    BelowMinimumAdmins {
+        after: usize,
+        min: usize,
+    },
     UnknownMember,
     /// The entry is not in a state the operation applies to (removing a removed entry, rotating a retired key).
     NotActive,
@@ -160,8 +166,15 @@ pub struct NewMember {
 pub enum Operation {
     Add(NewMember),
     /// Mark the entry `removed`. `for_cause` also sets `voids_tombstones` (spec 011 §8.3, §7.4).
-    Remove { did: String, for_cause: bool },
-    Rotate { old_did: String, new_did: String, kind: Rotation },
+    Remove {
+        did: String,
+        for_cause: bool,
+    },
+    Rotate {
+        old_did: String,
+        new_did: String,
+        kind: Rotation,
+    },
 }
 
 /// A candidate epoch that passed [`check_candidate`].
@@ -174,7 +187,11 @@ pub struct Proposed {
 }
 
 fn areas_of(raw: &[String]) -> Areas {
-    if raw.len() == 1 && raw[0] == "*" { Areas::All } else { Areas::Tags(raw.to_vec()) }
+    if raw.len() == 1 && raw[0] == "*" {
+        Areas::All
+    } else {
+        Areas::Tags(raw.to_vec())
+    }
 }
 
 /// The next epoch after `head` (whose file hashes to `head_hash`) with `op` applied. `now` is the `added_at` of
@@ -492,8 +509,12 @@ impl Reminder {
 
     pub fn text(self) -> &'static str {
         match self {
-            Reminder::RepublishResign => "routine rotation: the member now runs `republish --resign` with the new key, which re-publishes their records and re-issues their endorsements, tombstones and disputes as new revisions signed by the successor; records with an effective withdraw are skipped.",
-            Reminder::CompromisedKeyRecords => "compromised key: nothing the old key signed has standing from this epoch on (records, endorsements and tombstones, including withdrawals), and nothing is re-signed automatically; `republish --resign` refuses a compromise rotation. The successor re-publishes only what they have reviewed, as new revisions; stewards re-endorse what is worth keeping; a record a thief hid can be restored afresh by its author or a covering steward. Rotate any secret the old key could have exposed.",
+            Reminder::RepublishResign => {
+                "routine rotation: the member now runs `republish --resign` with the new key, which re-publishes their records and re-issues their endorsements, tombstones and disputes as new revisions signed by the successor; records with an effective withdraw are skipped."
+            }
+            Reminder::CompromisedKeyRecords => {
+                "compromised key: nothing the old key signed has standing from this epoch on (records, endorsements and tombstones, including withdrawals), and nothing is re-signed automatically; `republish --resign` refuses a compromise rotation. The successor re-publishes only what they have reviewed, as new revisions; stewards re-endorse what is worth keeping; a record a thief hid can be restored afresh by its author or a covering steward. Rotate any secret the old key could have exposed."
+            }
         }
     }
 }
@@ -511,7 +532,11 @@ fn role_list(m: &Member) -> String {
 
 fn area_text(a: &Areas) -> String {
     let l = areas_list(a);
-    if l.is_empty() { "none".into() } else { l.join(",") }
+    if l.is_empty() {
+        "none".into()
+    } else {
+        l.join(",")
+    }
 }
 
 fn widens(old: &Areas, new: &Areas) -> bool {
@@ -670,7 +695,9 @@ pub fn epoch_sigs_file(n: u64, sigs: &[(String, String)]) -> Vec<u8> {
 /// key, in key order. Everything else is dropped. This filters; it does not count. Whether enough **people**
 /// signed is decided only by [`roster::verify_chain`] on the assembled file.
 pub fn assemble_sigs(org: &str, store: &str, n: u64, bytes: &[u8], prev: &Epoch, candidates: &[ProposalSig]) -> Vec<u8> {
-    let Ok(domain) = epoch_domain(org, store, n, bytes) else { return epoch_sigs_file(n, &[]) };
+    let Ok(domain) = epoch_domain(org, store, n, bytes) else {
+        return epoch_sigs_file(n, &[]);
+    };
     let approvers = prev.active_admins();
     let mut kept: BTreeMap<String, String> = BTreeMap::new();
     for c in candidates {

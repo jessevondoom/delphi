@@ -100,7 +100,9 @@ fn relatives(roster: &VerifiedRoster, did: &str) -> (Vec<String>, Vec<String>) {
 /// The view of a verified `bundle` record. `None` for any other kind.
 pub fn store_bundle(roster: &VerifiedRoster, vr: &VerifiedRecord, st: &MemoryState) -> Option<StoreBundle> {
     let rec = vr.record();
-    let KindFields::Bundle(b) = &rec.kind_fields else { return None };
+    let KindFields::Bundle(b) = &rec.kind_fields else {
+        return None;
+    };
     let level = match &st.visibility {
         Visibility::Hidden(_) => BundleLevel::Hidden,
         Visibility::Visible if !st.endorsed_by.is_empty() => BundleLevel::Endorsed,

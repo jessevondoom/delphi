@@ -24,9 +24,7 @@ const MAX_FORMULA: usize = 1000;
 const MAX_FORMULAS: usize = 5000;
 
 /// Functions that fetch from the network, run programs or read files.
-const FORBIDDEN_FUNCTIONS: [&str; 16] = [
-    "HYPERLINK", "WEBSERVICE", "FILTERXML", "IMPORTXML", "IMPORTDATA", "IMPORTHTML", "IMPORTFEED", "IMPORTRANGE", "EXEC", "CALL", "REGISTER", "RTD", "DDE", "DDEAUTO", "SHELL", "MSQUERY",
-];
+const FORBIDDEN_FUNCTIONS: [&str; 16] = ["HYPERLINK", "WEBSERVICE", "FILTERXML", "IMPORTXML", "IMPORTDATA", "IMPORTHTML", "IMPORTFEED", "IMPORTRANGE", "EXEC", "CALL", "REGISTER", "RTD", "DDE", "DDEAUTO", "SHELL", "MSQUERY"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
@@ -69,7 +67,9 @@ fn cell_of(v: &Value, what: &str) -> Result<Cell, DocError> {
             }
             Cell::Text(s.clone())
         }
-        _ => return Err(bad(format!("{} is a list or object; a cell holds text, a number, true/false or nothing", what))),
+        _ => {
+            return Err(bad(format!("{} is a list or object; a cell holds text, a number, true/false or nothing", what)));
+        }
     })
 }
 
@@ -200,7 +200,9 @@ pub fn from_json(v: &Value) -> Result<Workbook, DocError> {
             list.iter().enumerate().map(|(i, s)| sheet_from_json(s, i)).collect::<Result<_, _>>()?
         }
         None if v.get("columns").is_some() => vec![sheet_from_json(v, 0)?],
-        None => return Err(bad("give `sheets`: [{name, columns, rows, formulas?, widths?, formats?}] (or `columns` and `rows` for a single sheet)")),
+        None => {
+            return Err(bad("give `sheets`: [{name, columns, rows, formulas?, widths?, formats?}] (or `columns` and `rows` for a single sheet)"));
+        }
     };
     if sheets.is_empty() || sheets.len() > MAX_SHEETS {
         return Err(bad(format!("a workbook has between 1 and {} sheets", MAX_SHEETS)));
@@ -245,7 +247,9 @@ fn csv_field(c: &Cell, out: &mut String) {
 
 /// One sheet as CSV (a workbook of several cannot be). Formulas are written as the value cells they sit in: none.
 pub fn to_csv(wb: &Workbook) -> Result<String, DocError> {
-    let [s] = wb.sheets.as_slice() else { return Err(bad("a .csv holds one sheet; give one sheet, or write an .xlsx")) };
+    let [s] = wb.sheets.as_slice() else {
+        return Err(bad("a .csv holds one sheet; give one sheet, or write an .xlsx"));
+    };
     if !s.formulas.is_empty() {
         return Err(bad("a .csv cannot hold formulas; write an .xlsx, or put the computed values in `rows`"));
     }
@@ -289,7 +293,9 @@ fn sheet_xml(s: &Sheet, style_of_format: &BTreeMap<String, usize>) -> String {
     let mut x = String::with_capacity(grid.len() * 40 + 1024);
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">");
     x.push_str(&format!("<dimension ref=\"A1:{}{}\"/>", col_letters(max_col), max_row));
-    x.push_str("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/><selection pane=\"bottomLeft\"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight=\"15\"/>");
+    x.push_str(
+        "<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/><selection pane=\"bottomLeft\"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight=\"15\"/>",
+    );
     if !s.widths.is_empty() {
         x.push_str("<cols>");
         for (j, w) in s.widths.iter().enumerate() {
@@ -308,11 +314,7 @@ fn sheet_xml(s: &Sheet, style_of_format: &BTreeMap<String, usize>) -> String {
             cur = *row;
         }
         let r = format!("{}{}", col_letters(*col), row);
-        let style = if *row == 1 && (*col as usize) <= s.columns.len() {
-            1
-        } else {
-            s.formats.get(*col as usize - 1).and_then(|f| style_of_format.get(f)).copied().unwrap_or(0)
-        };
+        let style = if *row == 1 && (*col as usize) <= s.columns.len() { 1 } else { s.formats.get(*col as usize - 1).and_then(|f| style_of_format.get(f)).copied().unwrap_or(0) };
         let s_attr = if style > 0 { format!(" s=\"{}\"", style) } else { String::new() };
         match cell {
             Cell::Empty => {}
@@ -362,8 +364,12 @@ pub fn to_xlsx(wb: &Workbook) -> Result<Vec<u8>, DocError> {
     // style 0 is plain, 1 is the header; each distinct format follows
     let style_of: BTreeMap<String, usize> = formats.iter().enumerate().map(|(i, f)| (f.clone(), 2 + i)).collect();
     let mut sheets_xml = vec![];
-    let mut ct = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>");
-    let mut book = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><bookViews><workbookView/></bookViews><sheets>");
+    let mut ct = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>",
+    );
+    let mut book = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><bookViews><workbookView/></bookViews><sheets>",
+    );
     let mut rels = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
     for (i, s) in wb.sheets.iter().enumerate() {
         let n = i + 1;
@@ -500,7 +506,9 @@ mod tests {
     #[test]
     #[ignore = "writes files for a spreadsheet program to open"]
     fn write_sheet_samples() {
-        let Ok(dir) = std::env::var("DELPHI_DOCS_SHEET_OUT") else { return };
+        let Ok(dir) = std::env::var("DELPHI_DOCS_SHEET_OUT") else {
+            return;
+        };
         std::fs::write(format!("{}/sample.xlsx", dir), to_xlsx(&from_json(&wb()).unwrap()).unwrap()).unwrap();
     }
 }

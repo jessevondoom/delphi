@@ -117,7 +117,9 @@ fn read_with(dir: &Path, hardlink_ok: bool) -> Marker {
 
 fn parse(bytes: &[u8]) -> Marker {
     let bad = |why: &str| Marker::Bad(Problem::Malformed(why.into()));
-    let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) else { return bad("not JSON") };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return bad("not JSON");
+    };
     if v.get("schema").and_then(serde_json::Value::as_u64) != Some(1) {
         return bad("schema is not 1");
     }
@@ -196,7 +198,14 @@ mod tests {
         fs::write(dir.join(NAME), big).unwrap();
         assert_eq!(read(dir), Marker::Bad(Problem::TooLarge));
 
-        for bad in ["{not json", "{\"schema\": 2, \"project_id\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}", "{\"schema\": 1, \"project_id\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}", "{\"schema\": 1, \"project_id\": \"../x\"}", "{\"schema\": 1}", "{}"] {
+        for bad in [
+            "{not json",
+            "{\"schema\": 2, \"project_id\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+            "{\"schema\": 1, \"project_id\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+            "{\"schema\": 1, \"project_id\": \"../x\"}",
+            "{\"schema\": 1}",
+            "{}",
+        ] {
             fs::write(dir.join(NAME), bad).unwrap();
             assert!(matches!(read(dir), Marker::Bad(Problem::Malformed(_))), "{bad}");
         }

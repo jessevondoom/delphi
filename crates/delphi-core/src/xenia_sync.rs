@@ -62,7 +62,10 @@ pub(crate) fn rerr(e: RosterError) -> Error {
 pub enum VerifiedSync {
     /// The host serves the head already accepted. `freshness` is re-evaluated against the clock anyway: a
     /// statement can expire while the store sits still.
-    UpToDate { head: String, freshness: FreshnessState },
+    UpToDate {
+        head: String,
+        freshness: FreshnessState,
+    },
     Accepted {
         head: String,
         from: Option<String>,
@@ -75,9 +78,15 @@ pub enum VerifiedSync {
         unchanged: usize,
     },
     /// The walk or the sticky rules found tampering. Nothing was applied.
-    Tampering { head: String, findings: Vec<Finding> },
+    Tampering {
+        head: String,
+        findings: Vec<Finding>,
+    },
     /// A check other than tampering failed (roster, statement head, no trust base). Nothing was applied.
-    Rejected { head: String, reason: &'static str },
+    Rejected {
+        head: String,
+        reason: &'static str,
+    },
     NonFastForward(NonFastForward),
     Refused(Refused),
     Unavailable(String),
@@ -137,7 +146,11 @@ impl<'a> GitSource<'a> {
 }
 
 fn check_commit(id: &str) -> Result<()> {
-    if delphi_xenia::sticky::is_commit_id(id) { Ok(()) } else { Err(Error::BadField("not a commit id")) }
+    if delphi_xenia::sticky::is_commit_id(id) {
+        Ok(())
+    } else {
+        Err(Error::BadField("not a commit id"))
+    }
 }
 
 impl Source for GitSource<'_> {
@@ -171,7 +184,9 @@ impl Source for GitSource<'_> {
                 return Err(Error::BadField("diff-tree line has the wrong shape"));
             };
             let (old_mode, new_mode) = (u32::from_str_radix(old_mode, 8).map_err(|_| Error::BadField("mode"))?, u32::from_str_radix(new_mode, 8).map_err(|_| Error::BadField("mode"))?);
-            let Ok(path) = std::str::from_utf8(path) else { continue };
+            let Ok(path) = std::str::from_utf8(path) else {
+                continue;
+            };
             // A path the layout does not know is never reported, so its bytes need no further care.
             if delphi_xenia::store::classify_path(path).is_none() {
                 continue;
@@ -259,7 +274,9 @@ struct Inspected {
 pub(crate) fn epoch_files(snap: &Snapshot) -> Vec<EpochFile> {
     let mut v = Vec::new();
     for n in 1..=MAX_EPOCHS as u64 {
-        let (Some(j), Some(s)) = (snap.files.get(&roster_epoch(n)), snap.files.get(&roster_epoch_sigs(n))) else { break };
+        let (Some(j), Some(s)) = (snap.files.get(&roster_epoch(n)), snap.files.get(&roster_epoch_sigs(n))) else {
+            break;
+        };
         v.push(EpochFile { epoch_json: j.clone(), sigs_json: s.clone() });
     }
     v
@@ -381,7 +398,9 @@ impl Store {
         let files = epoch_files(&snap);
         let roster = match (!files.is_empty()).then(|| pins.verify(&files)) {
             Some(Ok(r)) => r,
-            _ => return Ok(FreshnessState::Stale { reason: "roster-invalid" }),
+            _ => {
+                return Ok(FreshnessState::Stale { reason: "roster-invalid" });
+            }
         };
         Ok(freshness::assess_after(&self.org, &self.store, statement_files(&snap), &roster, cfg.now, &cfg.policy, sticky.freshness_mark.as_ref()).state)
     }
@@ -389,7 +408,9 @@ impl Store {
     /// The roster chain at the accepted head, verified against the pins. `Ok(None)` when nothing has been accepted.
     pub fn accepted_roster(&self) -> Result<Option<VerifiedRoster>> {
         let pins = self.load_pins()?;
-        let Some(head) = self.load_sticky()?.accepted_head else { return Ok(None) };
+        let Some(head) = self.load_sticky()?.accepted_head else {
+            return Ok(None);
+        };
         let files = epoch_files(&self.roster_snapshot(&head)?);
         if files.is_empty() {
             return Err(Error::BadField("the accepted head has no roster"));
@@ -407,7 +428,9 @@ impl Store {
         }
         let head = match self.fetch()? {
             Fetch::Advanced { head, .. } | Fetch::UpToDate { head } => head,
-            Fetch::NonFastForward(_) => return Err(Error::BadField("the store's history is not a fast-forward of what was fetched")),
+            Fetch::NonFastForward(_) => {
+                return Err(Error::BadField("the store's history is not a fast-forward of what was fetched"));
+            }
             Fetch::Refused(r) => return Err(Error::BadField(r.reason())),
             Fetch::Unavailable(m) => return Err(Error::Io(format!("cannot reach the store: {m}"))),
         };
@@ -455,16 +478,7 @@ impl Store {
         next.accepted_head = Some(head.clone());
         advance_mark(&mut next, &ins.assessment);
         self.commit_accepted(&pins, &ins.roster, &next, &head)?;
-        Ok(VerifiedSync::Accepted {
-            freshness: ins.assessment.state,
-            head,
-            from,
-            snapshot,
-            quarantined: ins.quarantined,
-            added: ev.added.len(),
-            superseded: ev.superseded.len(),
-            unchanged: ev.unchanged,
-        })
+        Ok(VerifiedSync::Accepted { freshness: ins.assessment.state, head, from, snapshot, quarantined: ins.quarantined, added: ev.added.len(), superseded: ev.superseded.len(), unchanged: ev.unchanged })
     }
 
     /// Persist an accepted head. The pins first (they only ever grow, so a crash after this leaves a valid
@@ -486,10 +500,12 @@ impl Store {
     /// ref and the objects git already fetched.
     pub fn plan_rewrite(&self, cfg: &VerifyConfig) -> Result<Recovery> {
         let lock = self.paths.root.join(".lock");
-        crate::lock::with_lock(&lock, || self.plan_locked(cfg).map(|p| match p {
-            Planned::Plan(b) => Recovery::Plan(b.plan),
-            Planned::Refused(r, f) => Recovery::Refused { reason: r, findings: f },
-        }))
+        crate::lock::with_lock(&lock, || {
+            self.plan_locked(cfg).map(|p| match p {
+                Planned::Plan(b) => Recovery::Plan(b.plan),
+                Planned::Refused(r, f) => Recovery::Refused { reason: r, findings: f },
+            })
+        })
         .map_err(io)?
     }
 
@@ -507,13 +523,17 @@ impl Store {
     fn candidate_locked(&self, cfg: &VerifyConfig) -> Result<std::result::Result<RewriteCandidate, &'static str>> {
         let pins = self.load_pins()?;
         let sticky = self.load_sticky()?;
-        let Some(accepted) = sticky.accepted_head.clone() else { return Ok(Err("nothing-accepted")) };
+        let Some(accepted) = sticky.accepted_head.clone() else {
+            return Ok(Err("nothing-accepted"));
+        };
         let (head, entries, kind) = match self.fetch_checked(Some(&accepted))? {
             Fetch::UpToDate { .. } => return Ok(Err("nothing-to-recover")),
             Fetch::Unavailable(_) => return Ok(Err("host-unavailable")),
             Fetch::Refused(_) => return Ok(Err("fetch-refused")),
             Fetch::Advanced { head, entries, .. } => (head, entries, None),
-            Fetch::NonFastForward(n) if n.kind == Divergence::Behind => return Ok(Err("host-is-behind")),
+            Fetch::NonFastForward(n) if n.kind == Divergence::Behind => {
+                return Ok(Err("host-is-behind"));
+            }
             Fetch::NonFastForward(n) => match self.check_tip(&n.fetched)? {
                 Ok(entries) => (n.fetched, entries, Some(n.kind)),
                 Err(_) => return Ok(Err("tip-refused")),
@@ -578,15 +598,7 @@ impl Store {
             return Ok(Planned::Refused("walk-violations", ins.walk));
         }
         let changes = self.rewrite_changes(&accepted, &sticky, &ins, &snapshot);
-        let plan = RewritePlan {
-            accepted,
-            fetched: head.clone(),
-            kind,
-            replaced: replaced.clone(),
-            signing_people: auth.signing_people,
-            statement_expires_at: auth.statement.expires_at.clone(),
-            changes,
-        };
+        let plan = RewritePlan { accepted, fetched: head.clone(), kind, replaced: replaced.clone(), signing_people: auth.signing_people, statement_expires_at: auth.statement.expires_at.clone(), changes };
         Ok(Planned::Plan(Box::new(PlanBundle { plan, ins, sticky, snapshot, pins })))
     }
 
@@ -597,12 +609,7 @@ impl Store {
         let mut changes: Vec<PlannedChange> = ev
             .refusals
             .iter()
-            .map(|r| PlannedChange {
-                path: r.path().to_string(),
-                reason: r.reason(),
-                was: sticky.paths.get(r.path()).map(|e| e.hash.clone()),
-                now: ins.observed.iter().find(|o| o.path == r.path()).map(|o| o.hash.clone()),
-            })
+            .map(|r| PlannedChange { path: r.path().to_string(), reason: r.reason(), was: sticky.paths.get(r.path()).map(|e| e.hash.clone()), now: ins.observed.iter().find(|o| o.path == r.path()).map(|o| o.hash.clone()) })
             .collect();
         // A rewrite that changes who created an `id` lists that path too (spec 011 §8.4), even at a higher rev.
         let ctx = Ctx { pinned: self.pinned(), roster: &ins.roster };
@@ -611,10 +618,16 @@ impl Store {
             if !matches!(e.tracking, Tracking::Rev(_)) || !path.ends_with(".md") || changes.iter().any(|c| &c.path == path) {
                 continue;
             }
-            let Some(new_md) = snapshot.files.get(path) else { continue };
+            let Some(new_md) = snapshot.files.get(path) else {
+                continue;
+            };
             let sidecar_path = path.trim_end_matches(".md").to_string() + ".sig.json";
-            let (Some(new_car), Ok(old)) = (snapshot.files.get(&sidecar_path), src.read(accepted, &[path.clone(), sidecar_path.clone()], 16 * 1024)) else { continue };
-            let (Blob::Bytes(old_md), Blob::Bytes(old_car)) = (&old[0], &old[1]) else { continue };
+            let (Some(new_car), Ok(old)) = (snapshot.files.get(&sidecar_path), src.read(accepted, &[path.clone(), sidecar_path.clone()], 16 * 1024)) else {
+                continue;
+            };
+            let (Blob::Bytes(old_md), Blob::Bytes(old_car)) = (&old[0], &old[1]) else {
+                continue;
+            };
             if let (Ok(ov), Ok(nv)) = (walk::read_version(&ctx, path, old_md, old_car), walk::read_version(&ctx, path, new_md, new_car)) {
                 if ov.signer != nv.signer && !ins.roster.successor_chain(&ov.signer).contains(&nv.signer) {
                     changes.push(PlannedChange { path: path.clone(), reason: "creator-changed", was: Some(e.hash.clone()), now: Some(hash::of(new_md)) });
@@ -629,7 +642,9 @@ impl Store {
     fn accept_locked(&self, cfg: &VerifyConfig, approval: &RewriteApproval) -> Result<RewriteOutcome> {
         let bundle = match self.plan_locked(cfg)? {
             Planned::Plan(b) => *b,
-            Planned::Refused(r, f) => return Ok(RewriteOutcome::Refused { reason: r, findings: f }),
+            Planned::Refused(r, f) => {
+                return Ok(RewriteOutcome::Refused { reason: r, findings: f });
+            }
         };
         let PlanBundle { plan, ins, sticky, snapshot, pins } = bundle;
         if plan.fetched != approval.fetched {
@@ -739,10 +754,18 @@ pub struct RewriteApproval {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RewriteOutcome {
-    Accepted { head: String, replaced: Vec<PlannedChange> },
+    Accepted {
+        head: String,
+        replaced: Vec<PlannedChange>,
+    },
     /// The approval left out paths the rewrite changes. Nothing was applied.
-    NotApproved { missing: Vec<String> },
-    Refused { reason: &'static str, findings: Vec<Finding> },
+    NotApproved {
+        missing: Vec<String>,
+    },
+    Refused {
+        reason: &'static str,
+        findings: Vec<Finding>,
+    },
 }
 
 struct PlanBundle {

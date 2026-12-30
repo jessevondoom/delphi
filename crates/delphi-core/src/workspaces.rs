@@ -198,7 +198,9 @@ pub enum Probe {
 
 /// Say hello on a narrator socket, within `timeout`.
 pub fn probe_with(socket: &Path, timeout: Duration) -> Probe {
-    let Ok(mut c) = Client::connect(socket) else { return Probe::Refused };
+    let Ok(mut c) = Client::connect(socket) else {
+        return Probe::Refused;
+    };
     let hello = (|| {
         c.set_read_timeout(Some(timeout)).ok()?;
         let token = c.issue_token(Scope::Narrator).ok()?;
@@ -273,9 +275,16 @@ pub fn discover(home: &Path, uid: u32, max: usize) -> (Vec<Daemon>, BTreeSet<Str
             _ => None,
         };
         Some(match p {
-            Some(p) => {
-                Daemon { hash: hash.clone(), seen, name: p.workspace_name.clone(), workspace: p.workspace.clone(), version: p.binary_version.clone(), pid: p.pid as u64, started_from: presence::started_from_shown(p.started_from.as_deref()), narrator }
-            }
+            Some(p) => Daemon {
+                hash: hash.clone(),
+                seen,
+                name: p.workspace_name.clone(),
+                workspace: p.workspace.clone(),
+                version: p.binary_version.clone(),
+                pid: p.pid as u64,
+                started_from: presence::started_from_shown(p.started_from.as_deref()),
+                narrator,
+            },
             None => {
                 let version = hello.as_ref().and_then(|h| h["binary_version"].as_str()).unwrap_or("").chars().filter(|c| !c.is_control()).take(64).collect();
                 let pid = hello.as_ref().and_then(|h| h["pid"].as_u64()).unwrap_or(0);
@@ -375,7 +384,18 @@ pub fn merge(home: &Path, default_home: Option<&Path>, folders: Vec<Folder>, dae
         let unread = cut.contains(&hash);
         run_cut_shown += unread as usize;
         let selector = presence::selector(&f.name, true, home, default_home);
-        out.push(Entry { hash, name: f.name, state: if unread { "not checked" } else { "not running" }, path: f.path.to_string_lossy().into_owned(), version: None, needs_you: None, started_from: None, pid: None, command: command(&selector), selector });
+        out.push(Entry {
+            hash,
+            name: f.name,
+            state: if unread { "not checked" } else { "not running" },
+            path: f.path.to_string_lossy().into_owned(),
+            version: None,
+            needs_you: None,
+            started_from: None,
+            pid: None,
+            command: command(&selector),
+            selector,
+        });
     }
     out.sort_by(|a, b| {
         let rank = |e: &Entry| STATES.iter().position(|s| *s == e.state).unwrap_or(STATES.len());

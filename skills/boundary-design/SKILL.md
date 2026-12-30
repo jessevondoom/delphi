@@ -20,19 +20,20 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
-  - write:missions
+  - write:project
 ---
 # Boundary Design
 
 A bounded context is an area inside which each term has one meaning and one model. Boundaries are useful where the same word means different things to different parts of a system, and harmful where they split something that was simple.
 
-Bounded contexts come from domain-driven design (DDD). What is written here was taken from secondary summaries, not from the primary works. Until the operator ratifies primary sources (spec 124, OD-3), cite no author as an authority for it.
+Bounded contexts come from domain-driven design (DDD). What is written here was taken from secondary summaries, not from the primary works. Until you have read a primary source, cite no author as an authority for it.
 
 ## When to use
-- One word (record, session, source, trust) is used with two meanings, and bugs or long arguments follow from it.
+- One word (account, order, session, record) is used with two meanings, and bugs or long arguments follow from it.
 - A module must change whenever any of several unrelated areas changes.
 - A new spec has to say which existing part owns a piece of data.
 - Not before the guard in step 1 has been passed.
+- In everyday words: who owns this data, the same word means two things, split the system into services.
 
 ## Steps
 1. **Guard: is the domain large enough?** Answer each question from the code and specs, not from expectation. If the answers are mostly "no", stop: report that the domain is small and data-shaped, recommend plain data structures and functions in one module, and do not draw boundaries.
@@ -44,7 +45,7 @@ Bounded contexts come from domain-driven design (DDD). What is written here was 
 2. Collect the terms: read the specs and the code (`repo-cartography`, `ast-code-search`) and list each domain word with what it means where it is used. Mark the words with more than one meaning.
 3. Group the terms into contexts so that inside each context every word has one meaning. Name each context after what it is for. Prefer few: two or three well-placed boundaries are worth more than seven.
 4. For each context say what it owns: its data, its invariants, and the one module, crate or file format that is the authority for them.
-5. For each pair of contexts that touch, write the **boundary contract**: what crosses (a named record or event, with its schema where one exists in `schemas/`), in which direction, and who translates when the two sides use a word differently. Say which side may change without asking the other.
+5. For each pair of contexts that touch, write the **boundary contract**: what crosses (a named record or event, with its schema where one exists), in which direction, and who translates when the two sides use a word differently. Say which side may change without asking the other.
 6. Check the boundaries against authority: no boundary lets content from outside raise its own trust, and nothing crosses a trust boundary without the existing checks. A boundary that would need a new path around the sandbox or a gate is not drawn: it is reported to the operator.
 7. Test each boundary with a change: pick two changes that are likely, and say how many contexts each touches. A boundary that every likely change crosses is in the wrong place.
 8. Write the result as a context map in the spec (a table, and a diagram from `diagram-generation` when there are more than three contexts). A boundary that is costly to move gets a record through `adr-authoring`.

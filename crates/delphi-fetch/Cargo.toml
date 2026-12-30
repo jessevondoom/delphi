@@ -1,0 +1,27 @@
+[package]
+name = "delphi-fetch"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "The guarded fetcher, moved from the old engine and adapter: public https addresses only, pinned resolution, no cross-origin redirect, a size cap, text only; the operator's source list; trusted lists and page to Markdown"
+license = "MIT"
+publish = false
+
+[dependencies]
+delphi-core = { path = "../delphi-core" }
+delphi-sandbox = { path = "../delphi-sandbox" }
+# The versions the old adapter and engine used (old Cargo.lock at dd2107521).
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "blocking"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+regex = "1.13.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+toml = "1.1"
+toml_edit = "0.25"
+idna = "1.1"
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3.8"
+blake3 = "1.5"

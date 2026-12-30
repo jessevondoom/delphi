@@ -1,6 +1,6 @@
-# Milestone plan. Check with: delphi check dag <this file> --repo .
+# Milestone plan. Check by eye: every depends_on id exists and there is no cycle.
 # A milestone ships something usable. weight: relative effort. depends_on: ids that must ship first.
-# `ships` says what is true when the milestone is done; the checker ignores it.
+# `ships` says what is true when the milestone is done.
 milestones:
   - id: m1-walking-skeleton
     ships: "The smallest end-to-end path works and is tested."
@@ -11,7 +11,7 @@ milestones:
     weight: 3
   - id: m3-full-feature
     ships: "All acceptance criteria pass."
-    spec: specs/002-adapter-and-routing.md
+    spec: path/to/the-spec.md
     depends_on: [m2-riskiest-unknown]
     weight: 4
   - id: m4-docs-and-release

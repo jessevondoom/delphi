@@ -12,13 +12,7 @@ const MAX_NOTICE_LINES: usize = 20;
 pub fn changelog_top(text: &str) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
     let start = lines.iter().position(|l| l.starts_with("## ")).unwrap_or_else(|| lines.iter().position(|l| !l.starts_with("# ") && !l.trim().is_empty()).unwrap_or(lines.len()));
-    let mut top: Vec<String> = lines[start.min(lines.len())..]
-        .iter()
-        .enumerate()
-        .take_while(|(i, l)| *i == 0 || !l.starts_with("## "))
-        .map(|(_, l)| l.trim_end().to_string())
-        .take(MAX_NOTICE_LINES)
-        .collect();
+    let mut top: Vec<String> = lines[start.min(lines.len())..].iter().enumerate().take_while(|(i, l)| *i == 0 || !l.starts_with("## ")).map(|(_, l)| l.trim_end().to_string()).take(MAX_NOTICE_LINES).collect();
     while top.last().is_some_and(|l| l.is_empty()) {
         top.pop();
     }

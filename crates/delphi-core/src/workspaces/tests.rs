@@ -23,7 +23,9 @@ fn fake(path: &Path, pid: u64, state: Value) {
                     let req: Value = serde_json::from_str(&line).unwrap();
                     let result = match req["method"].as_str().unwrap() {
                         "auth.issue" => json!({"token": "t", "scope": "narrator"}),
-                        "hello" => json!({"protocol_version": 1, "binary_version": "0.6.5", "scope": "narrator", "pid": pid}),
+                        "hello" => {
+                            json!({"protocol_version": 1, "binary_version": "0.6.5", "scope": "narrator", "pid": pid})
+                        }
                         "observe.state" => state.clone(),
                         m => json!({"echo": m}),
                     };
@@ -109,10 +111,7 @@ fn build_fixture(tmp: &Path, fx: &Value) -> PathBuf {
 fn normalized(l: &Listing, tmp: &Path, home: &Path) -> Vec<Value> {
     let canon_tmp = std::fs::canonicalize(tmp).unwrap();
     let fix = |s: &str| s.replace(&*home.to_string_lossy(), "<home>").replace(&*canon_tmp.to_string_lossy(), "<tmp>").replace(&*tmp.to_string_lossy(), "<tmp>");
-    l.workspaces
-        .iter()
-        .map(|e| json!({"name": e.name, "state": e.state, "needs_you": e.needs_you, "version": e.version, "started_from": e.started_from, "path": fix(&e.path), "command": e.command.as_deref().map(fix)}))
-        .collect()
+    l.workspaces.iter().map(|e| json!({"name": e.name, "state": e.state, "needs_you": e.needs_you, "version": e.version, "started_from": e.started_from, "path": fix(&e.path), "command": e.command.as_deref().map(fix)})).collect()
 }
 
 /// The full expected list: the fixture's named entries, then the numbered ones.

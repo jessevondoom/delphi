@@ -97,11 +97,15 @@ impl EgressProxy {
         let (policy, log, permits) = (Arc::new(policy), denied.clone(), Arc::new(Semaphore::new(MAX_CONNECTIONS)));
         let task = tokio::spawn(async move {
             loop {
-                let Ok((conn, peer)) = listener.accept().await else { break };
+                let Ok((conn, peer)) = listener.accept().await else {
+                    break;
+                };
                 if !peer.ip().is_loopback() {
                     continue;
                 }
-                let Ok(permit) = permits.clone().try_acquire_owned() else { continue };
+                let Ok(permit) = permits.clone().try_acquire_owned() else {
+                    continue;
+                };
                 let (policy, log) = (policy.clone(), log.clone());
                 tokio::spawn(async move {
                     if let Err(d) = serve(conn, &policy).await {
@@ -298,7 +302,9 @@ async fn serve(mut client: TcpStream, policy: &Policy) -> Result<(), Denied> {
     }
     match sni_of(&hello[..got]) {
         Some(name) if name == host => {}
-        Some(name) => return Err(deny(target, format!("SNI `{}` does not match the CONNECT host", name))),
+        Some(name) => {
+            return Err(deny(target, format!("SNI `{}` does not match the CONNECT host", name)));
+        }
         None => return Err(deny(target, "no SNI in the ClientHello")),
     }
     // Each resolved address in turn (an IPv6 address may be listed first and unreachable).

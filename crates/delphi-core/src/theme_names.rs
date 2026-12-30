@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-pub const DEFAULT_THEME_TEXT: &str = include_str!("../../../themes/greek/theme.md");
+pub const DEFAULT_THEME_TEXT: &str = include_str!("../copied-root/themes/greek/theme.md");
 
 /// Maps canonical role IDs to themed display names, and resolves mentions.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,11 +74,7 @@ impl ThemeResolver {
                         let after = rest[a_idx + 8..].trim_start();
                         if let Some(open) = after.strip_prefix('[') {
                             if let Some(close) = open.find(']') {
-                                let items: Vec<String> = open[..close]
-                                    .split(',')
-                                    .map(|s| s.trim().trim_matches('"').trim_matches('\'').trim().to_string())
-                                    .filter(|s| !s.is_empty())
-                                    .collect();
+                                let items: Vec<String> = open[..close].split(',').map(|s| s.trim().trim_matches('"').trim_matches('\'').trim().to_string()).filter(|s| !s.is_empty()).collect();
                                 if !items.is_empty() {
                                     aliases.insert(role_key, items);
                                 }
@@ -161,17 +157,7 @@ impl ThemeResolver {
 
     /// Return all active role mappings for discovery rosters (@delphi roster).
     pub fn all_mappings(&self) -> Vec<RoleMapping> {
-        let mut known_roles = vec![
-            "orchestrator",
-            "architect",
-            "red-team",
-            "builder",
-            "strategist",
-            "investigator",
-            "scout",
-            "writer",
-            "messenger",
-        ];
+        let mut known_roles = vec!["orchestrator", "architect", "red-team", "builder", "strategist", "investigator", "scout", "writer", "messenger"];
         // Include any additional roles present in self.roles
         for k in self.roles.keys() {
             if !known_roles.contains(&k.as_str()) {
@@ -179,14 +165,7 @@ impl ThemeResolver {
             }
         }
 
-        known_roles
-            .into_iter()
-            .map(|r| RoleMapping {
-                role_id: r.to_string(),
-                display_name: self.display_name(r),
-                aliases: self.aliases_for(r),
-            })
-            .collect()
+        known_roles.into_iter().map(|r| RoleMapping { role_id: r.to_string(), display_name: self.display_name(r), aliases: self.aliases_for(r) }).collect()
     }
 
     /// Raw mapping access.
@@ -202,18 +181,7 @@ pub fn resolve_role(names: &HashMap<String, String>, tag: &str) -> String {
 }
 
 fn is_canonical_role(r: &str) -> bool {
-    matches!(
-        r,
-        "orchestrator"
-            | "architect"
-            | "red-team"
-            | "builder"
-            | "strategist"
-            | "investigator"
-            | "scout"
-            | "writer"
-            | "messenger"
-    )
+    matches!(r, "orchestrator" | "architect" | "red-team" | "builder" | "strategist" | "investigator" | "scout" | "writer" | "messenger")
 }
 
 #[cfg(test)]

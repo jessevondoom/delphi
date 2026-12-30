@@ -19,15 +19,13 @@
 //! | `restore` | the same signers; **refused** when the author themself withdrew or superseded the record (author-set `withdrawn` is terminal, spec 012 §2.1) or when a `sensitive` steward withdrawal holds and the signer is not that steward |
 //! | `resign` | the old key is `retired` with this install's key as `successor` by a **routine** rotation (`voids_tombstones` unset: a compromise does no automatic re-signing, spec 011 §8.2); records with an effective `withdraw` are skipped, never re-published |
 
-use crate::xenia_publish::{Approver, Item, Origin, Published, PublishError, Publisher, StoreView};
+use crate::xenia_publish::{Approver, Item, Origin, PublishError, Published, Publisher, StoreView};
 use delphi_xenia::hash;
 use delphi_xenia::identity::Identity;
 use delphi_xenia::layout::Kind;
-use delphi_xenia::record::{
-    AuthorStatus, BodyKind, Check, Confidence, EndorsementFields, KindFields, Record, Redaction, Role, SourceCeiling, TombstoneAction, TombstoneFields, TombstoneReason, Verdict,
-};
+use delphi_xenia::record::{AuthorStatus, BodyKind, Check, Confidence, EndorsementFields, KindFields, Record, Redaction, Role, SourceCeiling, TombstoneAction, TombstoneFields, TombstoneReason, Verdict};
 use delphi_xenia::roster::{Areas, Status};
-use delphi_xenia::tier::{self, HiddenBy, Inputs, Outcome, Visibility, VerifiedRecord};
+use delphi_xenia::tier::{self, HiddenBy, Inputs, Outcome, VerifiedRecord, Visibility};
 use std::collections::BTreeSet;
 
 fn rule(s: impl Into<String>) -> PublishError {
@@ -93,9 +91,7 @@ fn active_member<'v>(view: &'v StoreView, me: &str) -> Result<&'v delphi_xenia::
 
 /// This signer's own record of `kind` aimed at `(target_id, rev)` (an endorsement) or `target_id` (a tombstone).
 fn own_endorsement<'v>(view: &'v StoreView, me: &str, target_id: &str, target_rev: u64) -> Option<&'v VerifiedRecord> {
-    view.records.iter().find(|r| {
-        r.signer() == me && matches!(&r.record().kind_fields, KindFields::Endorsement(e) if e.target_id == target_id && e.target_rev == target_rev)
-    })
+    view.records.iter().find(|r| r.signer() == me && matches!(&r.record().kind_fields, KindFields::Endorsement(e) if e.target_id == target_id && e.target_rev == target_rev))
 }
 
 fn own_tombstone<'v>(view: &'v StoreView, me: &str, target_id: &str) -> Option<&'v VerifiedRecord> {
@@ -160,11 +156,7 @@ fn check_endorse(view: &StoreView, me: &str, spec: &EndorseSpec) -> Result<Vec<S
         return Err(rule("the record is hidden (withdrawn, superseded or contested); endorsing it would change nothing"));
     }
     if !member.steward_areas.covers(&rec.tags) {
-        return Err(rule(format!(
-            "outside your areas: the record is tagged [{}] and your areas are [{}]; other stewards' verifiers would ignore this endorsement",
-            rec.tags.join(", "),
-            areas_text(&member.steward_areas)
-        )));
+        return Err(rule(format!("outside your areas: the record is tagged [{}] and your areas are [{}]; other stewards' verifiers would ignore this endorsement", rec.tags.join(", "), areas_text(&member.steward_areas))));
     }
     if same_person(view, me, target.signer()) {
         return Err(rule("you cannot endorse your own record, from this key or any other key of yours (self-endorsement is ignored)"));
@@ -292,7 +284,9 @@ impl<'a> Publisher<'a> {
                 }
                 TombstoneAction::Restore => {
                     match rec.status {
-                        AuthorStatus::Withdrawn => return Err(rule("the author withdrew this record themselves; an author's withdrawal is final and a restore cannot undo it (publish a new record instead)")),
+                        AuthorStatus::Withdrawn => {
+                            return Err(rule("the author withdrew this record themselves; an author's withdrawal is final and a restore cannot undo it (publish a new record instead)"));
+                        }
                         AuthorStatus::Superseded => return Err(rule("the author marked this record superseded; a restore cannot bring it back (publish a new record instead)")),
                         AuthorStatus::Active => {}
                     }

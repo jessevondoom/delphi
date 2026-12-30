@@ -1,6 +1,6 @@
 ---
 name: scenario-and-premortem
-description: "Write at least three futures, each with a dated tripwire, then a premortem on the chosen strategy: suppose it failed and say why. Use when asked what could change or how a strategy could fail."
+description: "Imagine at least three different futures, each with a dated early-warning sign, then assume the strategy failed and explain why. Use when asked what could change, what if, or how a plan holds up."
 authorized_agents:
   - strategist
 input_schema:
@@ -29,7 +29,7 @@ output_schema:
       description: "The causes of failure, their early signs and what the strategy does about each"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Scenario and Premortem
 
@@ -39,6 +39,7 @@ A strategy is chosen for one expected future. This skill writes down other futur
 - A strategy has been chosen (a `strategy-kernel` page, a cascade, a roadmap) and is about to be relied on.
 - The operator asks "what could change?", "what if we are wrong?" or "how does this fail?".
 - A forecast is being written and needs the observation that would show it wrong.
+- In everyday words: the future, what might happen, in five years, best and worst case, plan B, uncertain.
 
 Not for a spec's design: the architect's `spec-premortem` does that.
 
@@ -90,4 +91,4 @@ There are at least three scenarios, one of them unwelcome; each has a tripwire t
 - Treating this as a review by someone else. The author of a strategy finds the failures the author can imagine; it does not replace the red-team.
 
 ## Sources
-Writing several futures around named uncertainties is the common account of scenario planning, and the premortem (suppose the plan failed, then explain why) is a known practice from decision research. No author or work for either is on the operator's ratified list (`specs/124` §16, OD-3), so none is cited here. This text was written from secondary summaries, not from primary works, and has not been checked against them.
+Writing several futures around named uncertainties is the common account of scenario planning, and the premortem (suppose the plan failed, then explain why) is a known practice from decision research. No primary source for either was checked, so none is cited here. This text was written from secondary summaries, not from primary works, and has not been checked against them.

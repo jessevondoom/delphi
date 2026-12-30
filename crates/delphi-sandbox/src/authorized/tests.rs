@@ -151,13 +151,7 @@ impl Layout {
         // A previous flood's killed subshells are still being reaped; the cap is measured at launch, so let the count settle first
         // (the headroom also covers a fall of several hundred, but a 900-process fall is not something a profile should rely on).
         settle_process_count();
-        let args: Vec<std::ffi::OsString> = vec![
-            self.snap.path().join("sweep.sh").into(),
-            self.snap.path().into(),
-            self.scratch.clone().into(),
-            self.canary.clone().into(),
-            self.opshome.clone().into(),
-        ];
+        let args: Vec<std::ffi::OsString> = vec![self.snap.path().join("sweep.sh").into(), self.snap.path().into(), self.scratch.clone().into(), self.canary.clone().into(), self.opshome.clone().into()];
         let mut cmd = sb.command(spec, INTERPRETER, args).unwrap();
         cmd.current_dir(self.snap.path());
         let before = crate::live_process_count();
@@ -175,7 +169,46 @@ impl Layout {
 #[test]
 fn every_credential_shaped_name_is_refused_in_a_throwaway_home() {
     for bad in [
-        ".env", ".env.local", ".env.production", ".git-credentials", ".pgpass", "secret", "secrets.yaml", "secret_key_base", "cert.pfx", "AuthKey_AB12.p8", "release.jks", "key.gpg", "id_rsa", "id_ed25519", "credentials.json", ".docker", ".kube", ".git", ".gitconfig", "hosts.yml", "kubeconfig", "kubeconfig-prod", "login.keychain", "login.keychain-db", "application_default_credentials.json", "aws_credentials", "gh-hosts.yml.keychain", "tokens.txt", "server.pem", "tls.key", "bundle.p12", "auth.json", ".netrc", "_netrc", ".npmrc", ".pypirc", ".ssh", ".aws", ".gnupg", "VAULT.KDBX",
+        ".env",
+        ".env.local",
+        ".env.production",
+        ".git-credentials",
+        ".pgpass",
+        "secret",
+        "secrets.yaml",
+        "secret_key_base",
+        "cert.pfx",
+        "AuthKey_AB12.p8",
+        "release.jks",
+        "key.gpg",
+        "id_rsa",
+        "id_ed25519",
+        "credentials.json",
+        ".docker",
+        ".kube",
+        ".git",
+        ".gitconfig",
+        "hosts.yml",
+        "kubeconfig",
+        "kubeconfig-prod",
+        "login.keychain",
+        "login.keychain-db",
+        "application_default_credentials.json",
+        "aws_credentials",
+        "gh-hosts.yml.keychain",
+        "tokens.txt",
+        "server.pem",
+        "tls.key",
+        "bundle.p12",
+        "auth.json",
+        ".netrc",
+        "_netrc",
+        ".npmrc",
+        ".pypirc",
+        ".ssh",
+        ".aws",
+        ".gnupg",
+        "VAULT.KDBX",
     ] {
         assert!(judge_home_entry(bad, false, true, 1, 1).is_some_and(|w| w.contains("credential")), "{bad} was not refused");
     }
@@ -637,7 +670,6 @@ fn the_environment_is_fixed_and_has_no_interpreter_hooks() {
     assert!(!e.keys().any(|k| k.starts_with("DYLD_")));
 }
 
-
 // ---------------------------------------------------------------------------------------------- red-team of S2b (PR #599)
 
 #[test]
@@ -835,7 +867,11 @@ fn a_set_m_child_in_its_own_process_group_is_killed_with_the_session() {
     // every 100 ms for 6 seconds unless killed.
     let script = l.snap.root().join("job.sh");
     let _ = &script;
-    let body = format!("set -m\n( for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60; do echo $i >> '{m}'; read -t 0.1 -u 9 x; done ) &\nexec 9<> '{f}'\nread -t 0.3 -u 9 x\nread -t 20 -u 9 x\n", m = marker.display(), f = l.scratch.join("fifo").display());
+    let body = format!(
+        "set -m\n( for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60; do echo $i >> '{m}'; read -t 0.1 -u 9 x; done ) &\nexec 9<> '{f}'\nread -t 0.3 -u 9 x\nread -t 20 -u 9 x\n",
+        m = marker.display(),
+        f = l.scratch.join("fifo").display()
+    );
     // the snapshot is read-only, so the script is passed as the interpreter's first argument through a scratch file
     let sh = l.scratch.join("job.sh");
     fs::write(&sh, body).unwrap();
@@ -1099,7 +1135,6 @@ fn the_snapshot_builder_runs_git_by_absolute_path_and_ignores_a_git_on_path() {
     assert!(src.contains("Command::new(\"/usr/bin/git\")") && !src.contains("Command::new(\"git\")"), "git must be resolved by absolute path");
     assert!(!src.contains("/opt/homebrew/bin") && !src.contains("/usr/local/bin"), "no user-writable directory on the snapshot builder's PATH");
 }
-
 
 // ---------------------------------------------------------------------------------------------- S2d2a: lookup, minting, pinned-file state
 

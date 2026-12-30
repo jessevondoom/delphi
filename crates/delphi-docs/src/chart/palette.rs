@@ -38,7 +38,11 @@ pub const RELIEF_SLOTS_LIGHT: [usize; 3] = [2, 3, 4];
 
 fn channel(c: u8) -> f64 {
     let v = c as f64 / 255.0;
-    if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    if v <= 0.03928 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 pub fn rgb(hex: &str) -> (u8, u8, u8) {

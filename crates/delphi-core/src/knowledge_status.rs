@@ -126,8 +126,12 @@ pub fn reload_tier_latch() {
 }
 
 fn latched_tiers() -> (bool, bool) {
-    let Some(path) = LATCH_FILE.read().ok().and_then(|g| g.clone()) else { return (false, false) };
-    let Ok(mut seen) = LATCH_SEEN.lock() else { return (true, true) };
+    let Some(path) = LATCH_FILE.read().ok().and_then(|g| g.clone()) else {
+        return (false, false);
+    };
+    let Ok(mut seen) = LATCH_SEEN.lock() else {
+        return (true, true);
+    };
     if let Some((at, held)) = *seen {
         if at.elapsed() < std::time::Duration::from_secs(1) {
             return held;
@@ -198,7 +202,13 @@ pub fn raise_for_tags(status: Status, tags: &Tags, p: &TierParams) -> Status {
 /// What to print beside a tier: the counts and the words that keep it from reading as proof (`specs/100` §1 table). `None` for a status
 /// that is not a rung of the ladder.
 pub fn tier_detail(status: Status, origins: usize, trusted_sources: usize) -> Option<String> {
-    let trusted = |n: usize| if n == 1 { "1 trusted source".to_string() } else { format!("{} trusted sources", n) };
+    let trusted = |n: usize| {
+        if n == 1 {
+            "1 trusted source".to_string()
+        } else {
+            format!("{} trusted sources", n)
+        }
+    };
     match status {
         Status::Corroborated => Some(format!("not validated · corroborated ({} origins) · weaker than validated", origins)),
         Status::Substantiated => Some(format!("not validated · substantiated ({} origins, {}) · weaker than validated", origins, trusted(trusted_sources))),
@@ -389,11 +399,18 @@ mod tests {
         let t = |o, k, w| tier_for(&tags(o, k, w), &p);
         // (origins, trusted, would_ratify) -> tier
         let table = [
-            (0, 0, false, Status::Noted), (1, 0, false, Status::Noted), (2, 5, true, Status::Noted),
-            (3, 0, false, Status::Corroborated), (4, 0, true, Status::Corroborated),
-            (3, 1, false, Status::Substantiated), (4, 1, true, Status::Substantiated),
-            (5, 1, true, Status::Substantiated), (5, 2, false, Status::Substantiated),
-            (4, 2, true, Status::Substantiated), (5, 2, true, Status::Vetted), (9, 4, true, Status::Vetted),
+            (0, 0, false, Status::Noted),
+            (1, 0, false, Status::Noted),
+            (2, 5, true, Status::Noted),
+            (3, 0, false, Status::Corroborated),
+            (4, 0, true, Status::Corroborated),
+            (3, 1, false, Status::Substantiated),
+            (4, 1, true, Status::Substantiated),
+            (5, 1, true, Status::Substantiated),
+            (5, 2, false, Status::Substantiated),
+            (4, 2, true, Status::Substantiated),
+            (5, 2, true, Status::Vetted),
+            (9, 4, true, Status::Vetted),
         ];
         for (o, k, w, want) in table {
             assert_eq!(t(o, k, w), want, "origins {o}, trusted {k}, would_ratify {w}");

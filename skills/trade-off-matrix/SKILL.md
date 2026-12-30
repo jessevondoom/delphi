@@ -1,6 +1,6 @@
 ---
 name: trade-off-matrix
-description: "Compare options across weighted criteria and test whether the winner survives changed weights. Use when a decision has several defensible answers."
+description: "Compare options, vendors or tools by scoring them on weighted criteria such as price, risk and lock-in, and test whether the winner survives changed weights. Use to choose between alternatives."
 authorized_agents:
   - architect
 input_schema:
@@ -25,7 +25,7 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
-  - write:missions
+  - write:project
 ---
 # Trade-off Matrix
 
@@ -34,6 +34,7 @@ A matrix makes the decision criteria explicit so they can be argued about instea
 ## When to use
 - Several options are plausible and the choice will be hard to reverse.
 - Not when one option is clearly dominated or the decision is cheap to undo.
+- In everyday words: side by side, pros and cons, which one should we pick, shortlist, rank, versus, pick a supplier.
 
 ## Steps
 1. Include the status quo or do-nothing as an option, and the simplest thing that could work.

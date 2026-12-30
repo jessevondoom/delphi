@@ -1,13 +1,13 @@
 ---
 name: retrospective-facilitation
-description: "Run a short post-mission retrospective: what cost turns, what repeated, what to change. Use at mission close, before compaction."
+description: "Run a short retrospective after a project or incident: what went well, what cost time, what kept repeating, and at most three changes with an owner."
 authorized_agents:
   - orchestrator
 input_schema:
   type: object
-  required: ["mission"]
+  required: ["work"]
   properties:
-    mission:
+    work:
       type: string
       description: "Mission id to review"
 output_schema:
@@ -23,25 +23,26 @@ output_schema:
       description: "Proposed lessons or script promotions"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Retrospective Facilitation
 
 Find the few things that cost the most and change how the team works next time.
 
 ## When to use
-- A mission is closing, or an agent hit its turn budget or needed repeated retries.
+- A project or a piece of work is finished, or it took repeated retries.
+- In everyday words: look back, lessons, sprint wrap-up, what should we do differently, post-mortem, debrief.
 
 ## Steps
-1. Gather the facts first: turns used, retries, review rounds, escalations, and failed gates per task, from the mission log. Do not rely on memory.
-2. Ask each involved role (Strategist leads) three things: what slowed it down, what it would do differently, what rule or tool was missing.
+1. Gather the facts first: time and turns used, retries, review rounds, escalations, and failed checks per task, from the log or the history. Do not rely on memory.
+2. Ask each person or role involved three things: what slowed it down, what it would do differently, what rule or tool was missing.
 3. Separate causes from symptoms. A flaky test is a symptom; a missing isolation rule is a cause.
-4. Pick at most three changes. For each, say whether it is a lesson (`lesson-promotion`), a rule needing a deterministic check (two strikes), or a spec change.
-5. Write `missions/<mission>/retro.md`: facts, causes, the chosen changes, and who owns each.
+4. Pick at most three changes. For each, say whether it is a habit to change, a rule an automated check should enforce, or a change to the plan or spec.
+5. Write a short retrospective: facts, causes, the chosen changes, and who owns each.
 
 ## Done when
 Every proposed change names an owner and the evidence behind it, and nothing is promoted without verification.
 
 ## Pitfalls
 - A list of ten lessons: the cap is deliberate.
-- Promoting an unverified finding into always-loaded memory.
+- Turning an unverified finding into a standing rule.

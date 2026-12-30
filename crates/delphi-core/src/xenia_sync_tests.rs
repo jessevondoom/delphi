@@ -256,10 +256,13 @@ fn a_statement_for_another_store_or_with_a_far_future_expiry_counts_for_nothing(
     for (label, edit) in [
         ("another store", Box::new(|f: &mut FreshSpec| f.store = "elsewhere".into()) as Box<dyn Fn(&mut FreshSpec)>),
         ("year 2099", Box::new(|f: &mut FreshSpec| f.expires_at = "2099-01-01T00:00:00Z".into())),
-        ("issued ahead", Box::new(|f: &mut FreshSpec| {
-            f.issued_at = delphi_xenia::time::format_utc(now() + 600);
-            f.expires_at = delphi_xenia::time::format_utc(now() + 600 + DAY);
-        })),
+        (
+            "issued ahead",
+            Box::new(|f: &mut FreshSpec| {
+                f.issued_at = delphi_xenia::time::format_utc(now() + 600);
+                f.expires_at = delphi_xenia::time::format_utc(now() + 600 + DAY);
+            }),
+        ),
     ] {
         let fx = Fx::standard();
         let c1 = fx.commit("c1");
@@ -268,7 +271,9 @@ fn a_statement_for_another_store_or_with_a_far_future_expiry_counts_for_nothing(
         fx.fresh_with(&f, &["alice"]);
         fx.join();
         match fx.sync() {
-            VerifiedSync::Accepted { freshness, .. } => assert!(!freshness.endorsements_count(), "{label}: {freshness:?}"),
+            VerifiedSync::Accepted { freshness, .. } => {
+                assert!(!freshness.endorsements_count(), "{label}: {freshness:?}")
+            }
             VerifiedSync::Rejected { reason, .. } => assert_eq!(reason, "no-trust-base", "{label}"),
             other => panic!("{label}: {other:?}"),
         }
@@ -599,7 +604,6 @@ fn a_retired_signers_withdraw_still_takes_effect_unless_the_entry_voids_tombston
     }
 }
 
-
 #[test]
 fn an_authors_withdrawn_cannot_become_active_again() {
     let fx0 = Fx::standard();
@@ -831,10 +835,14 @@ fn a_quorum_statement_and_the_operators_full_list_accept_the_rewrite() {
 #[test]
 fn a_partial_approval_applies_nothing() {
     let rw = rewritten_baseline();
-    rw.rewrite(|fx| {
-        fx.drop_record(&rw.tomb);
-        fx.drop_record(&rw.tomb2);
-    }, &["alice", "bob"], &rw.c2);
+    rw.rewrite(
+        |fx| {
+            fx.drop_record(&rw.tomb);
+            fx.drop_record(&rw.tomb2);
+        },
+        &["alice", "bob"],
+        &rw.c2,
+    );
     let plan = rw.plan();
     assert_eq!(plan.changes.len(), 4, "two tombstones, each with its sidecar");
     // The operator approves only the first tombstone: the rewrite also deletes the second, so it is refused.
@@ -1238,10 +1246,14 @@ fn xenia_recovery_drill() {
     assert_eq!(rw.plan_refusal(), "no-valid-statement");
 
     // 2. A majority (two people) signs a statement that names the head it replaces; this one also deletes a second tombstone.
-    let r2 = rw.rewrite(|fx| {
-        fx.drop_record(&rw.tomb);
-        fx.drop_record(&rw.tomb2);
-    }, &["alice", "bob"], &rw.c2);
+    let r2 = rw.rewrite(
+        |fx| {
+            fx.drop_record(&rw.tomb);
+            fx.drop_record(&rw.tomb2);
+        },
+        &["alice", "bob"],
+        &rw.c2,
+    );
     let plan = rw.plan();
     say("plan with a 2-of-3 statement", format!("head {} replaces {}; {} people signed", short(&plan.fetched), short(&plan.replaced), plan.signing_people));
     assert_eq!((plan.fetched.as_str(), plan.signing_people), (r2.as_str(), 2));
@@ -1266,7 +1278,10 @@ fn xenia_recovery_drill() {
     assert!(matches!(&out, RewriteOutcome::Accepted { head, replaced } if head == &r2 && replaced.len() == 4), "{out:?}");
     let after = rw.fx.sticky();
     let kept = before.paths.iter().filter(|(p, e)| after.paths.get(*p) == Some(*e)).count();
-    say("sticky entries", format!("{} before, {} after; {} survived byte for byte (the note and the roster epoch); the 4 approved paths were dropped; the 2 statement entries moved to the new statement", before.paths.len(), after.paths.len(), kept));
+    say(
+        "sticky entries",
+        format!("{} before, {} after; {} survived byte for byte (the note and the roster epoch); the 4 approved paths were dropped; the 2 statement entries moved to the new statement", before.paths.len(), after.paths.len(), kept),
+    );
     assert!(!after.paths.contains_key(&rw.tomb.path) && !after.paths.contains_key(&rw.tomb2.path));
     assert!(after.paths.contains_key(&rw.note.path), "the note, which nobody approved touching, keeps its entry");
     assert_eq!(std::fs::read(rw.fx.store.paths.state.join("pins.toml")).unwrap(), pins_before);

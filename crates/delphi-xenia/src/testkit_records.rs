@@ -1,12 +1,12 @@
 //! Test builders for signed records and freshness statements (companion of `testkit`, same rules: test-only,
 //! keys in memory, signs whatever it is told to, never enabled in a release build).
 
+use crate::hash;
 use crate::identity::Identity;
 use crate::layout::Kind;
 use crate::sidecar::Sidecar;
 use crate::sig::Domain;
 use crate::testkit::{TestOrg, ORG, STORE, TS};
-use crate::hash;
 use serde_json::{json, Value};
 
 /// A record file and its sidecar, signed, at their store paths.
@@ -31,10 +31,16 @@ impl SignedRecord {
 /// body and pointer text (what the publish gate writes and the verifier recomputes). Text without such a line
 /// is returned unchanged.
 pub fn seal_text(text: &str) -> String {
-    let Some(real) = crate::redaction::content_hash(text.as_bytes()) else { return text.to_string() };
-    let Some(at) = text.find("  content_hash: \"") else { return text.to_string() };
+    let Some(real) = crate::redaction::content_hash(text.as_bytes()) else {
+        return text.to_string();
+    };
+    let Some(at) = text.find("  content_hash: \"") else {
+        return text.to_string();
+    };
     let from = at + "  content_hash: \"".len();
-    let Some(len) = text[from..].find('"') else { return text.to_string() };
+    let Some(len) = text[from..].find('"') else {
+        return text.to_string();
+    };
     format!("{}{}{}", &text[..from], real, &text[from + len..])
 }
 
@@ -54,14 +60,7 @@ pub fn sign_record_raw(who: &Identity, kind: Kind, id: &str, md: Vec<u8>) -> Sig
     let h = hash::of(&md);
     let d = Domain::record(ORG, STORE, kind, id, &who.did(), &h, 1, TS).unwrap();
     let car = Sidecar { kid: who.did(), signed_at: TS.into(), roster_epoch: 1, hash: h, sig: who.sign(&d) };
-    SignedRecord {
-        kind,
-        id: id.into(),
-        path: format!("records/{}/{id}.md", kind.as_str()),
-        md,
-        sidecar_path: format!("records/{}/{id}.sig.json", kind.as_str()),
-        sidecar: car.to_json().into_bytes(),
-    }
+    SignedRecord { kind, id: id.into(), path: format!("records/{}/{id}.md", kind.as_str()), md, sidecar_path: format!("records/{}/{id}.sig.json", kind.as_str()), sidecar: car.to_json().into_bytes() }
 }
 
 fn common(id: &str, kind: &str, rev: u64, who: &Identity, status: &str) -> String {
@@ -121,10 +120,7 @@ pub fn tombstone(who: &Identity, id: &str, rev: u64, target: &str, action: &str)
 /// A valid `endorsement` of `target@target_rev` with `verdict` `endorse`, `dispute` or `withdraw`.
 pub fn endorsement(who: &Identity, id: &str, rev: u64, target: &str, target_rev: u64, verdict: &str) -> SignedRecord {
     let mut t = common(id, "endorsement", rev, who, "active");
-    t.push_str(&format!(
-        "body_kind: none\ntarget: \"{target}@{target_rev}\"\ntarget_hash: \"{}\"\nverdict: {verdict}\nnote: A test note.\nscope: [payments]\nchecked: [target-open]\n---\n",
-        hash::of(b"target bytes")
-    ));
+    t.push_str(&format!("body_kind: none\ntarget: \"{target}@{target_rev}\"\ntarget_hash: \"{}\"\nverdict: {verdict}\nnote: A test note.\nscope: [payments]\nchecked: [target-open]\n---\n", hash::of(b"target bytes")));
     sign_record(who, Kind::Endorsement, id, t.into_bytes())
 }
 
@@ -146,16 +142,7 @@ impl FreshSpec {
     /// `life_secs`.
     pub fn for_head(org: &TestOrg, store_head: &str, issued: i64, life_secs: i64) -> FreshSpec {
         let (epoch, epoch_hash) = org.head_pair();
-        FreshSpec {
-            org: org.org.clone(),
-            store: org.store.clone(),
-            epoch,
-            epoch_hash,
-            store_head: store_head.into(),
-            issued_at: crate::time::format_utc(issued),
-            expires_at: crate::time::format_utc(issued + life_secs),
-            rewrite_of: None,
-        }
+        FreshSpec { org: org.org.clone(), store: org.store.clone(), epoch, epoch_hash, store_head: store_head.into(), issued_at: crate::time::format_utc(issued), expires_at: crate::time::format_utc(issued + life_secs), rewrite_of: None }
     }
 
     pub fn to_json(&self) -> String {
@@ -199,9 +186,7 @@ pub fn memory_with(who: &Identity, id: &str, rev: u64, status: &str, variant: &s
 #[allow(clippy::too_many_arguments)]
 pub fn endorsement_with(who: &Identity, id: &str, rev: u64, target: &str, target_rev: u64, target_hash: &str, verdict: &str, scope: &str) -> SignedRecord {
     let mut t = common(id, "endorsement", rev, who, "active");
-    t.push_str(&format!(
-        "body_kind: none\ntarget: \"{target}@{target_rev}\"\ntarget_hash: \"{target_hash}\"\nverdict: {verdict}\nnote: A test note.\nscope: [{scope}]\nchecked: [target-open]\n---\n"
-    ));
+    t.push_str(&format!("body_kind: none\ntarget: \"{target}@{target_rev}\"\ntarget_hash: \"{target_hash}\"\nverdict: {verdict}\nnote: A test note.\nscope: [{scope}]\nchecked: [target-open]\n---\n"));
     sign_record(who, Kind::Endorsement, id, t.into_bytes())
 }
 

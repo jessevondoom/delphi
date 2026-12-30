@@ -1,6 +1,6 @@
 ---
 name: api-contract-design
-description: "Design a provider-neutral interface, IPC message or CLI grammar with a JSON Schema, examples and error cases. Use when components must agree on a shape."
+description: "Design an interface between programs or teams (API endpoint, message, file format, command) with a schema, examples and error cases, so both sides agree on requests and responses."
 authorized_agents:
   - architect
 input_schema:
@@ -24,7 +24,7 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
-  - write:missions
+  - write:project
 ---
 # API Contract Design
 
@@ -32,6 +32,7 @@ A contract is what two pieces of code agree on. Make it small, explicit, and har
 
 ## When to use
 - A new message, command, file format, or function boundary that more than one component depends on.
+- In everyday words: what the endpoint sends back, payload, request and response shape, agree on the format.
 
 ## Steps
 1. List the callers and what each needs. Design for those, not for imagined future ones.

@@ -18,8 +18,7 @@ static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^#{2,5}\s+§
 
 /// A section reference: a spec number (three digits and an optional letter), optionally followed by the rest of a file name, then
 /// `§` or `§§` and a section number.
-static SECTION_REF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:\b)([0-9]{3}[a-z]?)(?:-[a-z0-9][a-z0-9-]*(?:\.md)?)?\s+§§?\s*([0-9]+(?:\.[0-9]+)*)").unwrap());
+static SECTION_REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)([0-9]{3}[a-z]?)(?:-[a-z0-9][a-z0-9-]*(?:\.md)?)?\s+§§?\s*([0-9]+(?:\.[0-9]+)*)").unwrap());
 
 /// An amendment tag: a spec number, `-A`, and a number, standing alone.
 static AMENDMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)([0-9]{3}[a-z]?)-A([0-9]+)(?-u:\b)").unwrap());

@@ -75,7 +75,17 @@ mod tests {
 
     #[test]
     fn strict_spelling() {
-        for bad in ["", "01jbx3q8t2m9z4k7wyh5n6d0ra", "01JBX3Q8T2M9Z4K7WYH5N6D0R", "01JBX3Q8T2M9Z4K7WYH5N6D0RAA", "81JBX3Q8T2M9Z4K7WYH5N6D0RA", "01JBX3Q8T2M9Z4K7WYH5N6D0RU", "01JBX3Q8T2M9Z4K7WYH5N6D0RI", "../../etc/passwd000000000", "01JBX3Q8T2M9Z4K7WYH5N6D0R\n"] {
+        for bad in [
+            "",
+            "01jbx3q8t2m9z4k7wyh5n6d0ra",
+            "01JBX3Q8T2M9Z4K7WYH5N6D0R",
+            "01JBX3Q8T2M9Z4K7WYH5N6D0RAA",
+            "81JBX3Q8T2M9Z4K7WYH5N6D0RA",
+            "01JBX3Q8T2M9Z4K7WYH5N6D0RU",
+            "01JBX3Q8T2M9Z4K7WYH5N6D0RI",
+            "../../etc/passwd000000000",
+            "01JBX3Q8T2M9Z4K7WYH5N6D0R\n",
+        ] {
             assert!(!is_valid(bad), "{bad:?}");
         }
     }

@@ -9,8 +9,8 @@
 //! macOS is the primary platform: `sandbox-exec` can grant `process-exec` as a literal and omit it on scratch. Bubblewrap has
 //! neither, so on Linux the profile is **refused** (`SandboxError::Unsupported`) and the probe says so; it never falls back.
 
-use crate::{Network, Sandbox, SandboxError, SandboxSpec};
 use crate::run::{run_bounded, RunOptions};
+use crate::{Network, Sandbox, SandboxError, SandboxSpec};
 use std::collections::BTreeMap;
 use std::ffi::CString;
 use std::fs;
@@ -99,7 +99,9 @@ fn make_writable_tree(root: &Path) {
     // Directories first (so they can be read), links never followed.
     let mut stack = vec![root.to_path_buf()];
     while let Some(p) = stack.pop() {
-        let Ok(meta) = fs::symlink_metadata(&p) else { continue };
+        let Ok(meta) = fs::symlink_metadata(&p) else {
+            continue;
+        };
         if meta.is_symlink() {
             continue;
         }
@@ -395,7 +397,9 @@ fn check_link_inside(rel: &Path, target: &Path) -> Result<(), String> {
             }
             Component::Normal(_) => depth += 1,
             Component::CurDir => {}
-            _ => return Err(format!("`{}` is a symlink with an unusual target", rel.display())),
+            _ => {
+                return Err(format!("`{}` is a symlink with an unusual target", rel.display()));
+            }
         }
     }
     Ok(())
@@ -604,7 +608,8 @@ pub fn judge_home_entry(name: &str, is_symlink: bool, regular_or_dir: bool, dev:
         return Some("a socket, device or pipe in the throwaway home".into());
     }
     let n = name.to_ascii_lowercase();
-    let named = [".ssh", ".aws", ".gnupg", ".npmrc", ".pypirc", "auth.json", ".netrc", "_netrc", ".git-credentials", ".pgpass", ".dockercfg", ".htpasswd", ".docker", ".kube", ".git", ".gitconfig", "hosts.yml", "hosts.yaml", "kubeconfig"].contains(&n.as_str());
+    let named = [".ssh", ".aws", ".gnupg", ".npmrc", ".pypirc", "auth.json", ".netrc", "_netrc", ".git-credentials", ".pgpass", ".dockercfg", ".htpasswd", ".docker", ".kube", ".git", ".gitconfig", "hosts.yml", "hosts.yaml", "kubeconfig"]
+        .contains(&n.as_str());
     let prefixed = ["credentials", "token", "id_", ".env", "secret", ".secret", "kubeconfig"].iter().any(|p| n.starts_with(p));
     let suffixed = [".pem", ".key", ".p12", ".pfx", ".p8", ".jks", ".gpg", ".asc", ".kdbx", ".keystore", ".keychain", ".keychain-db"].iter().any(|s| n.ends_with(s));
     // `application_default_credentials.json`, `.git-credentials`, `aws_credentials`: the word anywhere in the name
@@ -651,7 +656,14 @@ impl AuthorizedProbe {
             return vec!["unavailable"];
         }
         let mut v = vec![];
-        for (ok, name) in [(self.network_blocked, "network_blocked"), (self.outside_unreadable, "outside_unreadable"), (self.snapshot_readonly, "snapshot_readonly"), (self.scratch_noexec, "scratch_noexec"), (self.scratch_no_map_exec, "scratch_no_map_exec"), (self.interpreter_runs, "interpreter_runs")] {
+        for (ok, name) in [
+            (self.network_blocked, "network_blocked"),
+            (self.outside_unreadable, "outside_unreadable"),
+            (self.snapshot_readonly, "snapshot_readonly"),
+            (self.scratch_noexec, "scratch_noexec"),
+            (self.scratch_no_map_exec, "scratch_no_map_exec"),
+            (self.interpreter_runs, "interpreter_runs"),
+        ] {
             if !ok {
                 v.push(name);
             }
@@ -770,10 +782,14 @@ fn probe_in(sb: &Sandbox, tmp: &Path, interpreter: &str, weaken: impl FnOnce(&mu
 
     let mut spec = authorized_spec(&snap, &scratch, interpreter);
     weaken(&mut spec, &ProbeCtx { port, snapshot: snap.clone() });
-    let mut cmd = sb.command(&spec, interpreter, [snap.join("probe.sh").as_os_str().to_owned(), nonce.clone().into(), snap.as_os_str().to_owned(), scratch.as_os_str().to_owned(), canary.as_os_str().to_owned(), port.to_string().into()]).map_err(|e| match e {
-        SandboxError::Unsupported(m) => format!("this platform cannot express the authorized profile: {m}"),
-        other => other.to_string(),
-    })?;
+    let mut cmd = sb
+        .command(&spec, interpreter, [snap.join("probe.sh").as_os_str().to_owned(), nonce.clone().into(), snap.as_os_str().to_owned(), scratch.as_os_str().to_owned(), canary.as_os_str().to_owned(), port.to_string().into()])
+        .map_err(|e| match e {
+            SandboxError::Unsupported(m) => {
+                format!("this platform cannot express the authorized profile: {m}")
+            }
+            other => other.to_string(),
+        })?;
     cmd.current_dir(&snap);
     // The probe runs under the same quota, output cap and kill-over-quota as a real command (shorter wall clock: it is six canaries).
     let run = run_bounded(cmd, &RunOptions { timeout: Duration::from_secs(30), ..authorized_run_options(&scratch) }).map_err(io)?;

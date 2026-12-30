@@ -1,0 +1,56 @@
+# 24 invented records for CHK-20: what each cites, and whether something about it must be noted. Every source and claim is invented; some
+# stand at real addresses because the kinds go by address.
+#
+# source | id | address | words of its text (two sources with the same words hold one text)
+source | act | https://www.legislation.gov.uk/ukpga/2031/4 | The act sets the quay fee at nine pounds.
+source | std | https://www.rfc-editor.org/rfc/rfc99901 | The buoy light flashes twice.
+source | stat | https://www.harbour-office.gov/tables/tide | High water stood at 4107 millimetres.
+source | press-a | https://www.reuters.com/world/quay-fee | A quay fee of nine pounds, the paper reports.
+source | press-b | https://www.bbc.co.uk/news/buoy | The buoy will flash twice, the broadcaster says.
+source | press-c | https://www.theguardian.com/tide | High water broke a record, readers learned.
+source | press-d | https://apnews.com/article/crane | The crane is to be repaired.
+source | press-e | https://www.nytimes.com/2031/ferry | The ferry is late again.
+source | press-f | https://www.economist.com/oysters | Oysters are dear this year.
+source | abs-a | https://arxiv.org/abs/3101.00001 | We model the lag of an estuary tide.
+source | abs-b | https://arxiv.org/abs/3101.00002v3 | We count gulls by their calls.
+source | abs-c | https://pubmed.ncbi.nlm.nih.gov/99000001/ | Swimmers in cold water were followed for a year.
+source | abs-d | https://pubmed.ncbi.nlm.nih.gov/99000002 | Sleep and night ferries.
+source | abs-e | https://arxiv.org/abs/3101.00005v1 | Weed in stilling wells.
+source | full-e | https://arxiv.org/pdf/3101.00005v2.pdf | Weed in stilling wells, all of it.
+source | town | https://harbour-town.example/minutes/3 | The council let the oyster beds for seven years.
+source | town-2 | https://news.harbour-town.example/oysters | Oyster beds let.
+source | mirror | https://tide-mirror.example/minutes | The council let the oyster beds for seven years.
+source | trust | https://otter-trust.example/weir | Otters pass the weir at night.
+source | bird | https://plover-watch.example/2031 | Plovers nest until August.
+# claim | id | its sources | valid_until
+claim | fee | act press-a | 2024-03-31
+claim | timetable | press-e trust | 2023-12-31
+claim | lease | town bird | 2020-01-01
+claim | keeper | town trust | 2025-06-30
+claim | light | std press-b | 2999-12-31
+claim | plovers | bird trust |
+# record | group | what the statement cites
+press-1 | press in place of an original | s-press-a
+press-2 | press in place of an original | s-press-b
+press-3 | press in place of an original | s-press-c
+press-4 | press in place of an original | s-press-d
+press-5 | press in place of an original | s-press-e
+press-6 | press in place of an original | s-press-f
+summary-1 | summary only | s-abs-a s-stat
+summary-2 | summary only | s-abs-b s-bird
+summary-3 | summary only | s-abs-c s-trust
+summary-4 | summary only | s-abs-d s-press-e
+single-1 | single source | s-stat
+single-2 | single source | s-town s-town-2
+single-3 | single source | s-town s-mirror
+single-4 | single source | s-town-2 s-town s-mirror
+past-1 | past its day | c-fee
+past-2 | past its day | c-timetable
+past-3 | past its day | c-lease s-trust
+past-4 | past its day | c-keeper
+clean-1 | clean | s-act s-press-a
+clean-2 | clean | c-light
+clean-3 | clean | c-plovers
+clean-4 | clean | s-abs-e s-full-e s-stat
+clean-5 | clean | s-town s-bird
+clean-6 | clean | s-std s-press-b s-trust

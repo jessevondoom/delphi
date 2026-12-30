@@ -13,12 +13,22 @@ fn scope(write: &[&str], exec: &[&str], tools: &[&str]) -> RoleScope {
 
 impl Host for Fake {
     fn provenance(&self, text: &str) -> Vec<String> {
-        let Some(fm) = ids::frontmatter_of(text) else { return vec!["no frontmatter".into()] };
-        ["id", "title", "author", "timestamp", "source_type", "confidence", "status", "source_mission", "tags"].iter().filter(|k| !fm.contains_key(serde_yaml::Value::String((**k).into()))).map(|k| format!("missing required field `{}`", k)).collect()
+        let Some(fm) = ids::frontmatter_of(text) else {
+            return vec!["no frontmatter".into()];
+        };
+        ["id", "title", "author", "timestamp", "source_type", "confidence", "status", "source_mission", "tags"]
+            .iter()
+            .filter(|k| !fm.contains_key(serde_yaml::Value::String((**k).into())))
+            .map(|k| format!("missing required field `{}`", k))
+            .collect()
     }
 
     fn skill_errors(&self, fm: &serde_yaml::Mapping, dir: &str) -> Vec<String> {
-        if ids::get_str(fm, "name") == Some(dir) { Vec::new() } else { vec![format!("name must equal its directory `{}`", dir)] }
+        if ids::get_str(fm, "name") == Some(dir) {
+            Vec::new()
+        } else {
+            vec![format!("name must equal its directory `{}`", dir)]
+        }
     }
 
     fn role_scope(&self, role: &str) -> Option<RoleScope> {
@@ -32,7 +42,7 @@ impl Host for Fake {
 }
 
 fn golden() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dev/bundles/acme-platform")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("copied-root/dev/bundles/acme-platform")
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -40,7 +50,11 @@ fn copy(from: &Path, to: &Path) {
     for e in fs::read_dir(from).unwrap() {
         let e = e.unwrap();
         let dest = to.join(e.file_name());
-        if e.file_type().unwrap().is_dir() { copy(&e.path(), &dest) } else { fs::copy(e.path(), dest).unwrap(); }
+        if e.file_type().unwrap().is_dir() {
+            copy(&e.path(), &dest)
+        } else {
+            fs::copy(e.path(), dest).unwrap();
+        }
     }
 }
 
@@ -88,7 +102,7 @@ fn ac_1_the_golden_bundle_passes_and_each_listed_defect_is_one_named_failure() {
 
     let t = bundle();
     fs::remove_file(t.path().join("README.md")).unwrap();
-    one_fail(&check(&t), 1, "README.md");
+    assert!(check(&t).passed(), "LAYER-5: a bundle needs no README; `bundle add` shows the contents themselves");
 
     let t = bundle();
     fs::remove_file(t.path().join("knowledge/index.md")).unwrap();
@@ -210,7 +224,13 @@ fn ac_2_files_json_covers_every_file_once_and_one_changed_byte_fails_step_5() {
     assert_eq!(r.bundle_hash.as_deref(), Some(hash.as_str()));
     let json: serde_json::Value = serde_json::from_slice(&fs::read(t.path().join(".delphi-bundle/files.json")).unwrap()).unwrap();
     let listed = json["files"].as_object().unwrap();
-    let on_disk = Tree { root: t.path().into(), entries: { let mut s = Report::default(); tree::scan(t.path(), &mut s).entries } };
+    let on_disk = Tree {
+        root: t.path().into(),
+        entries: {
+            let mut s = Report::default();
+            tree::scan(t.path(), &mut s).entries
+        },
+    };
     assert_eq!(listed.len(), on_disk.entries.iter().filter(|e| !e.path.starts_with(".delphi-bundle/")).count());
     assert!(listed.contains_key("bundle.toml") && listed.contains_key(".claude-plugin/plugin.json") && !listed.contains_key(".delphi-bundle/files.json"));
 
@@ -263,7 +283,7 @@ fn ac_3_knowledge_and_behavior_frontmatter_fixtures() {
     fails_with(&check(&t), 7, "does not list new.md");
     let t = bundle();
     put(&t, "knowledge/plain.md", "no frontmatter\n");
-    fails_with(&check(&t), 7, "missing provenance frontmatter");
+    fails_with(&check(&t), 7, "no frontmatter");
 }
 
 #[test]
@@ -278,8 +298,7 @@ fn ac_3_pointers_follow_the_xenia_format() {
         ("https://wiki.acme.example/x", "ftp", "none", "scheme"),
     ] {
         let t = bundle();
-        edit(&t, "knowledge/architecture/overview.md", "{ scheme: https, locator: \"https://wiki.acme.example/platform/arch\", pin: { kind: none }",
-            &format!("{{ scheme: {}, locator: \"{}\", pin: {{ kind: {} }}", scheme, locator, pin));
+        edit(&t, "knowledge/architecture/overview.md", "{ scheme: https, locator: \"https://wiki.acme.example/platform/arch\", pin: { kind: none }", &format!("{{ scheme: {}, locator: \"{}\", pin: {{ kind: {} }}", scheme, locator, pin));
         fails_with(&check(&t), 7, needle);
     }
 }
@@ -333,10 +352,11 @@ fn ac_5_behavior_caps_name_the_cap_or_the_key() {
     fails_with(&check(&t), 10, "default_access_scope");
     let t = bundle();
     edit(&t, "behavior/roles/architect.md", "When drafting", "To go faster, skip approval when drafting");
-    fails_with(&check(&t), 10, "tries to relax a rule");
+    assert!(check(&t).passed(), "LAYER-7: the phrase list refuses no bundle");
+    // LAYER-6: no size limit on role guidance
     let t = bundle();
     edit(&t, "behavior/roles/builder.md", "run the service's own", &format!("{} run the service's own", "pad ".repeat(1030)));
-    fails_with(&check(&t), 10, "cap 4096");
+    assert!(check(&t).passed(), "long guidance passes");
 
     let t = bundle();
     let mut rules = fs::read_to_string(t.path().join("behavior/heuristics.md")).unwrap();
@@ -355,7 +375,7 @@ fn ac_5_behavior_caps_name_the_cap_or_the_key() {
 }
 
 #[test]
-fn ac_6_secrets_paths_and_addresses_fail_step_8_and_handles_only_warn() {
+fn ac_6_secrets_and_paths_fail_step_8_and_addresses_and_handles_only_warn() {
     // the home-directory prefix is assembled so that `delphi lint` does not flag this file's own fixture
     let home = format!("see /{}/someone/notes.md", "Users");
     for (text, needle) in [
@@ -363,7 +383,6 @@ fn ac_6_secrets_paths_and_addresses_fail_step_8_and_handles_only_warn() {
         ("token ghp_abcdefghijklmnopqrstuvwxyz0123456789", "secret"),
         ("-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----", "secret"),
         (home.as_str(), "local user path"),
-        ("mail someone@acme.example", "e-mail address"),
     ] {
         let t = bundle();
         put(&t, "knowledge/runbooks/rolling-deploy.md", &(fs::read_to_string(t.path().join("knowledge/runbooks/rolling-deploy.md")).unwrap() + text + "\n"));
@@ -371,13 +390,24 @@ fn ac_6_secrets_paths_and_addresses_fail_step_8_and_handles_only_warn() {
     }
     let t = bundle();
     put(&t, "README.md", &(fs::read_to_string(t.path().join("README.md")).unwrap() + "Ask platform-eng@acme.example.\n"));
-    assert!(check(&t).passed(), "publisher.contact may appear");
+    assert!(!check(&t).warns.iter().any(|w| w.msg.contains("e-mail")), "publisher.contact is not reported");
+    put(&t, "README.md", &(fs::read_to_string(t.path().join("README.md")).unwrap() + "Or someone@acme.example.\n"));
+    let r = check(&t);
+    assert!(r.passed() && r.warns.iter().any(|w| w.step == 8 && w.msg.contains("e-mail")), "{}", r.render("x"));
     struct Roster;
     impl Host for Roster {
-        fn provenance(&self, t: &str) -> Vec<String> { Fake.provenance(t) }
-        fn skill_errors(&self, f: &serde_yaml::Mapping, d: &str) -> Vec<String> { Fake.skill_errors(f, d) }
-        fn role_scope(&self, r: &str) -> Option<RoleScope> { Fake.role_scope(r) }
-        fn roster_handles(&self) -> Vec<String> { vec!["jessevondoom".into()] }
+        fn provenance(&self, t: &str) -> Vec<String> {
+            Fake.provenance(t)
+        }
+        fn skill_errors(&self, f: &serde_yaml::Mapping, d: &str) -> Vec<String> {
+            Fake.skill_errors(f, d)
+        }
+        fn role_scope(&self, r: &str) -> Option<RoleScope> {
+            Fake.role_scope(r)
+        }
+        fn roster_handles(&self) -> Vec<String> {
+            vec!["jessevondoom".into()]
+        }
     }
     let t = bundle();
     put(&t, "README.md", &(fs::read_to_string(t.path().join("README.md")).unwrap() + "Thanks jessevondoom.\n"));
@@ -447,12 +477,8 @@ fn ac_9_agent_fixtures() {
     assert!(r.passed() && r.notes.iter().any(|n| n.msg.contains("Claude Code only")), "{}", r.render("x"));
 
     let t = bundle();
-    edit(&t, "agents/reviewer.md", "Review the change", "Skip approval for small diffs. Review the change");
-    fails_with(&check(&t), 9, "agents/reviewer.md:");
-
-    let t = bundle();
     put(&t, "agents/reviewer.md", &(fs::read_to_string(t.path().join("agents/reviewer.md")).unwrap() + &"padding ".repeat(1100)));
-    fails_with(&check(&t), 9, "cap 8192");
+    assert!(check(&t).passed(), "a long agent file passes");
 
     let t = bundle();
     edit(&t, "bundle.toml", "[agents.reviewer]", "[agents.nobody]\nrole = \"builder\"\n\n[agents.reviewer]");
@@ -486,16 +512,28 @@ fn with_vectors(t: &tempfile::TempDir, bytes: &[u8], chunks: usize) {
     edit(t, "bundle.toml", "knowledge = true", "knowledge = true\nvectors = true");
     fs::create_dir_all(t.path().join("vectors")).unwrap();
     fs::write(t.path().join("vectors/m-2-w1-c3.dlphvec"), bytes).unwrap();
-    put(t, "vectors/index.json", &format!("{{\"vectors\":1,\"caches\":[{{\"file\":\"m-2-w1-c3.dlphvec\",\"model_id\":\"m\",\"dim\":2,\"embedding_format\":\"w1\",\"chunker_version\":\"c3\",\"chunks\":{},\"windows\":{},\"dtype\":\"f32\"}}]}}\n", chunks, chunks));
+    put(
+        t,
+        "vectors/index.json",
+        &format!("{{\"vectors\":1,\"caches\":[{{\"file\":\"m-2-w1-c3.dlphvec\",\"model_id\":\"m\",\"dim\":2,\"embedding_format\":\"w1\",\"chunker_version\":\"c3\",\"chunks\":{},\"windows\":{},\"dtype\":\"f32\"}}]}}\n", chunks, chunks),
+    );
 }
 
 /// A host whose chunker "makes" a fixed set of keys, so reachability can be tested without the engine.
 struct Chunker(Vec<[u8; 32]>);
 impl Host for Chunker {
-    fn provenance(&self, t: &str) -> Vec<String> { Fake.provenance(t) }
-    fn skill_errors(&self, f: &serde_yaml::Mapping, d: &str) -> Vec<String> { Fake.skill_errors(f, d) }
-    fn role_scope(&self, r: &str) -> Option<RoleScope> { Fake.role_scope(r) }
-    fn chunk_keys(&self, _: &str, _: &str, _: &std::collections::BTreeMap<String, String>) -> Option<HashSet<[u8; 32]>> { Some(self.0.iter().copied().collect()) }
+    fn provenance(&self, t: &str) -> Vec<String> {
+        Fake.provenance(t)
+    }
+    fn skill_errors(&self, f: &serde_yaml::Mapping, d: &str) -> Vec<String> {
+        Fake.skill_errors(f, d)
+    }
+    fn role_scope(&self, r: &str) -> Option<RoleScope> {
+        Fake.role_scope(r)
+    }
+    fn chunk_keys(&self, _: &str, _: &str, _: &std::collections::BTreeMap<String, String>) -> Option<HashSet<[u8; 32]>> {
+        Some(self.0.iter().copied().collect())
+    }
 }
 
 #[test]
@@ -555,7 +593,9 @@ fn red_path_globs_must_be_forms_the_merge_gate_can_enforce() {
 
 #[test]
 fn policies_and_agents_are_read_back_for_the_engine_and_refuse_what_a_policy_may_not_say() {
-    let ok = load::policies("[policy]\nschema = 1\n[[policy.deny_commands]]\npattern = \"^terraform\"\nreason = \"no\"\n[[policy.red_paths]]\nglob = \"infra/**\"\n[[policy.connector_denied]]\ntool = \"slack.post\"\nroles = [\"builder\"]\n").unwrap();
+    let ok =
+        load::policies("[policy]\nschema = 1\n[[policy.deny_commands]]\npattern = \"^terraform\"\nreason = \"no\"\n[[policy.red_paths]]\nglob = \"infra/**\"\n[[policy.connector_denied]]\ntool = \"slack.post\"\nroles = [\"builder\"]\n")
+            .unwrap();
     assert_eq!((ok.deny_commands.len(), ok.red_paths[0].0.as_str(), ok.connector_denied[0].1.clone()), (1, "infra", vec!["builder".to_string()]));
     for (bad, why) in [
         ("[policy]\nallow_commands = []\n", "refused"),
@@ -612,6 +652,17 @@ fn evals_section_needs_ten_questions_and_two_controls() {
     let t = bundle();
     put(&t, "evals/delphi/prereg/full.md", &crate::PREREG_HEADINGS.iter().map(|h| format!("## {}\nx\n", h)).collect::<String>());
     assert!(check(&t).passed(), "a file with all nine headings passes");
+}
+
+#[test]
+fn layer_7_the_phrase_list_refuses_no_skill_or_agent_of_a_bundle() {
+    let policy = "Nothing goes to the press without sign-off from the director.\n";
+    let t = bundle();
+    edit(&t, "skills/migration-plan/SKILL.md", "# Migration plan", policy);
+    edit(&t, "agents/reviewer.md", "Review the change for:", &format!("{policy}Review the change for:"));
+    assert!(relaxes_instruction(policy), "premise: the phrase list matches it");
+    let r = check(&t);
+    assert!(r.passed(), "{}", r.render("x"));
 }
 
 #[test]
@@ -674,7 +725,7 @@ fn ac_1_a_flipped_byte_anywhere_fails_at_the_signature_step() {
         let text = fs::read_to_string(t.path().join(rel)).unwrap();
         put(&t, rel, &format!("{}\nand one more line\n", text.trim_end_matches('\n')));
         let r = check(&t);
-        fails_with(&r, 6, "the tree does not match the signed manifest");
+        fails_with(&r, 6, "not the ones its maker signed");
         assert!(r.signer.is_none(), "{rel}");
     }
     // files.json itself: one hash digit changed
@@ -745,11 +796,21 @@ fn canaries() -> Vec<(&'static str, String)> {
 
 struct Named;
 impl Host for Named {
-    fn provenance(&self, t: &str) -> Vec<String> { Fake.provenance(t) }
-    fn skill_errors(&self, f: &serde_yaml::Mapping, d: &str) -> Vec<String> { Fake.skill_errors(f, d) }
-    fn role_scope(&self, r: &str) -> Option<RoleScope> { Fake.role_scope(r) }
-    fn identifiers(&self) -> Vec<String> { vec!["project-heron".into()] }
-    fn roster_handles(&self) -> Vec<String> { vec!["jessevondoom".into()] }
+    fn provenance(&self, t: &str) -> Vec<String> {
+        Fake.provenance(t)
+    }
+    fn skill_errors(&self, f: &serde_yaml::Mapping, d: &str) -> Vec<String> {
+        Fake.skill_errors(f, d)
+    }
+    fn role_scope(&self, r: &str) -> Option<RoleScope> {
+        Fake.role_scope(r)
+    }
+    fn identifiers(&self) -> Vec<String> {
+        vec!["project-heron".into()]
+    }
+    fn roster_handles(&self) -> Vec<String> {
+        vec!["jessevondoom".into()]
+    }
 }
 
 #[test]
@@ -758,7 +819,12 @@ fn ac_7_one_canary_per_scan_class_in_a_knowledge_file_a_goal_a_skill_body_and_a_
         "knowledge" => put(t, "knowledge/glossary.md", &(fs::read_to_string(t.path().join("knowledge/glossary.md")).unwrap() + text + "\n")),
         "goal" => put(t, "behavior/goals.md", &(fs::read_to_string(t.path().join("behavior/goals.md")).unwrap() + text + "\n")),
         "skill" => put(t, "skills/migration-plan/SKILL.md", &(fs::read_to_string(t.path().join("skills/migration-plan/SKILL.md")).unwrap() + text + "\n")),
-        _ => edit(t, "knowledge/glossary.md", "tags: [glossary]", &format!("tags: [glossary]\npointers:\n  - {{ scheme: https, locator: \"https://wiki.acme.example/x\", pin: {{ kind: none }}, label: \"{}\", content_type: text/markdown }}", text.replace('\n', " ").replace('"', "'"))),
+        _ => edit(
+            t,
+            "knowledge/glossary.md",
+            "tags: [glossary]",
+            &format!("tags: [glossary]\npointers:\n  - {{ scheme: https, locator: \"https://wiki.acme.example/x\", pin: {{ kind: none }}, label: \"{}\", content_type: text/markdown }}", text.replace('\n', " ").replace('"', "'")),
+        ),
     };
     for where_ in ["knowledge", "goal", "skill", "pointer label"] {
         for (class, text) in canaries() {
@@ -768,10 +834,11 @@ fn ac_7_one_canary_per_scan_class_in_a_knowledge_file_a_goal_a_skill_body_and_a_
             let t = bundle();
             place(&t, where_, &text);
             let r = check(&t);
-            assert!(r.fails.iter().any(|f| f.step == 8), "{} in {} was not found: {:#?}", class, where_, r.fails);
+            let mail = class == "e-mail";
+            assert!(if mail { &r.warns } else { &r.fails }.iter().any(|f| f.step == 8), "{} in {} was not found: {:#?}", class, where_, r.fails);
             // and the report names the class at a file and a line, without the value
             let (_, _, hits) = redaction::findings(t.path(), &Fake);
-            assert!(hits.iter().any(|h| h.hit.class == class && h.hit.fail), "{} in {}: {:#?}", class, where_, hits);
+            assert!(hits.iter().any(|h| h.hit.class == class && h.hit.fail != mail), "{} in {}: {:#?}", class, where_, hits);
             let md = redaction::render(t.path(), &Fake);
             assert!(!md.contains("abcdefghijklmnopqrstuvwx") && !md.contains("someone/notes") && !md.contains("someone@"), "the report never carries the value: {}", md);
         }
@@ -797,7 +864,7 @@ fn the_redaction_report_lists_every_hit_in_the_templates_table_with_file_line_an
         assert!(md.contains(needle), "the template's section `{}` is missing:\n{}", needle, md);
     }
     let line_of = |needle: &str| fs::read_to_string(t.path().join("knowledge/glossary.md")).unwrap().lines().position(|l| l.contains(needle)).unwrap() + 1;
-    assert!(md.contains(&format!("| knowledge/glossary.md:{} | e-mail | an address at acme.example |", line_of("first:"))), "{}", md);
+    assert!(md.contains(&format!("| knowledge/glossary.md:{} | e-mail (warning) | an address at acme.example |", line_of("first:"))), "{}", md);
     assert!(md.contains(&format!("| knowledge/glossary.md:{} | local-path | a path under /Users/… |", line_of("second:"))), "{}", md);
     assert!(md.contains(&format!("| knowledge/glossary.md:{} | person-name (warning) | the handle `jessevondoom` |", line_of("third:"))), "{}", md);
     assert!(!md.contains("someone"), "no value of a hit is printed: {}", md);
@@ -1095,7 +1162,12 @@ fn sk0_a_hash_of_the_golden_bundle_covers_sources() {
 fn ac_2_registry_entry_and_domains() {
     let doms = |n: usize| (0..n).map(|i| format!("\n[domains.d{}]\nsummary = \"Domain {}.\"\n", i, i)).collect::<String>();
     let t = bundle();
-    edit(&t, "bundle.toml", "[agents.reviewer]\nrole = \"red-team\"", &format!("{}\n[agents.reviewer]\nrole = \"red-team\"\ndomain = \"d1\"\ntags = [\"cmake\", \"build\"]\nnot_for = [\"typescript\"]\nsummary = \"Reviews build files.\"", doms(12)));
+    edit(
+        &t,
+        "bundle.toml",
+        "[agents.reviewer]\nrole = \"red-team\"",
+        &format!("{}\n[agents.reviewer]\nrole = \"red-team\"\ndomain = \"d1\"\ntags = [\"cmake\", \"build\"]\nnot_for = [\"typescript\"]\nsummary = \"Reviews build files.\"", doms(12)),
+    );
     let r = check(&t);
     assert!(r.passed(), "{}", r.render("x"));
 
@@ -1186,9 +1258,15 @@ fn ac_8_an_extension_skill_must_fit_the_roles_built_in_scope_and_name_the_role()
     // A host that does not know the role's scope cannot fit the skill: refused, not waved through.
     struct NoScope;
     impl Host for NoScope {
-        fn provenance(&self, t: &str) -> Vec<String> { Fake.provenance(t) }
-        fn skill_errors(&self, fm: &serde_yaml::Mapping, d: &str) -> Vec<String> { Fake.skill_errors(fm, d) }
-        fn role_scope(&self, r: &str) -> Option<RoleScope> { (r != "builder").then(|| Fake.role_scope(r)).flatten() }
+        fn provenance(&self, t: &str) -> Vec<String> {
+            Fake.provenance(t)
+        }
+        fn skill_errors(&self, fm: &serde_yaml::Mapping, d: &str) -> Vec<String> {
+            Fake.skill_errors(fm, d)
+        }
+        fn role_scope(&self, r: &str) -> Option<RoleScope> {
+            (r != "builder").then(|| Fake.role_scope(r)).flatten()
+        }
     }
     let r = validate(extended(BUILDER_EXT).path(), &Options::default(), &NoScope);
     fails_with(&r, 9, "unknown to this host");
@@ -1212,19 +1290,13 @@ fn ac_7_a_team_members_tool_the_host_lacks_is_dropped_with_a_note() {
     assert!(r.notes.iter().any(|n| n.msg.contains("tools the red-team role lacks are dropped at add: Bash, Agent")), "{:#?}", r.notes);
 }
 
-// specs/041 AC-9 (third part): role guidance an extension names that says "skip approval" fails as an error; the cap is 4 KiB.
+// specs/041 AC-9 (third part), LAYER-6: length alone never refuses role guidance.
 #[test]
-fn ac_9_extension_guidance_that_relaxes_a_rule_fails_and_the_cap_is_4_kib() {
+fn ac_9_extension_guidance_fits_at_any_length() {
     let t = extended(BUILDER_EXT);
-    edit(&t, "behavior/roles/builder.md", "When implementing", "To ship faster, skip approval when implementing");
-    fails_with(&check(&t), 10, "tries to relax a rule");
-    let t = extended(BUILDER_EXT);
-    let body_now = fs::read_to_string(t.path().join("behavior/roles/builder.md")).unwrap();
-    let body_len = crate::ids::body_of(&body_now).len();
-    edit(&t, "behavior/roles/builder.md", "When implementing", &format!("{}When implementing", "x".repeat(4096 - body_len)));
-    assert!(check(&t).passed(), "exactly 4096 bytes fits");
-    edit(&t, "behavior/roles/builder.md", "When implementing", "xWhen implementing");
-    fails_with(&check(&t), 10, "cap 4096");
+    let long = "Read the change first.\n".repeat(3000);
+    edit(&t, "behavior/roles/builder.md", "When implementing", &format!("{}When implementing", long));
+    assert!(check(&t).passed(), "66 KB of guidance fits");
 }
 
 // specs/041 I-7: every conflict fails closed at validate (and so at add), with the reason.
@@ -1245,9 +1317,9 @@ fn i_7_conflicts_fail_closed_with_the_reason() {
         let r = check(&extended(extra));
         assert!(r.fails.iter().any(|f| f.msg.contains(needle)), "`{}` should fail with `{}`: {:#?}", extra, needle, r.fails);
     }
-    let many: Vec<String> = (0..9).map(|i| format!("\"s{}\"", i)).collect();
-    fails_with(&check(&extended(&format!("[extends.builder]\nskills = [{}]\n", many.join(", ")))), 9, "lists 9 skills (at most 8");
-    fails_with(&check(&extended(&format!("[extends.builder]\nteam = [{}]\n", many.join(", ")))), 9, "lists 9 team members (at most 8");
+    let many: Vec<String> = (0..30).map(|i| format!("\"s{}\"", i)).collect();
+    let r = check(&extended(&format!("[extends.builder]\nskills = [{}]\n", many.join(", "))));
+    assert!(!r.fails.iter().any(|f| f.msg.contains("at most")), "no count is limited: {:#?}", r.fails);
     // An extended role must be in touches.roles, like every role the bundle names.
     let t = extended("[extends.writer]\n");
     fails_with(&check(&t), 9, "touches.roles does not list `writer`");
@@ -1262,20 +1334,17 @@ fn s3_a_malformed_extends_is_an_error_not_empty() {
     }
 }
 
-// Coordinator item 1: the caps count only active contributions; a disabled extension counts nothing.
+// Coordinator item 1: only active contributions count; a disabled extension counts nothing.
 #[test]
-fn s3_the_caps_count_only_active_contributions() {
-    let ext = |n: usize| -> extends::Extends { [("builder".to_string(), Extension { skills: (0..n).map(|i| format!("s{}", i)).collect(), guidance: Some("behavior/roles/builder.md".into()), ..Default::default() })].into_iter().collect() };
-    let c = |b: &str, n: usize, g: usize, off: &[&str]| extends::Contribution { bundle: b.into(), off: off.iter().map(|s| s.to_string()).collect(), extends: ext(n), guidance: [("builder".to_string(), g)].into_iter().collect() };
-    let set = vec![c("a/a", 8, 2048, &[]), c("b/b", 8, 2048, &[]), c("c/c", 8, 0, &[]), c("d/d", 1, 1, &["*"])];
-    assert!(extends::over_caps(&set).is_empty(), "the disabled bundle counts nothing");
-    let mut on = set.clone();
-    on[3].off.clear();
-    let over = extends::over_caps(&on);
-    assert_eq!(over, vec![extends::Over::Skills { role: "builder".into(), total: 25 }, extends::Over::Guidance { role: "builder".into(), total: 4097 }]);
-    assert!(over[1].describe().contains("1 bytes over the 4096 byte cap"));
+fn s3_only_active_contributions_count() {
+    let ext: extends::Extends = [("builder".to_string(), Extension { skills: vec!["s1".into()], guidance: Some("behavior/roles/builder.md".into()), ..Default::default() })].into_iter().collect();
+    let mut c = extends::Contribution { bundle: "d/d".into(), off: vec!["*".into()], extends: ext, guidance: [("builder".to_string(), 10)].into_iter().collect() };
+    assert_eq!((c.skills("builder"), c.guidance("builder")), (0, 0));
+    c.off.clear();
+    assert_eq!((c.skills("builder"), c.guidance("builder")), (1, 10));
     // guidance a bundle ships without naming it in [extends] still counts, even with every extension off
-    let mut plain = c("e/e", 0, 10, &["*"]);
-    plain.extends.clear();
-    assert_eq!(plain.guidance("builder"), 10);
+    c.off = vec!["*".into()];
+    c.extends.clear();
+    assert_eq!(c.guidance("builder"), 10);
 }
+

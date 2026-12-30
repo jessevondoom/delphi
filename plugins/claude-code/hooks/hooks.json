@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [
+        { "type": "command", "command": "delphi status --hook session-start --host claude-code" },
+        { "type": "command", "command": "delphi status --hook session-start-more --host claude-code" },
+        { "type": "command", "command": "delphi message hook session-start --host claude-code" }
+      ] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "delphi message hook prompt --host claude-code" } ] }
+    ],
+    "SessionEnd": [
+      { "hooks": [ { "type": "command", "command": "delphi message hook session-end --host claude-code" } ] }
+    ],
+    "SubagentStart": [
+      { "hooks": [ { "type": "command", "command": "delphi skill --hook subagent-start --host claude-code" } ] }
+    ],
+    "PostToolUse": [
+      { "matcher": "WebFetch|Read|Write|Edit", "hooks": [ { "type": "command", "command": "delphi capture --hook post-tool --host claude-code" } ] },
+      { "matcher": "Bash|Agent", "hooks": [ { "type": "command", "command": "delphi skill --hook post-tool --host claude-code" } ] },
+      { "matcher": "Bash|Edit|Write|Agent|WebFetch|WebSearch", "hooks": [ { "type": "command", "command": "delphi message hook messages --host claude-code" } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [ { "type": "command", "command": "delphi message hook inbox-guard --host claude-code", "timeout": 3 } ] },
+      { "matcher": "Bash", "hooks": [ { "type": "command", "command": "delphi skill --hook pre-tool --host claude-code" } ] }
+    ]
+  }
+}

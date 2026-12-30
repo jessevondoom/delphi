@@ -241,7 +241,7 @@ fn a_member_an_admin_or_a_steward_outside_the_area_cannot_endorse() {
 fn the_scope_must_sit_inside_the_stewards_areas_and_the_revisions_tags() {
     let w = W::new();
     let m = w.mem("mia", 0, 1); // tags: payments
-    // sue covers payments and rust, but the record is not about rust.
+                                // sue covers payments and rust, but the record is not about rust.
     let wide = rk::endorsement_with(&w.key("sue"), &u(1), 1, &m.id, 1, &m.hash(), "endorse", "payments, rust");
     assert_eq!(quarantined(&w.run(&[&m, &wide], &fresh()), &wide), "scope-outside-areas");
     let right = rk::endorsement_with(&w.key("sue"), &u(2), 1, &m.id, 1, &m.hash(), "endorse", "payments");
@@ -316,7 +316,7 @@ fn a_dispute_flags_the_record_and_never_by_itself_changes_the_tier() {
     let m = w.mem("mia", 0, 1);
     let endorse = w.end("sue", 1, &m, 1, "endorse");
     let dispute = w.end("erin", 2, &m, 1, "dispute"); // any member may dispute
-    // The dispute races the endorsement: both orders give the same answer.
+                                                      // The dispute races the endorsement: both orders give the same answer.
     for order in [[&m, &endorse, &dispute], [&dispute, &m, &endorse]] {
         let c = w.run(&order, &fresh());
         let s = mem_state(&c, &m);

@@ -20,8 +20,8 @@ serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 toml = "1.1"
 regex = "1.9"
 blake3 = "1.8.7"
+sha2 = "0.10"
 unicode-normalization = "0.1"
 semver = "1"
 
-[dev-dependencies]
 tempfile = "3.8"

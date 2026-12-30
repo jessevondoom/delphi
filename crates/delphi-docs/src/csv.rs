@@ -153,11 +153,11 @@ pub fn extract(bytes: &[u8], format: Format, req: &Request) -> Result<Extract, D
         col.push(row, c, field);
     }
     let name = if delim == '\t' { "TSV".to_string() } else { format!("CSV, delimiter `{}`", delim) };
-    let (text, mut loss) = col.render(&name, None);
+    let (text, mut loss, cut) = col.render(&name, None);
     if in_q {
         loss.push("a quoted field is never closed; the rest of the file is one cell".to_string());
     }
-    Ok(Extract { format, text, unit: Unit::Line, total_units: Some(col.max_row as usize), truncated: col.max_row > range.r2, loss, supported: true })
+    Ok(Extract { format, text, unit: Unit::Line, total_units: Some(col.max_row as usize), truncated: cut, loss, supported: true })
 }
 
 #[cfg(test)]

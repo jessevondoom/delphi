@@ -97,7 +97,9 @@ fn stamps_from_logs(ws: &Path) -> Result<Vec<Stamp>, String> {
         let events = crate::log::replay(&dir).map_err(|e| format!("mission {id}: {e}"))?;
         for e in events.into_iter().filter(|e| e.kind == "provenance.stamp") {
             let p = &e.payload;
-            let (Some(z), Some(path), Some(h), Some(t)) = (p["zone"].as_str(), p["path"].as_str(), p["blake3"].as_str(), p["tier"].as_str().and_then(Tier::parse)) else { continue };
+            let (Some(z), Some(path), Some(h), Some(t)) = (p["zone"].as_str(), p["path"].as_str(), p["blake3"].as_str(), p["tier"].as_str().and_then(Tier::parse)) else {
+                continue;
+            };
             if !matches!(z, "local" | "team" | "worktree") {
                 continue;
             }
@@ -161,7 +163,12 @@ impl Record {
         let conn = match conn {
             Ok(c) => Some(c),
             Err(e) => {
-                crate::elog::error("provenance", "record_unreadable", "the provenance record cannot be read; every file it could name reads as L0 until it is repaired (move it aside to rebuild it from the logs)", serde_json::json!({"path": path.display().to_string(), "error": e}));
+                crate::elog::error(
+                    "provenance",
+                    "record_unreadable",
+                    "the provenance record cannot be read; every file it could name reads as L0 until it is repaired (move it aside to rebuild it from the logs)",
+                    serde_json::json!({"path": path.display().to_string(), "error": e}),
+                );
                 None
             }
         };
@@ -220,10 +227,14 @@ impl Record {
             let rows = st.query_map(params![zone.as_str(), path], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()
         });
-        let Some(rows) = rows else { return Mark::Unverifiable };
+        let Some(rows) = rows else {
+            return Mark::Unverifiable;
+        };
         let mut found = Mark::None;
         for (h, t, chk) in rows {
-            let Some(tier) = Tier::parse(&t).filter(|_| chk == check_of(zone.as_str(), path, &h, &t)) else { return Mark::Unverifiable };
+            let Some(tier) = Tier::parse(&t).filter(|_| chk == check_of(zone.as_str(), path, &h, &t)) else {
+                return Mark::Unverifiable;
+            };
             if h == blake3 {
                 found = Mark::At(tier);
             }
@@ -241,10 +252,14 @@ impl Record {
             let rows = st.query_map(params![blake3], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()
         });
-        let Some(rows) = rows else { return Mark::Unverifiable };
+        let Some(rows) = rows else {
+            return Mark::Unverifiable;
+        };
         let mut low: Option<Tier> = None;
         for (z, p, t, chk) in rows {
-            let Some(tier) = Tier::parse(&t).filter(|_| chk == check_of(&z, &p, blake3, &t)) else { return Mark::Unverifiable };
+            let Some(tier) = Tier::parse(&t).filter(|_| chk == check_of(&z, &p, blake3, &t)) else {
+                return Mark::Unverifiable;
+            };
             low = Some(low.map_or(tier, |l| l.min(tier)));
         }
         low.map_or(Mark::None, Mark::At)
@@ -257,7 +272,12 @@ impl Record {
             return;
         }
         if self.with_conn(|c| note_in(c, zone.as_str(), path, blake3, tier)).is_none() && !self.degraded.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            crate::elog::error("provenance", "record_write_failed", "a stamp could not be written to the provenance record; until the daemon restarts every file it could name reads as L0", serde_json::json!({"path": self.path.display().to_string()}));
+            crate::elog::error(
+                "provenance",
+                "record_write_failed",
+                "a stamp could not be written to the provenance record; until the daemon restarts every file it could name reads as L0",
+                serde_json::json!({"path": self.path.display().to_string()}),
+            );
         }
     }
 }

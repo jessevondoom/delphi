@@ -45,15 +45,7 @@ fn flock_file(path: &Path, wait: Duration, deadline: Instant) -> Result<std::fs:
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)
-        .map_err(|e| format!("opening the lock {}: {e}", path.display()))?;
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path).map_err(|e| format!("opening the lock {}: {e}", path.display()))?;
     loop {
         // SAFETY: flock on a descriptor this function owns.
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
@@ -121,7 +113,9 @@ pub fn commit_pending(ws_dir: &Path) -> Option<String> {
         let p = ws_dir.join(name);
         match std::fs::symlink_metadata(&p) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            _ => return Some(format!("{what} ({}); Delphi settles it on its own, or run `delphi doctor --fix`, then try again", p.display())),
+            _ => {
+                return Some(format!("{what} ({}); Delphi settles it on its own, or run `delphi doctor --fix`, then try again", p.display()));
+            }
         }
     }
     // `specs/138b` §20.17.5 (#1298 round 4 item 2): one set of durable blockers for every activation and every writer. A binding record

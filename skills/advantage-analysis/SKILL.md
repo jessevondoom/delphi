@@ -1,6 +1,6 @@
 ---
 name: advantage-analysis
-description: "Test each source of durable advantage for a benefit and a barrier, with evidence; map how components evolve; pick what to eliminate, reduce, raise or create. Use to judge a moat or a market bet."
+description: "Judge a moat or a market bet: what a competitor could not copy, tested for a benefit and a barrier with evidence; how components evolve; what to eliminate, reduce, raise or create."
 authorized_agents:
   - strategist
 input_schema:
@@ -31,7 +31,7 @@ output_schema:
       description: "Advantages that were claimed and struck for lack of evidence"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Advantage Analysis
 
@@ -41,6 +41,7 @@ An advantage is durable only when it gives a benefit **and** something stops a r
 - Someone says "our moat is X" or asks whether a position can be defended.
 - A platform bet, a build-or-buy choice or a dependency on one vendor is being judged.
 - A strategy needs to know which parts of the product are worth custom work and which are becoming a commodity.
+- In everyday words: what makes us hard to beat, copy or catch up with; rivals, edge, defensible.
 
 ## Steps
 1. **State the subject and the rivals.** Include what buyers do today without any product. Work from what the workspace holds first. A claim about a rival, a market or a number carries its source, or the label `from model memory, not sourced`; ask the scout when it matters.
@@ -70,6 +71,12 @@ An advantage is durable only when it gives a benefit **and** something stops a r
 ## Four actions
 | Eliminate | Reduce | Raise | Create |
 | :-- | :-- | :-- | :-- |
+
+## Unsupported
+- <struck claim>: <evidence that would restore it>
+
+## Least sure of
+- <the one judgement you are least sure of>
 ```
 
 ## Done when
@@ -84,4 +91,4 @@ Every claimed advantage has a verdict; every one that stands has a benefit, a ba
 - Writing the analysis from memory of a market. Without sources it is a guess, and the label must say so.
 
 ## Sources
-The benefit-and-barrier test and the seven kinds of barrier are taken from Hamilton Helmer, *7 Powers: The Foundations of Business Strategy* (2016), and the stages of component evolution from Simon Wardley, *Wardley Maps* (free to read online). The eliminate, reduce, raise, create grid has no source cited here: its authors' work is not on the operator's ratified list. This text was written from secondary summaries, not from the primary works, and has not been checked against them. The operator ratified these works for citation on 2026-11-17 (`specs/124` §16, OD-3 answered). That they exist was confirmed on 2026-11-18 from web search results and recorded in Delphi's knowledge base, not validated; the scout's own research returned no claim. They are cited as a bibliographic reference only: no passage is quoted or relied on.
+The benefit-and-barrier test and the seven kinds of barrier are taken from Hamilton Helmer, *7 Powers: The Foundations of Business Strategy* (2016), and the stages of component evolution from Simon Wardley, *Wardley Maps* (free to read online). The eliminate, reduce, raise, create grid has no source cited here: no primary source was read for it. This text was written from secondary summaries, not from the primary works, and has not been checked against them. They are cited as a bibliographic reference only: no passage is quoted or relied on.

@@ -99,13 +99,19 @@ fn malformed_epoch_files_are_refused() {
         ("role twice", Box::new(|v| v["members"][0]["roles"] = Value::from(vec!["admin", "admin"]))),
         ("null successor", Box::new(|v| v["members"][0]["successor"] = Value::Null)),
         ("null removed_at_epoch", Box::new(|v| v["members"][0]["removed_at_epoch"] = Value::Null)),
-        ("missing prev_hash", Box::new(|v| {
-            v.as_object_mut().unwrap().remove("prev_hash");
-        })),
+        (
+            "missing prev_hash",
+            Box::new(|v| {
+                v.as_object_mut().unwrap().remove("prev_hash");
+            }),
+        ),
         ("genesis with a prev_hash", Box::new(|v| v["prev_hash"] = Value::from(crate::hash::of(b"x")))),
-        ("missing person", Box::new(|v| {
-            v["members"][0].as_object_mut().unwrap().remove("person");
-        })),
+        (
+            "missing person",
+            Box::new(|v| {
+                v["members"][0].as_object_mut().unwrap().remove("person");
+            }),
+        ),
         ("person with capitals", Box::new(|v| v["members"][0]["person"] = Value::from("Alice"))),
         ("person with a newline", Box::new(|v| v["members"][0]["person"] = Value::from("al\nice"))),
         ("handle with a space", Box::new(|v| v["members"][0]["handle"] = Value::from("a b"))),
@@ -121,15 +127,21 @@ fn malformed_epoch_files_are_refused() {
         ("removed_at_epoch on an active entry", Box::new(|v| v["members"][0]["removed_at_epoch"] = Value::from(1))),
         ("voids_tombstones on an active entry", Box::new(|v| v["members"][0]["voids_tombstones"] = Value::from(true))),
         ("removed without removed_at_epoch", Box::new(|v| v["members"][4]["status"] = Value::from("removed"))),
-        ("removed in the future", Box::new(|v| {
-            v["members"][4]["status"] = Value::from("removed");
-            v["members"][4]["removed_at_epoch"] = Value::from(2);
-        })),
+        (
+            "removed in the future",
+            Box::new(|v| {
+                v["members"][4]["status"] = Value::from("removed");
+                v["members"][4]["removed_at_epoch"] = Value::from(2);
+            }),
+        ),
         ("no members", Box::new(|v| v["members"] = Value::from(Vec::<Value>::new()))),
-        ("a DID listed twice", Box::new(|v| {
-            let first = v["members"][0].clone();
-            v["members"].as_array_mut().unwrap().push(first);
-        })),
+        (
+            "a DID listed twice",
+            Box::new(|v| {
+                let first = v["members"][0].clone();
+                v["members"].as_array_mut().unwrap().push(first);
+            }),
+        ),
         ("org with a newline", Box::new(|v| v["org"] = Value::from("acme\nevil"))),
         ("store in capitals", Box::new(|v| v["store"] = Value::from("Acme"))),
     ];
@@ -754,12 +766,8 @@ fn what_is_frozen_once_an_entry_leaves_stays_frozen() {
         t
     };
     type Edit = fn(&mut MemberSpec);
-    let edits: [(&str, Edit); 4] = [
-        ("handle", |m| m.handle = "someone-else".into()),
-        ("roles", |m| m.roles = vec!["member", "admin"]),
-        ("steward_areas", |m| m.steward_areas = vec!["*".into()]),
-        ("added_at", |m| m.added_at = "2020-01-01T00:00:00Z".into()),
-    ];
+    let edits: [(&str, Edit); 4] =
+        [("handle", |m| m.handle = "someone-else".into()), ("roles", |m| m.roles = vec!["member", "admin"]), ("steward_areas", |m| m.steward_areas = vec!["*".into()]), ("added_at", |m| m.added_at = "2020-01-01T00:00:00Z".into())];
     for (field, edit) in edits {
         let mut t = base();
         t.advance(&["alice", "bob"], |t, s| {

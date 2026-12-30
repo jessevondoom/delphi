@@ -396,7 +396,9 @@ pub fn compute(inp: &Inputs) -> Computed {
     // Stage 4: tombstones.
     let mut tomb_by_target: BTreeMap<&str, Vec<TombstoneVote>> = BTreeMap::new();
     for r in singles.iter().filter(|r| r.record.kind() == Kind::Tombstone) {
-        let KindFields::Tombstone(t) = &r.record.kind_fields else { continue };
+        let KindFields::Tombstone(t) = &r.record.kind_fields else {
+            continue;
+        };
         let Some(mem) = memories.get(t.target.as_str()) else {
             let why = if kind_of.contains_key(t.target.as_str()) { "target-wrong-kind" } else { "target-missing" };
             out.outcomes.insert(r.path(), Outcome::NoEffect(why));
@@ -414,14 +416,7 @@ pub fn compute(inp: &Inputs) -> Computed {
                 continue;
             }
         }
-        tomb_by_target.entry(t.target.as_str()).or_default().push(TombstoneVote {
-            path: r.path(),
-            did: r.signer.clone(),
-            person: cx.person(&r.signer),
-            author,
-            action: t.action,
-            sensitive: t.reason == TombstoneReason::Sensitive,
-        });
+        tomb_by_target.entry(t.target.as_str()).or_default().push(TombstoneVote { path: r.path(), did: r.signer.clone(), person: cx.person(&r.signer), author, action: t.action, sensitive: t.reason == TombstoneReason::Sensitive });
     }
     let mut visibility: BTreeMap<&str, Visibility> = BTreeMap::new();
     for (id, mem) in &memories {
@@ -439,7 +434,9 @@ pub fn compute(inp: &Inputs) -> Computed {
     let fresh = inp.freshness.endorsements_count();
     let mut per_memory: BTreeMap<&str, Votes> = BTreeMap::new();
     for r in singles.iter().filter(|r| r.record.kind() == Kind::Endorsement) {
-        let KindFields::Endorsement(e) = &r.record.kind_fields else { continue };
+        let KindFields::Endorsement(e) = &r.record.kind_fields else {
+            continue;
+        };
         let path = r.path();
         let member = inp.roster.member(&r.signer).expect("standing passed");
         let needs_steward = e.verdict != Verdict::Dispute;

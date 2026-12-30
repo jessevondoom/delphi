@@ -39,10 +39,14 @@ fn cell_of(v: &Value, what: &str) -> Result<Cell, DocError> {
             "yes" | "y" | "true" => Cell::Yes,
             "partial" | "some" | "partly" => Cell::Partial,
             "no" | "n" | "false" => Cell::No,
-            _ if s.chars().count() > 40 => return Err(bad(format!("{} is over 40 characters; a cell holds a few words", what))),
+            _ if s.chars().count() > 40 => {
+                return Err(bad(format!("{} is over 40 characters; a cell holds a few words", what)));
+            }
             _ => Cell::Text(s.trim().to_string()),
         },
-        _ => return Err(bad(format!("{} is a list or object; a cell is yes, partial, no, text, a number or empty", what))),
+        _ => {
+            return Err(bad(format!("{} is a list or object; a cell is yes, partial, no, text, a number or empty", what)));
+        }
     })
 }
 
@@ -73,14 +77,7 @@ pub(super) fn parse(v: &Value) -> Result<Matrix, DocError> {
 pub(super) fn layout(m: &Matrix, top: f64) -> Scene {
     let row_label_w = m.rows.iter().map(|r| tw(r, 12.0)).fold(tw(m.corner.as_deref().unwrap_or(""), 11.0), f64::max).min(240.0) + 24.0;
     let col_lines: Vec<Vec<String>> = m.cols.iter().map(|c| wrap(c, 14, 2)).collect();
-    let cell_w = m
-        .cells
-        .iter()
-        .flatten()
-        .map(|c| if let Cell::Text(t) = c { tw(t, 12.0) + 20.0 } else { 0.0 })
-        .chain(col_lines.iter().map(|l| l.iter().map(|x| tw(x, 12.0)).fold(0.0, f64::max) + 20.0))
-        .fold(84.0, f64::max)
-        .min(150.0);
+    let cell_w = m.cells.iter().flatten().map(|c| if let Cell::Text(t) = c { tw(t, 12.0) + 20.0 } else { 0.0 }).chain(col_lines.iter().map(|l| l.iter().map(|x| tw(x, 12.0)).fold(0.0, f64::max) + 20.0)).fold(84.0, f64::max).min(150.0);
     let head_h = 12.0 + col_lines.iter().map(|l| l.len()).max().unwrap_or(1) as f64 * 15.0;
     let row_h = 34.0;
     let (x0, y0) = (PAD, top);

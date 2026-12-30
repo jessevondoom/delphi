@@ -71,12 +71,7 @@ struct QueueInner {
 
 impl ClientQueue {
     pub fn new(cap: usize) -> Arc<ClientQueue> {
-        Arc::new(ClientQueue {
-            inner: Mutex::new(QueueInner { items: VecDeque::new(), resync_pending: false, closed: false }),
-            notify: Notify::new(),
-            cap,
-            dropped_frames: AtomicU64::new(0),
-        })
+        Arc::new(ClientQueue { inner: Mutex::new(QueueInner { items: VecDeque::new(), resync_pending: false, closed: false }), notify: Notify::new(), cap, dropped_frames: AtomicU64::new(0) })
     }
 
     pub fn len(&self) -> usize {

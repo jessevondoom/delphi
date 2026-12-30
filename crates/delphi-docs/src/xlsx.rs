@@ -27,7 +27,9 @@ fn workbook(pkg: &Pkg) -> Result<(Vec<Sheet>, bool), DocError> {
             match name.as_str() {
                 "workbookPr" => date1904 = matches!(attr(&attrs, "date1904"), Some("1" | "true")),
                 "sheet" => {
-                    let Some(rel) = attr(&attrs, "r:id").and_then(|id| rels.get(id)) else { return };
+                    let Some(rel) = attr(&attrs, "r:id").and_then(|id| rels.get(id)) else {
+                        return;
+                    };
                     sheets.push(Sheet { name: attr(&attrs, "name").unwrap_or("?").to_string(), path: rel.target.clone(), hidden: attr(&attrs, "state").is_some_and(|s| s != "visible") });
                 }
                 _ => {}
@@ -39,7 +41,9 @@ fn workbook(pkg: &Pkg) -> Result<(Vec<Sheet>, bool), DocError> {
 
 fn shared_strings(pkg: &Pkg) -> Result<Vec<String>, DocError> {
     let mut out = vec![];
-    let Some(xml) = pkg.part("xl/sharedStrings.xml")? else { return Ok(out) };
+    let Some(xml) = pkg.part("xl/sharedStrings.xml")? else {
+        return Ok(out);
+    };
     let (mut cur, mut in_si, mut in_t, mut phonetic) = (String::new(), false, false, 0usize);
     let _ = walk(&xml, pkg.limits.max_nodes, |ev| match ev {
         Ev::Start { name, .. } => match name.as_str() {
@@ -68,7 +72,9 @@ fn shared_strings(pkg: &Pkg) -> Result<Vec<String>, DocError> {
 
 /// For each cell format index: does it show a date or time?
 fn date_styles(pkg: &Pkg) -> Result<Vec<bool>, DocError> {
-    let Some(xml) = pkg.part("xl/styles.xml")? else { return Ok(vec![]) };
+    let Some(xml) = pkg.part("xl/styles.xml")? else {
+        return Ok(vec![]);
+    };
     let mut custom: HashMap<u32, String> = HashMap::new();
     let mut xfs: Vec<u32> = vec![];
     let mut in_xfs = false;
@@ -108,7 +114,9 @@ fn is_date_format(code: &str) -> bool {
             '"' => in_q = !in_q,
             '[' if !in_q => in_b = true,
             ']' if !in_q => in_b = false,
-            'y' | 'Y' | 'd' | 'D' | 'h' | 'H' | 's' | 'S' | 'm' | 'M' if !in_q && !in_b => return true,
+            'y' | 'Y' | 'd' | 'D' | 'h' | 'H' | 's' | 'S' | 'm' | 'M' if !in_q && !in_b => {
+                return true;
+            }
             _ => {}
         }
     }
@@ -139,7 +147,13 @@ fn serial_to_date(v: &str, date1904: bool) -> Option<String> {
     let secs = ((f - f.floor()) * 86_400.0).round() as i64;
     let (whole, secs) = if secs >= 86_400 { (whole + 1, 0) } else { (whole, secs) };
     // 1900 system: serial 1 is 1900-01-01 and 1900 is wrongly a leap year, so serials from 61 on are offset by 25569.
-    let unix = if date1904 { whole - 24_107 } else if whole >= 61 { whole - 25_569 } else { whole - 25_568 };
+    let unix = if date1904 {
+        whole - 24_107
+    } else if whole >= 61 {
+        whole - 25_569
+    } else {
+        whole - 25_568
+    };
     let (y, m, d) = civil(unix);
     Some(if secs == 0 { format!("{:04}-{:02}-{:02}", y, m, d) } else { format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", y, m, d, secs / 3600, secs % 3600 / 60, secs % 60) })
 }
@@ -201,7 +215,13 @@ fn read_sheet(xml: &[u8], ctx: &Ctx, range: Range, max_nodes: usize) -> (Collect
                 let shown = match ty.as_str() {
                     "s" => v.trim().parse::<usize>().ok().and_then(|i| ctx.strings.get(i)).cloned().unwrap_or_default(),
                     "inlineStr" => is.clone(),
-                    "b" => if v.trim() == "1" { "TRUE".into() } else { "FALSE".into() },
+                    "b" => {
+                        if v.trim() == "1" {
+                            "TRUE".into()
+                        } else {
+                            "FALSE".into()
+                        }
+                    }
                     "str" | "e" | "d" => v.clone(),
                     _ if v.is_empty() => String::new(),
                     _ if ctx.date_styles.get(style).copied().unwrap_or(false) => serial_to_date(&v, ctx.date1904).unwrap_or_else(|| v.clone()),
@@ -237,15 +257,18 @@ pub fn extract(pkg: &Pkg, req: &Request) -> Result<Extract, DocError> {
     let names = || sheets.iter().enumerate().map(|(i, s)| format!("{}: {}", i + 1, s.name)).collect::<Vec<_>>().join(", ");
     let mut loss = vec![];
     let mut text = String::new();
-    let render = |i: usize, range: Range, loss: &mut Vec<String>| -> Result<String, DocError> {
+    let mut truncated = false;
+    let mut render = |i: usize, range: Range, loss: &mut Vec<String>| -> Result<String, DocError> {
         let s = &sheets[i];
         let xml = pkg.part(&s.path)?.ok_or_else(|| DocError(format!("sheet `{}` points at a missing part", s.name)))?;
         let (col, err) = read_sheet(&xml, &ctx, range, pkg.limits.max_nodes);
         if let Some(e) = err {
             loss.push(format!("sheet `{}` stops early: {}", s.name, e));
+            truncated = true;
         }
-        let (t, l) = col.render(&format!("## Sheet {}: {}", i + 1, s.name), s.hidden.then_some("hidden"));
+        let (t, l, cut) = col.render(&format!("## Sheet {}: {}", i + 1, s.name), s.hidden.then_some("hidden"));
         loss.extend(l);
+        truncated |= cut;
         Ok(t)
     };
     let selected = match &req.sheet {
@@ -286,7 +309,7 @@ pub fn extract(pkg: &Pkg, req: &Request) -> Result<Extract, DocError> {
     if !pkg.parts_under("xl/pivotTables/").is_empty() {
         loss.push("pivot tables not read (their cell values are)".to_string());
     }
-    Ok(Extract { format: Format::Xlsx, text, unit: Unit::Sheet, total_units: Some(sheets.len()), truncated: false, loss, supported: true })
+    Ok(Extract { format: Format::Xlsx, text, unit: Unit::Sheet, total_units: Some(sheets.len()), truncated: truncated || (selected.is_none() && sheets.len() > MAX_SUMMARY_SHEETS), loss, supported: true })
 }
 
 #[cfg(test)]

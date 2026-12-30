@@ -27,7 +27,11 @@ fn octal(field: &[u8]) -> Option<u64> {
     }
     let s: Vec<u8> = field.iter().copied().take_while(|&b| b != 0).collect();
     let t = std::str::from_utf8(&s).ok()?.trim();
-    if t.is_empty() { Some(0) } else { u64::from_str_radix(t, 8).ok() }
+    if t.is_empty() {
+        Some(0)
+    } else {
+        u64::from_str_radix(t, 8).ok()
+    }
 }
 
 fn cstr(b: &[u8]) -> &[u8] {
@@ -39,8 +43,12 @@ fn pax(data: &[u8]) -> Vec<(String, Vec<u8>)> {
     let mut out = vec![];
     let mut p = 0;
     while p < data.len() {
-        let Some(sp) = data[p..].iter().position(|&c| c == b' ') else { break };
-        let Some(len) = std::str::from_utf8(&data[p..p + sp]).ok().and_then(|s| s.parse::<usize>().ok()) else { break };
+        let Some(sp) = data[p..].iter().position(|&c| c == b' ') else {
+            break;
+        };
+        let Some(len) = std::str::from_utf8(&data[p..p + sp]).ok().and_then(|s| s.parse::<usize>().ok()) else {
+            break;
+        };
         if len <= sp + 1 || p + len > data.len() {
             break;
         }
@@ -179,8 +187,12 @@ impl Archive for Tar<'_> {
         match &it.kind {
             Kind::File => {}
             Kind::Dir => return Err(DocError(format!("`{}` is a directory", it.name))),
-            Kind::Symlink(_) => return Err(DocError(format!("`{}` is a symbolic link; links are never followed", it.name))),
-            Kind::Other(w) => return Err(DocError(format!("`{}` is a {}; it has no readable content", it.name, w))),
+            Kind::Symlink(_) => {
+                return Err(DocError(format!("`{}` is a symbolic link; links are never followed", it.name)));
+            }
+            Kind::Other(w) => {
+                return Err(DocError(format!("`{}` is a {}; it has no readable content", it.name, w)));
+            }
         }
         let (start, len) = self.data[i];
         if len > limits.max_input.min(limits.max_expanded) {

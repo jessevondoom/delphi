@@ -23,7 +23,7 @@ fn home_of(fx: &Fx) -> std::path::PathBuf {
 fn job(fx: &Fx, key: Identity, action: Action) -> impl FnOnce(&mut dyn crate::xenia_publish::Approver) -> Result<Published, PublishError> + Send + 'static {
     let (home, url) = (home_of(fx), fx.remote.url());
     move |ap| {
-        let store = Store::open(&home, "acme", "acme-main", &url, true).map_err(|e| PublishError::Io(e.to_string()))?;
+        let store = Store::open(&home, "acme", "acme-main", &url, true).map_err(|e| PublishError::Io(e.to_string()))?.with_test_share_approval();
         let p = Publisher::new(&store, crate::xenia_fixture::cfg(), &NoIndex);
         action.run(&p, &key, ap)
     }

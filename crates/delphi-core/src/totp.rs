@@ -118,7 +118,9 @@ impl std::fmt::Display for StepUpError {
             StepUpError::Locked { retry_in_secs } => write!(f, "too many wrong codes; step-up is locked for {} more seconds", retry_in_secs),
             StepUpError::Wrong => write!(f, "that authenticator code is wrong"),
             StepUpError::Replayed => write!(f, "that authenticator code was already used; wait for the next one"),
-            StepUpError::Unavailable => write!(f, "step-up cannot record its state, so it approves nothing"),
+            StepUpError::Unavailable => {
+                write!(f, "step-up cannot record its state, so it approves nothing")
+            }
         }
     }
 }
@@ -251,7 +253,9 @@ impl Verifier {
     }
 
     fn save(&self, used: &HashSet<u64>, failures: &VecDeque<u64>) -> std::io::Result<()> {
-        let Some(path) = &self.path else { return Ok(()) };
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
         let mut text = String::from("delphi-totp-state 1\n");
         let mut steps: Vec<_> = used.iter().collect();
         steps.sort();
@@ -358,7 +362,9 @@ fn temp_prefix(path: &Path) -> TempName {
 
 /// Remove temp files a crash left behind; unlinking never follows a symlink.
 fn remove_stale_temps(path: &Path) {
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else { return };
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return;
+    };
     let prefix = format!("{}.tmp.", name);
     if let Ok(entries) = std::fs::read_dir(dir) {
         for e in entries.flatten() {
@@ -548,16 +554,22 @@ mod tests {
         assert!(locked_after(&path, |p| rm(&marker_of(p))), "the marker deleted");
         // the file and the marker, with the anchor left: the pair deleted is not a clean start
         let (_d, path) = homed();
-        assert!(locked_after(&path, |p| {
-            rm(p);
-            rm(&marker_of(p));
-        }), "the file and the marker deleted, the anchor remains");
+        assert!(
+            locked_after(&path, |p| {
+                rm(p);
+                rm(&marker_of(p));
+            }),
+            "the file and the marker deleted, the anchor remains"
+        );
         // the file and the anchor, with the marker left
         let (_d, path) = homed();
-        assert!(locked_after(&path, |p| {
-            rm(p);
-            rm(&anchor_of(p).unwrap());
-        }), "the file and the anchor deleted, the marker remains");
+        assert!(
+            locked_after(&path, |p| {
+                rm(p);
+                rm(&anchor_of(p).unwrap());
+            }),
+            "the file and the anchor deleted, the marker remains"
+        );
         // the anchor alone is only made again: the state keeps its history (a replayed code is still a replay)
         let (_d, path) = homed();
         let t = 1_700_000_000u64;

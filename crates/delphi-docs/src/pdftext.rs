@@ -16,14 +16,7 @@ const ID: M = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// `a` applied first, then `b`.
 fn mul(a: &M, b: &M) -> M {
-    [
-        a[0] * b[0] + a[1] * b[2],
-        a[0] * b[1] + a[1] * b[3],
-        a[2] * b[0] + a[3] * b[2],
-        a[2] * b[1] + a[3] * b[3],
-        a[4] * b[0] + a[5] * b[2] + b[4],
-        a[4] * b[1] + a[5] * b[3] + b[5],
-    ]
+    [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]]
 }
 
 fn translate(tx: f64, ty: f64) -> M {
@@ -48,6 +41,7 @@ struct Interp<'a, 'd> {
     fonts: &'a mut HashMap<u32, Rc<Font>>,
     out: String,
     images: usize,
+    drawn: bool,
     unmapped: usize,
     ctm: M,
     gstack: Vec<M>,
@@ -84,7 +78,9 @@ fn skip_inline_image(lx: &mut Lex) {
     let mut p = lx.pos;
     let data_start = loop {
         match find(b, b"ID", p) {
-            Some(i) if i > 0 && is_ws(b[i - 1]) && b.get(i + 2).is_none_or(|&c| is_ws(c)) => break i + 3,
+            Some(i) if i > 0 && is_ws(b[i - 1]) && b.get(i + 2).is_none_or(|&c| is_ws(c)) => {
+                break i + 3;
+            }
             Some(i) => p = i + 2,
             None => {
                 lx.pos = b.len();
@@ -257,6 +253,7 @@ impl Interp<'_, '_> {
                     self.xobject(res, n, depth);
                 }
             }
+            "l" | "c" | "v" | "y" | "sh" => self.drawn = true,
             _ => {}
         }
     }
@@ -286,17 +283,28 @@ impl Interp<'_, '_> {
 
     fn xobject(&mut self, res: &Dict, name: &str, depth: usize) {
         let xo = self.doc.lookup(res, "XObject");
-        let Some(entry) = xo.dict().and_then(|d| d.get(name)).cloned() else { return };
+        let Some(entry) = xo.dict().and_then(|d| d.get(name)).cloned() else {
+            self.drawn = true;
+            return;
+        };
         let resolved = self.doc.deref(&entry);
-        let Obj::Stream(s) = &*resolved else { return };
+        let Obj::Stream(s) = &*resolved else {
+            self.drawn = true;
+            return;
+        };
         match self.doc.lookup(&s.dict, "Subtype").name() {
             Some("Image") => self.images += 1,
             Some("Form") => {
                 let id = if let Obj::Ref(n) = entry { Some(n) } else { None };
                 if depth >= self.max_depth || id.is_some_and(|n| self.forms.contains(&n)) {
+                    // A form left unread for its depth may hold the text; one met again is read already.
+                    self.drawn |= depth >= self.max_depth;
                     return;
                 }
-                let Ok((data, _)) = self.doc.decode(s) else { return };
+                let Ok((data, _)) = self.doc.decode(s) else {
+                    self.drawn = true;
+                    return;
+                };
                 let m = self.doc.lookup(&s.dict, "Matrix");
                 let matrix = match m.arr() {
                     Some(a) if a.len() == 6 => {
@@ -324,7 +332,9 @@ impl Interp<'_, '_> {
     }
 
     fn show(&mut self, bytes: &[u8]) {
-        let Some(font) = self.font.clone() else { return };
+        let Some(font) = self.font.clone() else {
+            return;
+        };
         for g in font.glyphs(bytes) {
             self.place(&g);
         }
@@ -394,6 +404,8 @@ fn tidy(text: &str) -> String {
 struct PageText {
     text: String,
     images: usize,
+    /// Whether it draws lines or curves, which may be letters, or holds a part that was not read.
+    drawn: bool,
     unmapped: usize,
     truncated: bool,
     problem: Option<String>,
@@ -433,6 +445,7 @@ fn page_text(doc: &Doc, fonts: &mut HashMap<u32, Rc<Font>>, page: &Page, budget:
         fonts,
         out: String::new(),
         images: 0,
+        drawn: false,
         unmapped: 0,
         ctm: ID,
         gstack: vec![],
@@ -453,7 +466,7 @@ fn page_text(doc: &Doc, fonts: &mut HashMap<u32, Rc<Font>>, page: &Page, budget:
     };
     it.run(&content, &res, 0);
     *budget = it.budget;
-    PageText { text: tidy(&it.out), images: it.images, unmapped: it.unmapped, truncated: it.truncated, problem }
+    PageText { text: tidy(&it.out), images: it.images, drawn: it.drawn, unmapped: it.unmapped, truncated: it.truncated, problem }
 }
 
 /// A PDF text string: UTF-16BE with a byte-order mark, or PDFDocEncoding (taken as Latin-1).
@@ -467,7 +480,11 @@ fn pdf_string(b: &[u8]) -> String {
 
 fn list(pages: &[usize]) -> String {
     let shown: Vec<String> = pages.iter().take(20).map(|p| p.to_string()).collect();
-    if pages.len() > 20 { format!("{} and {} more", shown.join(", "), pages.len() - 20) } else { shown.join(", ") }
+    if pages.len() > 20 {
+        format!("{} and {} more", shown.join(", "), pages.len() - 20)
+    } else {
+        shown.join(", ")
+    }
 }
 
 pub fn extract(bytes: &[u8], req: &Request, limits: &Limits) -> Result<Extract, DocError> {
@@ -504,13 +521,16 @@ pub fn extract(bytes: &[u8], req: &Request, limits: &Limits) -> Result<Extract, 
         if pt.unmapped > 0 {
             unmapped_pages.push(n);
         }
-        if pt.text.is_empty() {
+        // A blank page is all there.
+        if pt.text.is_empty() && (pt.images > 0 || pt.unmapped > 0 || pt.drawn || pt.problem.is_some()) {
             empty.push(n);
         }
         if let Some(p) = pt.problem {
+            truncated = true;
             loss.push(format!("page {}: part of the content could not be decoded ({})", n, p));
         }
         if pt.truncated {
+            truncated = true;
             loss.push(format!("page {}: reading stopped at a size limit", n));
         }
         let block = format!("## Page {}\n\n{}\n\n", n, if pt.text.is_empty() { "(no text)" } else { &pt.text });
@@ -528,9 +548,11 @@ pub fn extract(bytes: &[u8], req: &Request, limits: &Limits) -> Result<Extract, 
         loss.push("the cross-reference table was damaged and was rebuilt by scanning the file".to_string());
     }
     if !empty.is_empty() {
+        truncated = true;
         loss.push(format!("page(s) {}: no text layer (scanned or image-only pages need OCR, which is not built in)", list(&empty)));
     }
     if unmapped > 0 {
+        truncated = true;
         loss.push(format!("{} character(s) on page(s) {} use fonts with no Unicode map and were skipped", unmapped, list(&unmapped_pages)));
     }
     if images > 0 {

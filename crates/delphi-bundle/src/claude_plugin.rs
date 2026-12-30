@@ -54,7 +54,9 @@ fn sensitive_options(v: &Value, path: &str, out: &mut Vec<String>) {
 
 pub fn parse(text: &str) -> Result<PluginMeta, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {}", e))?;
-    let Some(o) = v.as_object() else { return Err("must be a JSON object".into()) };
+    let Some(o) = v.as_object() else {
+        return Err("must be a JSON object".into());
+    };
     let s = |k: &str| o.get(k).and_then(|x| x.as_str()).map(String::from);
     let author = o.get("author");
     let mut m = PluginMeta {

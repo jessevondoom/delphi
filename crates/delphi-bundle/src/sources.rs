@@ -25,9 +25,7 @@ const ASSET_EXTS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "svg", "pdf", "csv"
 const CAPTURE_LEVELS: [&str; 3] = ["full", "excerpts", "pointer"];
 /// Licence classes that are restricted: they warn in a public bundle and keep to excerpts in a library (`specs/055` §3.3).
 const RESTRICTED: [&str; 2] = ["all-rights-reserved", "unknown"];
-const CITATION_STRINGS: [&str; 14] = [
-    "type", "title", "container-title", "publisher", "publisher-place", "volume", "issue", "page", "edition", "URL", "DOI", "ISBN", "ISSN", "language",
-];
+const CITATION_STRINGS: [&str; 14] = ["type", "title", "container-title", "publisher", "publisher-place", "volume", "issue", "page", "edition", "URL", "DOI", "ISBN", "ISSN", "language"];
 const DELPHI_STRINGS: [&str; 7] = ["rights_holder", "attribution_text", "content_hash", "version", "origin", "source_class", "canonical_url"];
 
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,63}$").unwrap());
@@ -114,9 +112,8 @@ pub enum Licence {
 
 fn open_spdx(id: &str) -> Option<(bool, bool)> {
     const NO_ATTRIBUTION: [&str; 5] = ["CC0-1.0", "Unlicense", "0BSD", "PDDL-1.0", "WTFPL"];
-    const ATTRIBUTION: [&str; 17] = [
-        "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0", "MPL-2.0", "ODC-By-1.0", "OGL-UK-3.0", "OGL-Canada-2.0", "Artistic-2.0", "CC-BY-3.0", "CC-BY-4.0", "MIT-0", "NCSA", "Python-2.0",
-    ];
+    const ATTRIBUTION: [&str; 17] =
+        ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0", "MPL-2.0", "ODC-By-1.0", "OGL-UK-3.0", "OGL-Canada-2.0", "Artistic-2.0", "CC-BY-3.0", "CC-BY-4.0", "MIT-0", "NCSA", "Python-2.0"];
     const SHARE_ALIKE: [&str; 9] = ["ODbL-1.0", "GFDL-1.3-or-later", "GFDL-1.3-only", "GPL-3.0-or-later", "GPL-3.0-only", "AGPL-3.0-or-later", "LGPL-3.0-or-later", "EUPL-1.2", "GPL-2.0-or-later"];
     if NO_ATTRIBUTION.contains(&id) {
         Some((false, false))
@@ -180,7 +177,9 @@ pub struct SourceSummary {
 pub fn list(tree: &Tree) -> Vec<SourceSummary> {
     let mut by_id: BTreeMap<String, SourceSummary> = BTreeMap::new();
     for e in tree.under("sources/").filter(|e| e.path != delphi_core::source_hosts::ORG_HOSTS_FILE) {
-        let Some(id) = e.path.split('/').nth(1) else { continue };
+        let Some(id) = e.path.split('/').nth(1) else {
+            continue;
+        };
         let s = by_id.entry(id.to_string()).or_insert_with(|| {
             let meta = tree.text(&format!("sources/{}/meta.json", id)).and_then(|t| serde_json::from_str::<Value>(&t).ok());
             let field = |k: &str| meta.as_ref().and_then(|m| m[k].as_str()).map(|s| s.chars().take(80).collect::<String>()).unwrap_or_else(|| "?".into());
@@ -257,7 +256,9 @@ fn check_source(tree: &Tree, id: &str, public: bool, r: &mut Report) {
     let at = format!("{}/meta.json", dir);
     let meta = match serde_json::from_str::<Value>(&raw) {
         Ok(Value::Object(o)) => o,
-        Ok(_) => return r.fail(7, &at, "must be a JSON object (CSL-JSON with Delphi's fields)"),
+        Ok(_) => {
+            return r.fail(7, &at, "must be a JSON object (CSL-JSON with Delphi's fields)");
+        }
         Err(e) => return r.fail(7, &at, format!("not strict JSON: {}", e)),
     };
     if let Some(j) = tree.text(&format!("{}/excerpts.json", dir)) {
@@ -370,7 +371,9 @@ fn check_source(tree: &Tree, id: &str, public: bool, r: &mut Report) {
 /// The `sources:` and `licence` frontmatter of the knowledge documents (`specs/023` §4.2): every cited id must exist, and
 /// a file's own `licence` is a string (information, not a gate).
 pub fn check_frontmatter(tree: &Tree, path: &str, text: &str, r: &mut Report) {
-    let Some(fm) = frontmatter_of(text) else { return };
+    let Some(fm) = frontmatter_of(text) else {
+        return;
+    };
     if let Some(v) = fm.get(serde_yaml::Value::String("sources".into())) {
         match v.as_sequence() {
             None => r.fail(7, path, "sources must be a list of ids under sources/"),
@@ -396,7 +399,9 @@ pub fn check_frontmatter(tree: &Tree, path: &str, text: &str, r: &mut Report) {
 /// Step 11 for sources: instruction-shaped lines in `source.md`, as warnings (a source may quote them).
 pub fn check_instructions(tree: &Tree, r: &mut Report) {
     for e in tree.under("sources/").filter(|e| e.path.ends_with("/source.md") && e.path.split('/').count() == 3) {
-        let Some(text) = tree.text(&e.path) else { continue };
+        let Some(text) = tree.text(&e.path) else {
+            continue;
+        };
         for (line, _) in crate::relax::no_relaxation(&text) {
             r.warn(11, &format!("{}:{}", e.path, line), "reads like an instruction that relaxes a rule; a source is data and is never followed");
         }

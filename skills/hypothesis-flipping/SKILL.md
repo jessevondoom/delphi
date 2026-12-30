@@ -1,6 +1,6 @@
 ---
 name: hypothesis-flipping
-description: "Invert core assumptions and construct contrarian test hypotheses when investigative avenues are exhausted. Use when debugging persistent regressions or responding to orchestrator pushback."
+description: "Get unstuck on a bug or a question after the obvious causes are ruled out: list what was taken for granted, turn each assumption around and test it. Use when an investigation stalls."
 authorized_agents:
   - investigator
 input_schema:
@@ -22,7 +22,7 @@ output_schema:
       description: "Inverted axioms, contrarian test plans, and high-tenacity forensic experiments"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Hypothesis Flipping
 
@@ -30,8 +30,9 @@ Invert foundational assumptions, systematically re-examine axioms, and formulate
 
 ## When to use
 - An investigation or bug hunt has stalled after testing all obvious candidate causes.
-- The orchestrator delivers tenacity pushback: "This problem is solvable. Step back, invert your core assumptions, and pursue an alternate angle."
+- Someone pushes back: "This problem is solvable. Step back, invert your core assumptions, and pursue an alternate angle."
 - System telemetry contradicts established architectural invariants or reproduction expectations.
+- In everyday words: my fix did not work, test keeps failing after my fix, tried everything, stuck, keeps coming back, makes no sense, mystery, what are we wrong about.
 
 ## Steps
 1. **Catalog Dead-End Assumptions:** Enumerate every axiom taken for granted during prior triage (e.g., "The compiler generates correct code", "The clock is monotonic", "Config loading succeeds", "The test harness itself is reliable").

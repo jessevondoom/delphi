@@ -7,23 +7,19 @@
 pub mod archive;
 mod cache;
 pub mod chart;
-pub mod diagram;
 mod csv;
 mod data;
+pub mod diagram;
 mod docx;
 mod epub;
-mod html;
 pub mod font;
+pub mod gif;
+mod html;
 pub mod htmlkinds;
 pub mod htmllint;
 pub mod htmlpage;
-pub mod gif;
-pub mod jpeg;
-pub mod pixels;
-pub mod png;
-pub mod raster;
-pub mod sheetwriter;
 mod image;
+pub mod jpeg;
 pub mod limits;
 mod mail;
 pub mod markdown;
@@ -33,8 +29,12 @@ mod ooxml;
 mod pdf;
 mod pdffont;
 mod pdftext;
+pub mod pixels;
+pub mod png;
 mod pptx;
+pub mod raster;
 mod rtf;
+pub mod sheetwriter;
 pub mod sniff;
 mod sqlite;
 pub mod table;
@@ -89,7 +89,7 @@ pub struct Extract {
     pub unit: Unit,
     /// Units in the whole document, when known.
     pub total_units: Option<usize>,
-    /// The output hit a limit and more exists.
+    /// Part of the file is not in the text: the output hit a limit, rows, cells or pages were left out, or a part could not be read.
     pub truncated: bool,
     /// What this read lost, one line each (`specs/095` §2.5). The agent must not believe it read more than it did.
     pub loss: Vec<String>,
@@ -117,7 +117,10 @@ pub fn guarded<T>(what: &str, f: impl FnOnce() -> Result<T, DocError>) -> Result
 
 /// Readers that exist. Grows slice by slice (`specs/095` §10); anything else answers "not built yet".
 pub fn is_supported(format: Format) -> bool {
-    matches!(format, Format::Pdf | Format::Zip | Format::Docx | Format::Xlsx | Format::Pptx | Format::Odt | Format::Ods | Format::Odp | Format::Epub | Format::Sqlite | Format::Tar | Format::Gzip | Format::Png | Format::Jpeg | Format::Gif | Format::Webp) || format.is_text()
+    matches!(
+        format,
+        Format::Pdf | Format::Zip | Format::Docx | Format::Xlsx | Format::Pptx | Format::Odt | Format::Ods | Format::Odp | Format::Epub | Format::Sqlite | Format::Tar | Format::Gzip | Format::Png | Format::Jpeg | Format::Gif | Format::Webp
+    ) || format.is_text()
 }
 
 /// Extract text from `bytes`. `name` is the file name (a hint only).
@@ -279,6 +282,8 @@ fn gzip_extract(bytes: &[u8], name: &str, req: &Request, limits: &Limits, depth:
 
 #[cfg(test)]
 mod corpus_tests;
+#[cfg(test)]
+mod cut_tests;
 #[cfg(test)]
 mod office_tests;
 #[cfg(test)]

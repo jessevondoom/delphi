@@ -1,6 +1,6 @@
 ---
 name: risk-roi-analysis
-description: "Weigh the effort and risk of an option against its expected payoff and the cost of not doing it, using a one-page brief. Use when deciding whether to invest."
+description: "Decide whether something is worth doing: effort, risk, expected payoff, opportunity cost and the cheapest experiment, on one page. Use before investing time or money."
 authorized_agents:
   - strategist
 input_schema:
@@ -23,7 +23,7 @@ output_schema:
       description: "Path of the risk and ROI brief"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Risk and ROI Analysis
 
@@ -31,6 +31,7 @@ Decide whether the work is worth doing now, before deciding how.
 
 ## When to use
 - A proposal asks for significant effort and the payoff is uncertain.
+- In everyday words: is it worth it, worth the money, should we buy, invest, business case, cost and benefit.
 
 ## Steps
 1. State the payoff in observable terms: time saved, failures avoided, capability unlocked. Say how you would notice it.

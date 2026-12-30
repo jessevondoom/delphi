@@ -1,6 +1,6 @@
 ---
 name: systems-pattern-catalog
-description: "Select and apply proven systems, protocol, concurrency, and edge architectures to technical implementations. Use when choosing data models, networking protocols, or runtime execution patterns."
+description: "Choose proven patterns for networking, concurrency, storage and messaging: queues, protocols, caching, backpressure, synchronization. Use when designing or building a backend or distributed system."
 authorized_agents:
   - builder
 input_schema:
@@ -34,6 +34,7 @@ Apply established systems, networking, concurrency, and edge execution patterns 
 - Structuring concurrency models (CSP channels, actor model, event loops, thread pools, async/await).
 - Designing memory layouts, zero-copy data pipelines, or cache-conscious data structures.
 - Implementing edge compute, local-first synchronization, or low-latency IPC boundaries.
+- In everyday words: architecture for a service, real-time, websocket, database, scale out, offline sync.
 
 ## Steps
 1. **Profile Workload & Invariants:** Identify throughput, latency, concurrency, memory footprint, and fault-tolerance bounds.

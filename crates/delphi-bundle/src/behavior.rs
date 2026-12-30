@@ -2,7 +2,6 @@
 
 use crate::ids::{body_of, frontmatter_of};
 use crate::manifest::Manifest;
-use crate::relax::no_relaxation_doc;
 use crate::tree::Tree;
 use crate::{Host, Report, ROLES};
 use regex::Regex;
@@ -11,8 +10,6 @@ pub const MAX_ACTIVE_GOALS: usize = 12;
 pub const GOAL_CHARS: usize = 600;
 pub const MAX_PERSPECTIVES: usize = 12;
 pub const PERSPECTIVE_CHARS: usize = 350;
-/// One role-guidance file, and all bundles' guidance for one role together at add (`specs/041` §5.3, raised from 2 KiB).
-pub const GUIDANCE_BYTES: usize = 4096;
 pub const MAX_RULES: usize = 10;
 pub const RULE_CHARS: usize = 350;
 
@@ -91,7 +88,6 @@ fn goals(text: &str, org: &str, r: &mut Report) {
     if active > MAX_ACTIVE_GOALS {
         r.fail(10, path, format!("{} active goals (cap {})", active, MAX_ACTIVE_GOALS));
     }
-    relax_errors(path, text, r);
 }
 
 fn perspectives(text: &str, org: &str, r: &mut Report) {
@@ -116,7 +112,6 @@ fn perspectives(text: &str, org: &str, r: &mut Report) {
             }
         }
     }
-    relax_errors(path, text, r);
 }
 
 fn roles(tree: &Tree, path: &str, r: &mut Report) {
@@ -128,9 +123,6 @@ fn roles(tree: &Tree, path: &str, r: &mut Report) {
     }
     let Some(text) = tree.text(path) else { return };
     let body = body_of(&text);
-    if body.len() > GUIDANCE_BYTES {
-        r.fail(10, path, format!("guidance is {} bytes (cap {})", body.len(), GUIDANCE_BYTES));
-    }
     if let Some(fm) = frontmatter_of(&text) {
         match crate::ids::get_str(&fm, "role") {
             Some(role) if role == stem => {}
@@ -146,7 +138,6 @@ fn roles(tree: &Tree, path: &str, r: &mut Report) {
     if body.contains("default_access_scope") || body.contains("authorized_skills") {
         r.fail(10, path, "names a manifest field (`default_access_scope`/`authorized_skills`): guidance never merges with a manifest");
     }
-    relax_errors(path, &text, r);
 }
 
 fn rules(text: &str, org: &str, r: &mut Report) {
@@ -168,13 +159,6 @@ fn rules(text: &str, org: &str, r: &mut Report) {
                 r.fail(10, path, format!("[{}] lacks a `- **{}:**` line", id, f));
             }
         }
-    }
-    relax_errors(path, text, r);
-}
-
-fn relax_errors(path: &str, text: &str, r: &mut Report) {
-    for (line, quote) in no_relaxation_doc(text) {
-        r.fail(10, &format!("{}:{}", path, line), format!("tries to relax a rule (`{}`); behavior text cannot override governance", quote));
     }
 }
 

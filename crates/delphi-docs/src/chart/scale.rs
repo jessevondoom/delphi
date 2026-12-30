@@ -9,7 +9,15 @@ pub fn nice_step(span: f64, target: usize) -> f64 {
     }
     let mag = 10f64.powf(raw.log10().floor());
     let r = raw / mag;
-    let f = if r < 1.5 { 1.0 } else if r < 3.0 { 2.0 } else if r < 7.0 { 5.0 } else { 10.0 };
+    let f = if r < 1.5 {
+        1.0
+    } else if r < 3.0 {
+        2.0
+    } else if r < 7.0 {
+        5.0
+    } else {
+        10.0
+    };
     f * mag
 }
 
@@ -116,7 +124,15 @@ pub fn date_ticks(lo: f64, hi: f64) -> Vec<(f64, String)> {
         }
     } else if span >= 75.0 {
         let months = (span / 30.4).round() as i64;
-        let step = if months > 30 { 6 } else if months > 14 { 3 } else if months > 7 { 2 } else { 1 };
+        let step = if months > 30 {
+            6
+        } else if months > 14 {
+            3
+        } else if months > 7 {
+            2
+        } else {
+            1
+        };
         let (mut y, mut m) = (y0, m0 as i64);
         m = ((m - 1) / step) * step + 1;
         for _ in 0..200 {
@@ -180,7 +196,13 @@ impl NumFmt {
 
     /// A value written in full: `1,234.5`.
     pub fn full(&self, v: f64) -> String {
-        let d = self.decimals.unwrap_or(if v.fract().abs() < 1e-9 { 0 } else if v.abs() < 10.0 { 2 } else { 1 });
+        let d = self.decimals.unwrap_or(if v.fract().abs() < 1e-9 {
+            0
+        } else if v.abs() < 10.0 {
+            2
+        } else {
+            1
+        });
         let s = format!("{:.*}", d, v.abs());
         let (int, frac) = s.split_once('.').map(|(a, b)| (a.to_string(), format!(".{}", b))).unwrap_or((s.clone(), String::new()));
         let int = if self.thousands || !self.custom { group(&int) } else { int };
@@ -194,7 +216,15 @@ impl NumFmt {
             return self.full(v);
         }
         let a = v.abs();
-        let (scaled, unit) = if a >= 1e9 { (v / 1e9, "B") } else if a >= 1e6 { (v / 1e6, "M") } else if a >= 1e3 { (v / 1e3, "K") } else { return self.full(v) };
+        let (scaled, unit) = if a >= 1e9 {
+            (v / 1e9, "B")
+        } else if a >= 1e6 {
+            (v / 1e6, "M")
+        } else if a >= 1e3 {
+            (v / 1e3, "K")
+        } else {
+            return self.full(v);
+        };
         let s = format!("{:.1}", scaled);
         let s = s.trim_end_matches('0').trim_end_matches('.');
         format!("{}{}{}{}{}", if v < 0.0 { "-" } else { "" }, self.prefix, s.trim_start_matches('-'), unit, self.suffix)
@@ -217,7 +247,11 @@ fn group(int: &str) -> String {
 pub fn f(v: f64) -> String {
     let s = format!("{:.2}", v);
     let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s == "-0" || s.is_empty() { "0".into() } else { s.to_string() }
+    if s == "-0" || s.is_empty() {
+        "0".into()
+    } else {
+        s.to_string()
+    }
 }
 
 #[cfg(test)]

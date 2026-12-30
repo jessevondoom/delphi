@@ -34,7 +34,9 @@ fn webp_frames(b: &[u8], cw: usize, ch: usize) -> Result<(), DocError> {
         while rest.len() >= 8 {
             let kind = &rest[..4];
             let size = u32::from_le_bytes([rest[4], rest[5], rest[6], rest[7]]) as usize;
-            let Some(payload) = rest.get(8..8 + size) else { return bad("a chunk is longer than the file") };
+            let Some(payload) = rest.get(8..8 + size) else {
+                return bad("a chunk is longer than the file");
+            };
             let (fw, fh) = match kind {
                 b"VP8 " => {
                     if payload.len() < 10 || payload[3..6] != [0x9d, 0x01, 0x2a] {
@@ -257,7 +259,7 @@ mod tests {
             flipped[i] ^= 0x5A;
         }
         let _ = decode(&flipped); // must not panic
-        // A simple-lossless header (VP8L) that claims 16384x16384 pixels: refused before the picture is allocated.
+                                  // A simple-lossless header (VP8L) that claims 16384x16384 pixels: refused before the picture is allocated.
         let mut huge = b"RIFF\0\0\0\0WEBPVP8L\x05\0\0\0\x2f".to_vec();
         huge.extend_from_slice(&(16383u32 | (16383 << 14)).to_le_bytes());
         huge.push(0);

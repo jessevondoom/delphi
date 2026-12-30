@@ -1,6 +1,6 @@
 ---
 name: git-bisect-hunt
-description: "Find the commit that introduced a regression with an automated reproduction and git bisect in a detached checkout. Use when something used to work."
+description: "Find the commit that broke something that used to work, with an automated reproduction and git bisect in a separate checkout. Use for a regression with a known good version."
 authorized_agents:
   - investigator
 input_schema:
@@ -33,6 +33,7 @@ Bisect turns "it broke sometime" into a single commit. It is only as good as the
 
 ## When to use
 - A behaviour regressed and a known-good revision exists.
+- In everyday words: it used to work, since which version, which change caused it, broke last week, stopped working.
 
 ## Steps
 1. Make the reproduction a single command that exits 0 when good and non-zero when bad, and that fails for the reason in the bug report, not for build or setup errors.

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Delphi looks at a commit before git makes it (CHK-21): `delphi check change --staged`. Git runs this file, with the file that holds the
+# commit's message, from the hooks folder of the repository; `delphi check change --hook` prints it and says where it goes.
+# It stops a commit only for one of the four faults it names. Whatever else happens, the commit goes through and one line says so.
+# To go past it once: git commit --no-verify. To take it out: delete this file.
+
+skipped() { echo "delphi: this commit was not looked at: $1" >&2; exit 0; }
+
+command -v delphi > /dev/null 2>&1 || skipped "delphi was not found on PATH"
+said=$(mktemp "${TMPDIR:-/tmp}/commit-look.XXXXXX") || skipped "no temporary file could be made"
+trap 'rm -f "$said"' EXIT
+trap 'exit 130' INT TERM HUP
+end=$(($(date +%s) + 10))
+delphi check change --staged --message "$1" > "$said" 2>&1 < /dev/null &
+look=$!
+while kill -0 "$look" 2> /dev/null; do
+  if [ "$(date +%s)" -gt "$end" ]; then
+    kill -9 "$look" 2> /dev/null
+    wait "$look" 2> /dev/null
+    skipped "delphi took longer than 10 seconds"
+  fi
+  sleep 0.05 2> /dev/null || sleep 1
+done
+wait "$look"
+code=$?
+[ "$code" = 0 ] && exit 0
+if [ "$code" = 1 ] && grep -Eq ' CHK-21 failed: (stray|link|no-rule|no-kind): ' "$said"; then
+  cat "$said" >&2
+  exit 1
+fi
+why=$(sed -n 's/^verdict: //p' "$said" | tail -n 1)
+skipped "delphi ended with exit $code${why:+ ($why)}; it may be older than this hook"

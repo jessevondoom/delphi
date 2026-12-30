@@ -94,7 +94,11 @@ impl Scalar {
 
     /// A string value. An unquoted `null` is not a string; spell it `"null"` to mean the word.
     pub fn as_str(&self) -> Option<&str> {
-        if self.is_null() { None } else { Some(&self.text) }
+        if self.is_null() {
+            None
+        } else {
+            Some(&self.text)
+        }
     }
 
     /// A canonical decimal integer: digits only, no sign, no leading zero, at most 15 digits, unquoted.
@@ -140,7 +144,11 @@ impl Map {
 
     /// Ok only if every key has been taken.
     pub fn finish(self) -> Res<()> {
-        if self.entries.is_empty() { Ok(()) } else { err("unknown key") }
+        if self.entries.is_empty() {
+            Ok(())
+        } else {
+            err("unknown key")
+        }
     }
 
     /// The first key anywhere in this tree (any depth, any list element) that is in `names`.
@@ -280,7 +288,9 @@ pub fn parse(bytes: &[u8]) -> Res<Document> {
     let mut closed = false;
     for raw in rest.split_inclusive('\n') {
         // A last line with no newline can't be the closing delimiter: the publisher always ends it with LF.
-        let Some(line) = raw.strip_suffix('\n') else { break };
+        let Some(line) = raw.strip_suffix('\n') else {
+            break;
+        };
         consumed += raw.len();
         if line == "---" {
             closed = true;
@@ -507,8 +517,25 @@ mod tests {
     #[test]
     fn yaml_features_are_refused() {
         for b in [
-            "a: &x 1\n", "a: *x\n", "a: !!str 1\n", "a: !tag 1\n", "<<: *x\n", "a: [*x, *x]\n", "a: |\n", "a: >\n", "a: {b: 1}\n", "a: 'single'\n",
-            "a: 1 # comment\n", "# comment\na: 1\n", "a: 1\na: 2\n", "a:\n  b: 1\n  b: 2\n", "a: @x\n", "a: %x\n", "a: `x`\n", "? a\n", "- a\n",
+            "a: &x 1\n",
+            "a: *x\n",
+            "a: !!str 1\n",
+            "a: !tag 1\n",
+            "<<: *x\n",
+            "a: [*x, *x]\n",
+            "a: |\n",
+            "a: >\n",
+            "a: {b: 1}\n",
+            "a: 'single'\n",
+            "a: 1 # comment\n",
+            "# comment\na: 1\n",
+            "a: 1\na: 2\n",
+            "a:\n  b: 1\n  b: 2\n",
+            "a: @x\n",
+            "a: %x\n",
+            "a: `x`\n",
+            "? a\n",
+            "- a\n",
         ] {
             bad(b);
         }
@@ -517,9 +544,34 @@ mod tests {
     #[test]
     fn layout_is_canonical() {
         for b in [
-            "a:1\n", "a:  1\n", "a: 1 \n", "\na: 1\n", "a: 1\n\nb: 2\n", "a: 1\r\n", " a: 1\n", "A: 1\n", "a-b: 1\n", "a b: 1\n", "a:\n", "a:\n b: 1\n", "a:\n    b: 1\n",
-            "a:\n  b: 1\n c: 2\n", "a: [1,, 2]\n", "a: [1, 2,]\n", "a: [ 1]\n", "a: [1 ,2]\n", "a: [1,  2]\n", "a: [1\n", "a: \"x\" y\n", "a: \"x\n", "a: \"\\n\"\n", "a: \"\\u0041\"\n",
-            "...\n", "a:\n  - b: 1\n  c: 2\n", "a:\n  -\n", "a:\n  - b\n",
+            "a:1\n",
+            "a:  1\n",
+            "a: 1 \n",
+            "\na: 1\n",
+            "a: 1\n\nb: 2\n",
+            "a: 1\r\n",
+            " a: 1\n",
+            "A: 1\n",
+            "a-b: 1\n",
+            "a b: 1\n",
+            "a:\n",
+            "a:\n b: 1\n",
+            "a:\n    b: 1\n",
+            "a:\n  b: 1\n c: 2\n",
+            "a: [1,, 2]\n",
+            "a: [1, 2,]\n",
+            "a: [ 1]\n",
+            "a: [1 ,2]\n",
+            "a: [1,  2]\n",
+            "a: [1\n",
+            "a: \"x\" y\n",
+            "a: \"x\n",
+            "a: \"\\n\"\n",
+            "a: \"\\u0041\"\n",
+            "...\n",
+            "a:\n  - b: 1\n  c: 2\n",
+            "a:\n  -\n",
+            "a:\n  - b\n",
         ] {
             bad(b);
         }
@@ -604,7 +656,9 @@ mod tests {
     fn null_and_integers_are_typed_by_the_schema_not_the_parser() {
         let Some(Value::Scalar(n)) = parse(&doc("a: null\n")).unwrap().front.take("a") else { panic!() };
         assert!(n.is_null() && n.as_str().is_none());
-        let Some(Value::Scalar(q)) = parse(&doc("a: \"null\"\n")).unwrap().front.take("a") else { panic!() };
+        let Some(Value::Scalar(q)) = parse(&doc("a: \"null\"\n")).unwrap().front.take("a") else {
+            panic!()
+        };
         assert_eq!(q.as_str(), Some("null"));
         for (t, want) in [("0", Some(0)), ("7", Some(7)), ("007", None), ("-1", None), ("+1", None), ("1.0", None), ("0x1", None), ("1e3", None), ("1234567890123456", None)] {
             assert_eq!(Scalar { text: t.into(), quoted: false }.as_int(), want, "{t}");

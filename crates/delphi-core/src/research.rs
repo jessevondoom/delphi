@@ -122,10 +122,7 @@ pub const LABEL_MAX_CHARS: usize = 64;
 
 /// The ids a one-off agent's label may not pass for: the thirteen core roles, the human operator and the reserved librarian.
 /// A label equal to one of these, or to the active theme's display name for one of them, is not shown (see [`one_off_label`]).
-pub const RESERVED_LABEL_IDS: [&str; 15] = [
-    "orchestrator", "builder", "architect", "investigator", "scout", "strategist", "red-team", "writer", "messenger", "validator", "administrator",
-    "assistant", "advocate", "librarian", "operator",
-];
+pub const RESERVED_LABEL_IDS: [&str; 15] = ["orchestrator", "builder", "architect", "investigator", "scout", "strategist", "red-team", "writer", "messenger", "validator", "administrator", "assistant", "advocate", "librarian", "operator"];
 
 /// How a label is compared with the reserved names: lower case, full-width Latin folded to ASCII, `-` and `_` read as spaces,
 /// runs of spaces squeezed, and zero-width and soft-hyphen characters (which a hostile label could use to split a name) dropped.
@@ -403,9 +400,13 @@ pub fn header_shaped(line: &str) -> bool {
     let s: String = s.chars().take(32).filter(|c| *c != ESCAPE_MARK).collect();
     let mut cs = s.chars();
     let Some(open) = cs.next() else { return false };
-    let Some(k) = BADGE_OPEN.iter().position(|c| *c == open) else { return false };
+    let Some(k) = BADGE_OPEN.iter().position(|c| *c == open) else {
+        return false;
+    };
     let rest: Vec<char> = cs.collect();
-    let Some(i) = rest.iter().position(|c| BADGE_CLOSE.contains(c)) else { return false };
+    let Some(i) = rest.iter().position(|c| BADGE_CLOSE.contains(c)) else {
+        return false;
+    };
     // A real badge has three cells; up to eight allows the escaped and look-alike forms. `[` alone needs exactly three cells, so
     // `[x] done` and `[ ] todo` are not badges.
     let cells = if k == BADGE_OPEN.len() - 1 { i == 3 } else { i <= 8 };
@@ -538,7 +539,11 @@ pub fn render_set_apart(header: &str, payload: &str, gutter: &str) -> String {
         lines.pop();
     }
     let body: Vec<String> = lines.iter().map(|l| if l.trim().is_empty() { gutter.to_string() } else { format!("{gutter} {l}") }).collect();
-    if body.is_empty() { header.to_string() } else { format!("{header}\n{}", body.join("\n")) }
+    if body.is_empty() {
+        header.to_string()
+    } else {
+        format!("{header}\n{}", body.join("\n"))
+    }
 }
 
 /// An independent markdown check, written from the CommonMark block and inline rules and not from the renderer's classifiers:
@@ -647,8 +652,7 @@ mod tests {
 
     #[test]
     fn only_a_confirmation_validates() {
-        let validated: Vec<_> = [ClaimState::Captured, ClaimState::Queued, ClaimState::Confirmed, ClaimState::Contradicted, ClaimState::Refuted]
-            .into_iter().filter(|s| claim_status(*s) == Status::Validated).collect();
+        let validated: Vec<_> = [ClaimState::Captured, ClaimState::Queued, ClaimState::Confirmed, ClaimState::Contradicted, ClaimState::Refuted].into_iter().filter(|s| claim_status(*s) == Status::Validated).collect();
         assert_eq!(validated, [ClaimState::Confirmed]);
     }
 
@@ -692,8 +696,24 @@ mod tests {
     #[test]
     fn a_label_that_would_pass_for_a_defined_role_is_not_shown() {
         for l in [
-            "validator", "Validator", "VALIDATOR", " orchestrator ", "ORCHESTRATOR", "red-team", "red_team", "Red Team", "red  team", "operator", "librarian",
-            "Hephaestus", "hephaestus", "ARES", "Horkos", "the muses", "The-Muses", "Athena",
+            "validator",
+            "Validator",
+            "VALIDATOR",
+            " orchestrator ",
+            "ORCHESTRATOR",
+            "red-team",
+            "red_team",
+            "Red Team",
+            "red  team",
+            "operator",
+            "librarian",
+            "Hephaestus",
+            "hephaestus",
+            "ARES",
+            "Horkos",
+            "the muses",
+            "The-Muses",
+            "Athena",
         ] {
             assert_eq!(one_off_label(l, &names()), None, "{l:?} is a defined role's name");
         }

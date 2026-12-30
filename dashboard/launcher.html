@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><!--PROJECT--> — Operator dashboard</title>
+<style>/*STYLE*/
+body{display:block;height:auto;padding:0;min-height:100vh}
+main{margin:0 auto;max-width:720px;padding:48px 24px}
+.card{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:24px 28px}
+.card h1{margin:0 0 10px;font:700 28px/1.2 var(--display);letter-spacing:-.02em}
+.card p{margin:0 0 14px;color:var(--soft);font-size:15px;line-height:1.55}
+.card p.note{font-size:14px;margin:18px 0 0}
+.card p.url{font:13px/1.45 var(--mono);color:var(--ink);overflow-wrap:anywhere;margin:16px 0 0}
+.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:20px}
+#status{color:var(--soft);font-size:14px}
+</style></head><body>
+<header><!--LOGO--><b class="proj"><!--PROJECT--></b></header>
+<main><section class="card">
+<h1>Open operator dashboard</h1>
+<p>Bookmark this launcher page. Clicking the button below opens the local dashboard file in a named browser tab for this project.</p>
+<div class="actions"><button type="button" class="big" id="open-dashboard">Open operator dashboard</button> <span id="status" role="status"></span></div>
+<p class="note">Keeping this launcher tab open lets subsequent clicks reuse the same named dashboard tab. Opening the file from your operating system or a new launcher tab may open another browser tab.</p>
+<p class="url"><a id="direct-link" href="<!--DASHBOARD_URL-->"><!--DASHBOARD_URL--></a></p>
+</section></main>
+<script>
+{
+const PROJECT_ID=/*PROJECT_ID*/null;
+const DASHBOARD_URL=/*DASHBOARD_URL_JSON*/null;
+const TARGET='delphi-'+PROJECT_ID;
+const btn=document.querySelector('#open-dashboard');
+const status=document.querySelector('#status');
+btn.addEventListener('click',()=>{
+  const w=window.open(DASHBOARD_URL,TARGET);
+  status.textContent=w?'Opened the dashboard tab.':'Your browser blocked the new tab. Use the direct link below.';
+});
+}
+</script>
+</body></html>

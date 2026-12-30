@@ -54,15 +54,30 @@ pub enum Block {
     Markdown(String),
     Table(Table),
     Tabs(Vec<(String, Vec<Block>)>),
-    Code { text: String, copy: bool },
-    Callout { kind: String, text: String },
+    Code {
+        text: String,
+        copy: bool,
+    },
+    Callout {
+        kind: String,
+        text: String,
+    },
     Stats(Vec<Stat>),
     /// A chart drawn into the page as an inline SVG, with an optional caption.
-    Chart { spec: Box<ChartSpec>, caption: Option<String> },
+    Chart {
+        spec: Box<ChartSpec>,
+        caption: Option<String>,
+    },
     /// A flow, tree or sequence diagram drawn into the page as an inline SVG.
-    Diagram { spec: Box<DiagramSpec>, caption: Option<String> },
+    Diagram {
+        spec: Box<DiagramSpec>,
+        caption: Option<String>,
+    },
     /// Blocks side by side (2 or 3 columns; one column on a narrow screen).
-    Grid { cols: usize, blocks: Vec<Block> },
+    Grid {
+        cols: usize,
+        blocks: Vec<Block>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -161,7 +176,13 @@ pub(crate) fn parse_block(v: &Value, depth: usize, b: &mut Budget) -> Result<Blo
             for c in &cols {
                 b.text(c)?;
             }
-            Block::Table(Table { caption: str_field(v, "caption").map(String::from), columns: cols, rows, sortable: v.get("sortable").and_then(|x| x.as_bool()).unwrap_or(false), filter: v.get("filter").and_then(|x| x.as_bool()).unwrap_or(false) })
+            Block::Table(Table {
+                caption: str_field(v, "caption").map(String::from),
+                columns: cols,
+                rows,
+                sortable: v.get("sortable").and_then(|x| x.as_bool()).unwrap_or(false),
+                filter: v.get("filter").and_then(|x| x.as_bool()).unwrap_or(false),
+            })
         }
         "chart" => {
             b.charts += 1;
@@ -240,7 +261,9 @@ pub(crate) fn parse_block(v: &Value, depth: usize, b: &mut Budget) -> Result<Blo
             }
             Block::Stats(out)
         }
-        other => return Err(DocError(format!("unknown block type `{}`; use markdown, table, tabs, code, callout, stats, chart, diagram or grid", other))),
+        other => {
+            return Err(DocError(format!("unknown block type `{}`; use markdown, table, tabs, code, callout, stats, chart, diagram or grid", other)));
+        }
     })
 }
 
@@ -274,7 +297,9 @@ pub fn from_json(v: &Value) -> Result<PageSpec, DocError> {
         _ => return Err(DocError("`theme` is auto, light or dark".into())),
     };
     let script = match str_field(v, "script").map(str::trim).filter(|s| !s.is_empty()) {
-        Some(s) if s.len() > MAX_SCRIPT => return Err(DocError(format!("the script is over {} bytes", MAX_SCRIPT))),
+        Some(s) if s.len() > MAX_SCRIPT => {
+            return Err(DocError(format!("the script is over {} bytes", MAX_SCRIPT)));
+        }
         Some(s) => Some(s.to_string()),
         None => None,
     };
@@ -521,7 +546,9 @@ mod tests {
     #[test]
     #[ignore = "writes files for a browser to check"]
     fn write_samples_for_a_browser() {
-        let Ok(dir) = std::env::var("DELPHI_DOCS_HTML_OUT") else { return };
+        let Ok(dir) = std::env::var("DELPHI_DOCS_HTML_OUT") else {
+            return;
+        };
         let script = "var out = [];\nvar table = document.querySelector('table');\nvar heads = table.querySelectorAll('thead th');\nfunction col(i) { return Array.prototype.map.call(table.tBodies[0].rows, function (r) { return r.cells[i].textContent; }).join(','); }\nout.push('initial:' + col(0));\nheads[1].click();\nout.push('asc:' + col(0));\nheads[1].click();\nout.push('desc:' + col(0));\nvar input = document.querySelector('input[data-filter]');\ninput.value = 'sou';\ninput.dispatchEvent(new Event('input'));\nout.push('visible:' + Array.prototype.filter.call(table.tBodies[0].rows, function (r) { return !r.hidden; }).length);\nvar tabs = document.querySelectorAll('[role=\"tab\"]');\ntabs[1].click();\nout.push('tab2:' + tabs[1].getAttribute('aria-selected') + ' panel1hidden:' + document.getElementById(tabs[1].getAttribute('aria-controls')).hidden + ' panel0hidden:' + document.getElementById(tabs[0].getAttribute('aria-controls')).hidden);\nout.push('enhanced:' + document.querySelector('[data-tabs]').classList.contains('enhanced'));\ndocument.title = out.join(' | ');";
         let mut spec = full();
         spec["script"] = json!(script);

@@ -1,0 +1,18 @@
+# The skill trigger table (SKILL-2): the one fixed table of the release. Nothing outside it adds or overrides a row.
+# `delphi skill table` checks it (SKILL-8): an unknown role, a malformed `when`, a missing skill or section, a section over
+# the host's own limit (10,000 characters, SKILL-5), or an effect line that is missing or flat (SKILL-6, SKILL-7) refuses the table.
+#
+# when: "any" (at subagent start, the exact worker name), "command:<pattern>" (before a matching command; `*` is any run of
+# characters), "verdict:<command> <ok|noted|failed|error>" (when `delphi <command>` returns that verdict word), "pushed"
+# (once a session, after the root session pushed software; role `orchestrator`) or "sent:<role>" (once a session for each such
+# worker, after the root session started it; role `orchestrator`).
+
+# The one recorded effect: spec 124 S12's one model run (old repository, tracker 124/S12), case `options-skill-named`,
+# 0 of 3 without the skill named and 3 of 3 with it. Not measured: that serving the section by a hook works as well as telling the
+# model to load the skill.
+[[row]]
+role = "architect"
+when = "any"
+skill = "divergent-options"
+section = "Output format"
+effect = "case=options-skill-named; without=0/3; with=3/3; model=claude-haiku-5-5; date=2026-11-18; run=spec124-S12-pilot"

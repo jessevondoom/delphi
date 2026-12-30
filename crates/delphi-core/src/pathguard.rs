@@ -7,8 +7,8 @@
 //! The caller receives open descriptors, never a path to re-open, so nothing can be swapped in between.
 
 use std::collections::HashSet;
-use std::io::Write;
 use std::ffi::CString;
+use std::io::Write;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::io::RawFd;
@@ -117,12 +117,7 @@ fn segments(key: &str) -> impl Iterator<Item = &str> {
 /// segment alone would admit `skills/custom/scripts/SKILL.md`.) Expects a case-folded key.
 pub fn is_custom_skill_script(key: &str) -> bool {
     let segs: Vec<&str> = key.split('/').collect();
-    segs.len() >= 5
-        && segs[0] == "skills"
-        && segs[1] == "custom"
-        && !segs[2].is_empty()
-        && segs[3..segs.len() - 1].contains(&"scripts")
-        && !key.ends_with("/skill.md")
+    segs.len() >= 5 && segs[0] == "skills" && segs[1] == "custom" && !segs[2].is_empty() && segs[3..segs.len() - 1].contains(&"scripts") && !key.ends_with("/skill.md")
 }
 
 /// Files whose agent-visible copy is the ratified one (`specs/006` §3.1, `specs/004` §2.1).
@@ -164,11 +159,84 @@ pub fn never_readable(key: &str, role: &str) -> Option<String> {
 
 /// Extensions of files that run, load or build (`specs/064` §6). A scratch file is data: none of these may be written there.
 const SCRATCH_EXEC_EXT: [&str; 44] = [
-    "sh", "bash", "zsh", "fish", "csh", "ksh", "command", "bat", "cmd", "ps1", "psm1", "exe", "com", "dll", "so", "dylib", "app", "py", "pyc", "pyw", "rb", "pl", "js", "mjs", "cjs", "ts", "php", "lua", "jar", "class", "scpt", "applescript", "vbs", "wsf", "msi", "dmg", "pkg", "run", "bin", "out", "action", "workflow", "desktop", "lnk",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "csh",
+    "ksh",
+    "command",
+    "bat",
+    "cmd",
+    "ps1",
+    "psm1",
+    "exe",
+    "com",
+    "dll",
+    "so",
+    "dylib",
+    "app",
+    "py",
+    "pyc",
+    "pyw",
+    "rb",
+    "pl",
+    "js",
+    "mjs",
+    "cjs",
+    "ts",
+    "php",
+    "lua",
+    "jar",
+    "class",
+    "scpt",
+    "applescript",
+    "vbs",
+    "wsf",
+    "msi",
+    "dmg",
+    "pkg",
+    "run",
+    "bin",
+    "out",
+    "action",
+    "workflow",
+    "desktop",
+    "lnk",
 ];
 /// Names a shell, a tool or a build reads on its own, whatever their extension.
 const SCRATCH_NAMES: [&str; 31] = [
-    ".bashrc", ".bash_profile", ".zshrc", ".zshenv", ".zprofile", ".profile", ".envrc", ".env", ".npmrc", ".gitconfig", ".gitignore", ".gitattributes", "makefile", "justfile", "dockerfile", "package.json", "package-lock.json", "cargo.toml", "cargo.lock", "pyproject.toml", "requirements.txt", "setup.py", "gemfile", "go.mod", "build.rs", "config.toml", "config.json", "tsconfig.json", "build.gradle", "pom.xml", "authorized_keys",
+    ".bashrc",
+    ".bash_profile",
+    ".zshrc",
+    ".zshenv",
+    ".zprofile",
+    ".profile",
+    ".envrc",
+    ".env",
+    ".npmrc",
+    ".gitconfig",
+    ".gitignore",
+    ".gitattributes",
+    "makefile",
+    "justfile",
+    "dockerfile",
+    "package.json",
+    "package-lock.json",
+    "cargo.toml",
+    "cargo.lock",
+    "pyproject.toml",
+    "requirements.txt",
+    "setup.py",
+    "gemfile",
+    "go.mod",
+    "build.rs",
+    "config.toml",
+    "config.json",
+    "tsconfig.json",
+    "build.gradle",
+    "pom.xml",
+    "authorized_keys",
 ];
 
 /// Why a path under `scratch/` (given without that prefix, case-folded) may not be written, or `None`.
@@ -225,8 +293,12 @@ pub fn never_writable(key: &str) -> Option<String> {
     let mut seg = key.split('/');
     if seg.next() == Some("missions") {
         match seg.nth(1).map(|s| s.to_uppercase().to_lowercase()).as_deref() {
-            Some("findings") => return Some("findings are written by the daemon (use `record_finding`)".into()),
-            Some("scope" | "app") => return Some("a mission's project and the app's mark are written only by the daemon".into()),
+            Some("findings") => {
+                return Some("findings are written by the daemon (use `record_finding`)".into());
+            }
+            Some("scope" | "app") => {
+                return Some("a mission's project and the app's mark are written only by the daemon".into());
+            }
             _ => {}
         }
     }
@@ -257,7 +329,9 @@ pub fn is_governed(key: &str) -> bool {
 /// write tool goes through (`write_file`, the artifact tools), so it denies the path whatever the role's write globs say, the architect's included; `propose_spec`
 /// writes through its own rooted writer, never through the guard. An approved spec is not rewritten in place by any tool.
 pub fn governed_write(key: &str) -> Option<String> {
-    is_governed(key).then(|| "`specs/**` and `missions/**/specs/**` are governed: they are written only through the `propose_spec` tool (its validator and rooted writer), which no role holds yet, and no tool rewrites an approved spec in place".to_string())
+    is_governed(key).then(|| {
+        "`specs/**` and `missions/**/specs/**` are governed: they are written only through the `propose_spec` tool (its validator and rooted writer), which no role holds yet, and no tool rewrites an approved spec in place".to_string()
+    })
 }
 
 /// NFC-normalize, reject absolute/`..`/empty, and drop `.` segments. Returns the path in its
@@ -470,10 +544,7 @@ impl Guard {
         use std::os::fd::AsRawFd;
         let dir = self.check_dir(logical)?;
         let base = canonical(logical)?;
-        Ok(list_fd(dir.as_raw_fd())?
-            .into_iter()
-            .filter(|e| e.name.to_lowercase() != ".git" && never_readable(&format!("{}/{}", base, e.name).to_lowercase(), &self.role).is_none())
-            .collect())
+        Ok(list_fd(dir.as_raw_fd())?.into_iter().filter(|e| e.name.to_lowercase() != ".git" && never_readable(&format!("{}/{}", base, e.name).to_lowercase(), &self.role).is_none()).collect())
     }
 
     /// Read a file through the guard (at most `max` bytes).
@@ -852,7 +923,19 @@ mod tests {
     fn setup() -> (tempfile::TempDir, Guard) {
         let t = tempfile::tempdir().unwrap();
         let ws = t.path();
-        for d in ["local/missions/m1/councils/.barrier", "local/memory/agents/red-team", "team/context", "base/agents/builder", "ratified/memory/agents/builder", "wt/src", "proj/src", "cache/knowledge/runbooks", "cache/behavior", "cache/skills/s", "cache/vectors"] {
+        for d in [
+            "local/missions/m1/councils/.barrier",
+            "local/memory/agents/red-team",
+            "team/context",
+            "base/agents/builder",
+            "ratified/memory/agents/builder",
+            "wt/src",
+            "proj/src",
+            "cache/knowledge/runbooks",
+            "cache/behavior",
+            "cache/skills/s",
+            "cache/vectors",
+        ] {
             fs::create_dir_all(ws.join(d)).unwrap();
         }
         fs::write(ws.join("cache/knowledge/runbooks/deploy.md"), "deploy").unwrap();
@@ -1161,7 +1244,18 @@ mod tests {
         assert!(g.check("@bundle/acme/a/skills/s/references/guide.md", Access::Read).unwrap().file.is_some());
         assert!(g.check("@bundle/acme/a/skills/s/references/deep/more.md", Access::Read).unwrap().file.is_some());
         assert_eq!(g.list("@bundle/acme/a/skills/s/references").unwrap().len(), 2);
-        for p in ["skills/s/SKILL.md", "skills/s/scripts/run.sh", "skills/s/templates/t.md", "skills/s", "skills", "skills/s/references/../SKILL.md", "skills/s/references/../scripts/run.sh", "skills//references/guide.md", "skills/../behavior/goals.md", "SKILLS/S/Scripts/run.sh"] {
+        for p in [
+            "skills/s/SKILL.md",
+            "skills/s/scripts/run.sh",
+            "skills/s/templates/t.md",
+            "skills/s",
+            "skills",
+            "skills/s/references/../SKILL.md",
+            "skills/s/references/../scripts/run.sh",
+            "skills//references/guide.md",
+            "skills/../behavior/goals.md",
+            "SKILLS/S/Scripts/run.sh",
+        ] {
             assert!(g.check(&format!("@bundle/acme/a/{}", p), Access::Read).is_err(), "{} must be denied", p);
         }
         assert!(g.list("@bundle/acme/a/skills").is_err() && g.list("@bundle/acme/a/skills/s").is_err());
@@ -1190,10 +1284,25 @@ mod tests {
         g.read_globs = vec!["*".into(), "**".into()];
         g.write_globs = vec!["**".into(), "@worktree/**".into(), "missions/**".into()];
         for spelling in [
-            "logs/delphi.log.jsonl", "LOGS/delphi.log.jsonl", "Logs/Delphi.Log.Jsonl", "./logs/delphi.log.jsonl", "logs//delphi.log.jsonl", "logs/./delphi.log.jsonl",
-            "logs/delphi.log.jsonl.1", "logs/delphi.log.jsonl.lock", "logs", "logs/", "local/logs/delphi.log.jsonl",
-            "../logs/delphi.log.jsonl", "@worktree/../logs/delphi.log.jsonl", "@project/app/../../logs/delphi.log.jsonl", "/tmp/anything/logs/delphi.log.jsonl", "~/.delphi/logs/delphi.log.jsonl",
-            "@worktree/loglink/delphi.log.jsonl", "@worktree/filelink", "@worktree/loglink",
+            "logs/delphi.log.jsonl",
+            "LOGS/delphi.log.jsonl",
+            "Logs/Delphi.Log.Jsonl",
+            "./logs/delphi.log.jsonl",
+            "logs//delphi.log.jsonl",
+            "logs/./delphi.log.jsonl",
+            "logs/delphi.log.jsonl.1",
+            "logs/delphi.log.jsonl.lock",
+            "logs",
+            "logs/",
+            "local/logs/delphi.log.jsonl",
+            "../logs/delphi.log.jsonl",
+            "@worktree/../logs/delphi.log.jsonl",
+            "@project/app/../../logs/delphi.log.jsonl",
+            "/tmp/anything/logs/delphi.log.jsonl",
+            "~/.delphi/logs/delphi.log.jsonl",
+            "@worktree/loglink/delphi.log.jsonl",
+            "@worktree/filelink",
+            "@worktree/loglink",
         ] {
             assert!(g.check(spelling, Access::Read).is_err(), "`{}` must not be readable", spelling);
             assert!(g.read_file(spelling, 100).is_err(), "`{}` must not be readable", spelling);
@@ -1228,8 +1337,19 @@ mod tests {
         g.read_globs = vec!["*".into(), "**".into()];
         g.write_globs = vec!["**".into(), "@worktree/**".into(), "operator/**".into()];
         for spelling in [
-            "operator/app-keys.json", "OPERATOR/app-keys.json", "Operator/App-Keys.json", "./operator/app-keys.json", "operator//app-keys.json", "operator/./app-keys.json", "operator/app-keys.json.tmp",
-            "../operator/app-keys.json", "@worktree/../operator/app-keys.json", "@project/app/../../operator/app-keys.json", "~/.delphi/operator/app-keys.json", "@worktree/keylink", "@worktree/oplink/app-keys.json",
+            "operator/app-keys.json",
+            "OPERATOR/app-keys.json",
+            "Operator/App-Keys.json",
+            "./operator/app-keys.json",
+            "operator//app-keys.json",
+            "operator/./app-keys.json",
+            "operator/app-keys.json.tmp",
+            "../operator/app-keys.json",
+            "@worktree/../operator/app-keys.json",
+            "@project/app/../../operator/app-keys.json",
+            "~/.delphi/operator/app-keys.json",
+            "@worktree/keylink",
+            "@worktree/oplink/app-keys.json",
         ] {
             assert!(g.check(spelling, Access::Read).is_err(), "`{}` must not be readable", spelling);
             assert!(g.read_file(spelling, 100).is_err(), "`{}` must not be readable", spelling);

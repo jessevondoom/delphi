@@ -107,16 +107,9 @@ pub struct Pointer {
 }
 
 const SCHEMES: [(&str, Scheme); 4] = [("git", Scheme::Git), ("https", Scheme::Https), ("xenia", Scheme::Xenia), ("drive", Scheme::Drive)];
-const PIN_KINDS: [(&str, PinKind); 5] =
-    [("git-commit", PinKind::GitCommit), ("git-tree", PinKind::GitTree), ("content-hash", PinKind::ContentHash), ("drive-revision", PinKind::DriveRevision), ("none", PinKind::None)];
-const CONTENT_TYPES: [(&str, ContentType); 6] = [
-    ("text/markdown", ContentType::Markdown),
-    ("text/plain", ContentType::Plain),
-    ("application/pdf", ContentType::Pdf),
-    ("application/json", ContentType::Json),
-    ("image/png", ContentType::Png),
-    ("other", ContentType::Other),
-];
+const PIN_KINDS: [(&str, PinKind); 5] = [("git-commit", PinKind::GitCommit), ("git-tree", PinKind::GitTree), ("content-hash", PinKind::ContentHash), ("drive-revision", PinKind::DriveRevision), ("none", PinKind::None)];
+const CONTENT_TYPES: [(&str, ContentType); 6] =
+    [("text/markdown", ContentType::Markdown), ("text/plain", ContentType::Plain), ("application/pdf", ContentType::Pdf), ("application/json", ContentType::Json), ("image/png", ContentType::Png), ("other", ContentType::Other)];
 
 impl Pointer {
     /// Structure only (spec 012 §6 step 5): required fields, types, closed enums, the integer and range
@@ -129,10 +122,14 @@ impl Pointer {
         let value = pin_map.opt_str("value")?;
         pin_map.finish().map_err(|_| bad("pin", "unknown key"))?;
         match (kind, &value) {
-            (PinKind::None, Some(_)) => return Err(bad("pin.value", "a pin of kind none has no value")),
+            (PinKind::None, Some(_)) => {
+                return Err(bad("pin.value", "a pin of kind none has no value"));
+            }
             (PinKind::None, None) => {}
             (_, None) => return Err(bad("pin.value", "missing")),
-            (_, Some(v)) if v.is_empty() || v.chars().count() > MAX_PIN_VALUE_CHARS => return Err(bad("pin.value", "empty or too long")),
+            (_, Some(v)) if v.is_empty() || v.chars().count() > MAX_PIN_VALUE_CHARS => {
+                return Err(bad("pin.value", "empty or too long"));
+            }
             _ => {}
         }
         let hash = m.opt_str("hash")?;
@@ -162,7 +159,9 @@ impl Pointer {
                 check_git_locator(&self.locator)?;
                 match (self.pin.kind, self.pin.value.as_deref()) {
                     (PinKind::GitCommit | PinKind::GitTree, Some(v)) if is_git_object_id(v) => {}
-                    _ => return Err(bad("pin", "a git pointer needs a git-commit or git-tree pin with a full lowercase object id")),
+                    _ => {
+                        return Err(bad("pin", "a git pointer needs a git-commit or git-tree pin with a full lowercase object id"));
+                    }
                 }
             }
             Scheme::Https => {
@@ -170,7 +169,9 @@ impl Pointer {
                 match (self.pin.kind, self.pin.value.as_deref()) {
                     (PinKind::None, None) => {}
                     (PinKind::ContentHash, Some(v)) if hash::is_valid(v) => {}
-                    _ => return Err(bad("pin", "an https pointer needs a content-hash pin or none")),
+                    _ => {
+                        return Err(bad("pin", "an https pointer needs a content-hash pin or none"));
+                    }
                 }
             }
             Scheme::Xenia => {
@@ -186,7 +187,9 @@ impl Pointer {
                 match (self.pin.kind, self.pin.value.as_deref()) {
                     (PinKind::DriveRevision, Some(v)) if is_token(v, MAX_PIN_VALUE_CHARS) => {}
                     (PinKind::ContentHash, Some(v)) if hash::is_valid(v) => {}
-                    _ => return Err(bad("pin", "a drive pointer needs a drive-revision or content-hash pin")),
+                    _ => {
+                        return Err(bad("pin", "a drive pointer needs a drive-revision or content-hash pin"));
+                    }
                 }
                 return Err(bad("scheme", "drive pointers are not publishable in Phase 1"));
             }
@@ -206,7 +209,11 @@ fn parse_range(r: &str) -> Result<(u64, u64), Bad> {
     let (a, b) = r.strip_prefix('L').and_then(|t| t.split_once("-L")).ok_or_else(err)?;
     let num = |s: &str| -> Result<u64, Bad> {
         let ok = !s.is_empty() && s.len() <= 7 && s.bytes().all(|c| c.is_ascii_digit()) && !s.starts_with('0');
-        if ok { s.parse().map_err(|_| err()) } else { Err(err()) }
+        if ok {
+            s.parse().map_err(|_| err())
+        } else {
+            Err(err())
+        }
     };
     let (a, b) = (num(a)?, num(b)?);
     if a > b || b > MAX_RANGE_LINE {
@@ -260,9 +267,7 @@ fn check_locator_common(l: &str) -> Result<(), Bad> {
 
 fn looks_like_credential(l: &str) -> bool {
     const PREFIXES: [&str; 13] = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xoxa-", "sk_live_", "sk-ant-", "pat_"];
-    l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).any(|t| {
-        PREFIXES.iter().any(|p| t.starts_with(p)) || (t.len() >= 16 && t.starts_with("AKIA")) || (t.len() >= 20 && t.starts_with("eyJ"))
-    })
+    l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).any(|t| PREFIXES.iter().any(|p| t.starts_with(p)) || (t.len() >= 16 && t.starts_with("AKIA")) || (t.len() >= 20 && t.starts_with("eyJ")))
 }
 
 /// `https://host[:port]` + optional path (everything after `host[:port]`), no userinfo.
@@ -277,12 +282,8 @@ fn split_authority<'a>(url: &'a str, scheme: &str) -> Result<&'a str, Bad> {
         Some((h, p)) => (h, Some(p)),
         None => (authority, None),
     };
-    let host_ok = !host.is_empty()
-        && host.len() <= 253
-        && !host.starts_with(['.', '-'])
-        && !host.ends_with(['.', '-'])
-        && !host.contains("..")
-        && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'));
+    let host_ok =
+        !host.is_empty() && host.len() <= 253 && !host.starts_with(['.', '-']) && !host.ends_with(['.', '-']) && !host.contains("..") && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'));
     if !host_ok {
         return Err(bad("locator", "host must be lowercase ASCII letters, digits, dots and hyphens"));
     }
@@ -399,13 +400,8 @@ mod tests {
         if let Some(v) = pin_value {
             pin.push(("value".to_string(), sc(v)));
         }
-        let entries = vec![
-            ("scheme".to_string(), sc(scheme)),
-            ("locator".to_string(), sc(locator)),
-            ("pin".to_string(), Value::Map(Map { entries: pin })),
-            ("label".to_string(), sc("A label")),
-            ("content_type".to_string(), sc("text/markdown")),
-        ];
+        let entries =
+            vec![("scheme".to_string(), sc(scheme)), ("locator".to_string(), sc(locator)), ("pin".to_string(), Value::Map(Map { entries: pin })), ("label".to_string(), sc("A label")), ("content_type".to_string(), sc("text/markdown"))];
         Pointer::from_map(Map { entries })
     }
 
@@ -473,8 +469,21 @@ mod tests {
     #[test]
     fn local_paths_file_urls_and_delphi_uris_are_refused() {
         for l in [
-            "file:///etc/passwd", "/etc/passwd", "../secrets.md", "./notes.md", "~/notes.md", "D:/data/notes.md", "docs/readme.md", "delphi://cap/abc", "DELPHI://x", "memory/01JBX3Q8T2M9Z4K7WYH5N6D0RA", "xenia:memory/01JBX3Q8T2M9Z4K7WYH5N6D0RA",
-            "https:///etc/passwd", "https://", "https:/x.example", "http://x.example/y",
+            "file:///etc/passwd",
+            "/etc/passwd",
+            "../secrets.md",
+            "./notes.md",
+            "~/notes.md",
+            "D:/data/notes.md",
+            "docs/readme.md",
+            "delphi://cap/abc",
+            "DELPHI://x",
+            "memory/01JBX3Q8T2M9Z4K7WYH5N6D0RA",
+            "xenia:memory/01JBX3Q8T2M9Z4K7WYH5N6D0RA",
+            "https:///etc/passwd",
+            "https://",
+            "https:/x.example",
+            "http://x.example/y",
         ] {
             assert!(web(l).is_err(), "https {l:?}");
             assert!(git(&format!("{l}#a.md")).is_err(), "git {l:?}");
@@ -491,11 +500,22 @@ mod tests {
     #[test]
     fn credentials_tokens_and_signed_url_parameters_are_refused() {
         for l in [
-            "https://user:pw@docs.acme.example/x", "https://user@docs.acme.example/x", "https://@docs.acme.example/x", "https://docs.acme.example@evil.example/x",
-            "https://docs.acme.example/x?token=abc", "https://docs.acme.example/x?X-Amz-Signature=abc", "https://docs.acme.example/x?sig=abc&se=2027", "https://docs.acme.example/x?",
-            "https://docs.acme.example/x#access_token=abc", "https://docs.acme.example/x;jsessionid=1", "https://docs.acme.example/ghp_abcdefghijklmnopqrstuvwxyz0123456789",
-            "https://docs.acme.example/s/github_pat_11AAAA", "https://docs.acme.example/AKIAIOSFODNN7EXAMPLE", "https://docs.acme.example/eyJhbGciOiJIUzI1NiJ9.e30.abc",
-            "https://docs.acme.example/xoxb-123-456", "https://docs.acme.example/glpat-abcdefghij",
+            "https://user:pw@docs.acme.example/x",
+            "https://user@docs.acme.example/x",
+            "https://@docs.acme.example/x",
+            "https://docs.acme.example@evil.example/x",
+            "https://docs.acme.example/x?token=abc",
+            "https://docs.acme.example/x?X-Amz-Signature=abc",
+            "https://docs.acme.example/x?sig=abc&se=2027",
+            "https://docs.acme.example/x?",
+            "https://docs.acme.example/x#access_token=abc",
+            "https://docs.acme.example/x;jsessionid=1",
+            "https://docs.acme.example/ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            "https://docs.acme.example/s/github_pat_11AAAA",
+            "https://docs.acme.example/AKIAIOSFODNN7EXAMPLE",
+            "https://docs.acme.example/eyJhbGciOiJIUzI1NiJ9.e30.abc",
+            "https://docs.acme.example/xoxb-123-456",
+            "https://docs.acme.example/glpat-abcdefghij",
         ] {
             assert!(web(l).is_err(), "{l:?}");
         }
@@ -510,11 +530,30 @@ mod tests {
     #[test]
     fn host_tricks_and_encodings_are_refused() {
         for l in [
-            "https://Docs.acme.example/x", "https://docs.acme.example./x", "https://-docs.example/x", "https://do..cs.example/x", "https://[::1]/x", "https://docs.acme.example:0/x",
-            "https://docs.acme.example:99999/x", "https://docs.acme.example:/x", "https://docs.acme.example:80:81/x", "https://d\u{43e}cs.acme.example/x", "https://docs.acme.example/x y",
-            "https://docs.acme.example/a/../b", "https://docs.acme.example/a/./b", "https://docs.acme.example/a//b", "https://docs.acme.example/%2e%2e/b", "https://docs.acme.example/a%2Fb",
-            "https://docs.acme.example/a%40b", "https://docs.acme.example/%00", "https://docs.acme.example/%zz", "https://docs.acme.example/a%2", "https://docs.acme%2Eexample/x",
-            "https://docs.acme.example/a\\b", "https://docs.acme.example/x\n", "https://docs.acme.example/\u{202e}x",
+            "https://Docs.acme.example/x",
+            "https://docs.acme.example./x",
+            "https://-docs.example/x",
+            "https://do..cs.example/x",
+            "https://[::1]/x",
+            "https://docs.acme.example:0/x",
+            "https://docs.acme.example:99999/x",
+            "https://docs.acme.example:/x",
+            "https://docs.acme.example:80:81/x",
+            "https://d\u{43e}cs.acme.example/x",
+            "https://docs.acme.example/x y",
+            "https://docs.acme.example/a/../b",
+            "https://docs.acme.example/a/./b",
+            "https://docs.acme.example/a//b",
+            "https://docs.acme.example/%2e%2e/b",
+            "https://docs.acme.example/a%2Fb",
+            "https://docs.acme.example/a%40b",
+            "https://docs.acme.example/%00",
+            "https://docs.acme.example/%zz",
+            "https://docs.acme.example/a%2",
+            "https://docs.acme%2Eexample/x",
+            "https://docs.acme.example/a\\b",
+            "https://docs.acme.example/x\n",
+            "https://docs.acme.example/\u{202e}x",
         ] {
             assert!(web(l).is_err(), "{l:?}");
         }

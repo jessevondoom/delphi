@@ -15,7 +15,11 @@ pub enum LedgerError {
     Sql(rusqlite::Error),
     Log(LogError),
     /// An event arrived out of order for its mission.
-    Gap { mission_id: String, expected: u64, found: u64 },
+    Gap {
+        mission_id: String,
+        expected: u64,
+        found: u64,
+    },
     Invalid(String),
 }
 

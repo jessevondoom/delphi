@@ -1,12 +1,12 @@
 //! Shared fixtures for the record tests: one valid record of each kind, signing, and the pinned scope.
 #![allow(dead_code)]
 
+use delphi_xenia::hash;
 use delphi_xenia::identity::Identity;
 use delphi_xenia::layout::Kind;
 use delphi_xenia::record::{validate_record, Pinned, Reject, Validated};
 use delphi_xenia::sidecar::Sidecar;
 use delphi_xenia::sig::Domain;
-use delphi_xenia::hash;
 
 pub const ORG: &str = "acme";
 pub const STORE: &str = "acme-main";

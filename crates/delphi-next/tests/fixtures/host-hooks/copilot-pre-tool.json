@@ -1,0 +1,10 @@
+{
+  "cwd": "/work/project",
+  "sessionId": "<session>",
+  "timestamp": 0,
+  "toolArgs": {
+    "path": "/tmp/private/.env"
+  },
+  "toolCallId": "<tool-call>",
+  "toolName": "view"
+}

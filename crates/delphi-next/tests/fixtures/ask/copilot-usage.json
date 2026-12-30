@@ -1,0 +1,17 @@
+{
+ "totalUserRequests": 1,
+ "modelMetrics": {
+  "gpt-6.2-sol": {
+   "usage": {
+    "inputTokens": 3946,
+    "outputTokens": 15,
+    "cacheReadTokens": 1973,
+    "cacheWriteTokens": 1970,
+    "reasoningTokens": 0
+   }
+  }
+ },
+ "currentModel": "gpt-6.2-sol",
+ "lastCallInputTokens": 3946,
+ "lastCallOutputTokens": 15
+}

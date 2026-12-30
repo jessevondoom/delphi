@@ -109,7 +109,9 @@ pub const STARTED_FROM: [&str; 4] = ["launchd", "systemd", "setsid", "direct-aut
 /// `started_from` as every reader shows it (`specs/136` §3.1 item 5, AC-10): one of [`STARTED_FROM`], or `unknown` for a missing
 /// value, one outside the list, one longer than 64 characters or one holding a control character. Only ever text.
 pub fn started_from_shown(raw: Option<&str>) -> &'static str {
-    let Some(v) = raw.filter(|v| v.len() <= 64 && !v.chars().any(char::is_control)) else { return "unknown" };
+    let Some(v) = raw.filter(|v| v.len() <= 64 && !v.chars().any(char::is_control)) else {
+        return "unknown";
+    };
     STARTED_FROM.iter().copied().find(|s| *s == v).unwrap_or("unknown")
 }
 
@@ -173,7 +175,9 @@ pub fn already_running_text(name: &str, facts: Option<&RunningFacts>, selector: 
 
 /// `true` when `pid` names a process that exists (a process of another user counts).
 fn alive(pid: u32) -> bool {
-    let Ok(p) = i32::try_from(pid) else { return false };
+    let Ok(p) = i32::try_from(pid) else {
+        return false;
+    };
     // SAFETY: signal 0 checks for the process and sends nothing.
     p > 0 && (unsafe { libc::kill(p, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
 }
@@ -366,7 +370,13 @@ mod tests {
         let since = local_since(&p.started, crate::time::parse_rfc3339(&p.started).unwrap()).unwrap();
         assert_eq!(since.len(), 5, "today's start is a clock time: {since}");
         let h = home.display();
-        assert_eq!(already_running(&home, &ws, None), format!("Delphi is already running for workspace \"research\" (pid {}, since {since}, started by launchd). Open it with: delphi --workspace research --home {h}. Stop it with: delphi daemon stop --workspace research --home {h}.", std::process::id()));
+        assert_eq!(
+            already_running(&home, &ws, None),
+            format!(
+                "Delphi is already running for workspace \"research\" (pid {}, since {since}, started by launchd). Open it with: delphi --workspace research --home {h}. Stop it with: delphi daemon stop --workspace research --home {h}.",
+                std::process::id()
+            )
+        );
         // the default home is left out of the commands
         let text = already_running(&home, &ws, Some(&home));
         assert!(text.ends_with("Open it with: delphi --workspace research. Stop it with: delphi daemon stop --workspace research."), "{text}");
@@ -403,7 +413,18 @@ mod tests {
     #[test]
     fn specs_136_ac_10a_the_message_shows_started_from_from_the_closed_list_only() {
         let long = "launchd".repeat(10);
-        for (raw, shown) in [(Some("launchd"), "launchd"), (Some("systemd"), "systemd"), (Some("setsid"), "setsid"), (Some("direct-authorized"), "direct-authorized"), (None, "unknown"), (Some("cron"), "unknown"), (Some("launchd\u{1b}[2J"), "unknown"), (Some("launchd\n"), "unknown"), (Some(long.as_str()), "unknown"), (Some(""), "unknown")] {
+        for (raw, shown) in [
+            (Some("launchd"), "launchd"),
+            (Some("systemd"), "systemd"),
+            (Some("setsid"), "setsid"),
+            (Some("direct-authorized"), "direct-authorized"),
+            (None, "unknown"),
+            (Some("cron"), "unknown"),
+            (Some("launchd\u{1b}[2J"), "unknown"),
+            (Some("launchd\n"), "unknown"),
+            (Some(long.as_str()), "unknown"),
+            (Some(""), "unknown"),
+        ] {
             let (_d, home, ws, _l) = running_home(raw);
             let text = already_running(&home, &ws, Some(&home));
             assert!(text.contains(&format!(", started by {shown})")), "{raw:?}: {text}");

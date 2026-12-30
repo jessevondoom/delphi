@@ -32,12 +32,24 @@ pub enum LogError {
     /// The event failed validation and was not written.
     Invalid(String),
     /// A line that terminates with `\n` but isn't a valid event: corruption, never auto-repaired.
-    Corrupt { segment: PathBuf, line: usize, reason: String },
+    Corrupt {
+        segment: PathBuf,
+        line: usize,
+        reason: String,
+    },
     /// A well-formed line from a newer Delphi (an event schema major above this build's). Not corruption: the log is intact
     /// and this build cannot read it, and it must not be repaired or appended to. The remedy is to update Delphi (spec 093 B2-E).
-    NewerSchema { segment: PathBuf, line: usize, found: u64 },
+    NewerSchema {
+        segment: PathBuf,
+        line: usize,
+        found: u64,
+    },
     /// `seq` was not contiguous.
-    Gap { segment: PathBuf, expected: u64, found: u64 },
+    Gap {
+        segment: PathBuf,
+        expected: u64,
+        found: u64,
+    },
     /// A previous write failed; the log refuses further appends until reopened.
     Poisoned,
 }
@@ -597,9 +609,13 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let mut log = open(t.path(), DEFAULT_MAX_SEGMENT_BYTES);
         log.redactor_mut().register_literal("runtime-credential-abcdef123456");
-        let mut e = EventEnvelope::new("m1", "agent.block.complete", json!({"block": {
+        let mut e = EventEnvelope::new(
+            "m1",
+            "agent.block.complete",
+            json!({"block": {
             "type": "thinking", "thought": "token is runtime-credential-abcdef123456", "replayable": true,
-            "provider_meta": {"provider": "anthropic", "signature": "SIG"}}}));
+            "provider_meta": {"provider": "anthropic", "signature": "SIG"}}}),
+        );
         e.agent = Some("builder".into());
         e.span_id = Some("s".into());
         e.task_id = Some("t".into());
@@ -621,7 +637,9 @@ mod tests {
     /// Child half of the crash test: append forever until killed.
     #[test]
     fn crash_child_writer() {
-        let Ok(dir) = std::env::var("DELPHI_CRASH_DIR") else { return };
+        let Ok(dir) = std::env::var("DELPHI_CRASH_DIR") else {
+            return;
+        };
         let mut log = EventLog::open(Path::new(&dir), LogOptions { max_segment_bytes: 4096 }).unwrap();
         let mut i = 0;
         loop {
@@ -656,7 +674,6 @@ mod tests {
         let r = verify_chain(t.path()).unwrap();
         assert_eq!((r.chained, r.unchained, r.broken.clone()), (13, 0, None));
         assert_eq!(r.head.as_ref().map(|h| h.0), Some(13));
-
     }
 
     #[test]

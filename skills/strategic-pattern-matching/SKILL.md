@@ -1,6 +1,6 @@
 ---
 name: strategic-pattern-matching
-description: "Map tactical challenges to historical precedents, market campaigns, and strategic doctrine to uncover asymmetric advantages. Use when sequencing initiatives or positioning against competition."
+description: "Compare a competitive situation with precedents from history, markets and strategy doctrine to find an indirect way to win. Use against a larger or entrenched rival."
 authorized_agents:
   - strategist
 input_schema:
@@ -23,7 +23,7 @@ output_schema:
       description: "Historical analogies, asymmetric maneuvers, sequenced milestones, and risk boundaries"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Strategic Pattern Matching
 
@@ -33,6 +33,7 @@ Apply strategic precedents from military history, classical doctrine, and techno
 - Sequencing complex multi-phase product initiatives against entrenched competitors or legacy standards.
 - Designing adoption wedges, Trojan Horse distribution mechanisms, or platform ecosystem transitions.
 - Evaluating organizational or technological trade-offs where direct head-to-head competition is unfavorable.
+- In everyday words: has anyone done this before, history, analogy, David and Goliath, take on a giant, outmaneuver.
 
 ## Steps
 1. **Define Strategic Landscape:** Clarify relative positioning, resources, terrain (market/ecosystem dynamics), and adversary strengths.

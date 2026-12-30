@@ -279,10 +279,7 @@ fn the_gate_scans_a_note_typed_into_a_command() {
     let fx = Fx::new();
     let id = rust_memory(&fx, "erin");
     let head = fx.host_head();
-    let err = fx
-        .publisher(&NoIndex)
-        .withdraw(&fx.key("erin"), &id, TombstoneReason::Sensitive, Some("the token was ghp_abcdefghijklmnopqrstuvwxyz0123456789".into()), &mut Yes::new())
-        .unwrap_err();
+    let err = fx.publisher(&NoIndex).withdraw(&fx.key("erin"), &id, TombstoneReason::Sensitive, Some("the token was ghp_abcdefghijklmnopqrstuvwxyz0123456789".into()), &mut Yes::new()).unwrap_err();
     assert_eq!(err.reason(), "scan-blocked");
     assert_eq!(fx.host_head(), head);
 }

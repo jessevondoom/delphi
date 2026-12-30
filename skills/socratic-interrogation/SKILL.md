@@ -1,6 +1,6 @@
 ---
 name: socratic-interrogation
-description: "Subject proposals, specs, and council arguments to disciplined Socratic interrogation with minimalist, probing questions. Use when evaluating critical design premises or high-contention claims."
+description: "Question a proposal, spec or argument with a few short, sharp questions that expose vague terms, hidden assumptions and missing evidence. Use to challenge bold claims."
 authorized_agents:
   - red-team
 input_schema:
@@ -9,7 +9,7 @@ input_schema:
   properties:
     target:
       type: string
-      description: "Proposal, spec, or council argument to interrogate"
+      description: "Proposal, spec, or argument to interrogate"
     contention_points:
       type: array
       items: {type: string}
@@ -23,16 +23,17 @@ output_schema:
       description: "Curated sequence of probing questions, targeted vulnerabilities, and evidentiary demands"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Socratic Interrogation
 
-Probe designs, council arguments, and assumptions using disciplined, minimalist Socratic inquiries to unmask hidden flaws.
+Probe designs, arguments, and assumptions using disciplined, minimalist Socratic inquiries to unmask hidden flaws.
 
 ## When to use
-- During Council Round 2 cross-examinations when debating architectural or strategic alternatives.
+- When debating architectural or strategic alternatives.
 - When reviewing specs that make bold claims of performance, safety, or simplicity without supporting proof.
 - When an author or agent team exhibits confirmation bias or consensus complacency.
+- In everyday words: challenge me, ask me hard questions, is my reasoning sound, grill, justify.
 
 ## Steps
 1. **Extract Core Thesis & Pillars:** Strip away rhetoric to expose the 1-3 foundational assertions the proposal stands on.

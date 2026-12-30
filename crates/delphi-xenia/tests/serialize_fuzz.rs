@@ -29,7 +29,11 @@ impl Rng {
         self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
     fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        if n == 0 {
+            0
+        } else {
+            (self.next() % n as u64) as usize
+        }
     }
     fn pick<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
         &xs[self.below(xs.len())]
@@ -39,8 +43,32 @@ impl Rng {
 /// Pieces that are legal in a one-line plain-text field but awkward for a serializer: the characters the
 /// frontmatter syntax cares about, the empty-looking words, and non-ASCII text that is already NFC.
 const AWKWARD: [&str; 26] = [
-    "plain words", "a \"quoted\" word", "back\\slash", "ends with a backslash\\", "colon: space", "hash # sign", "[brackets]", "a, b, c", "&ampersand", "*star", "!bang", "|pipe", ">gt", "%percent",
-    "@at", "`tick`", "'single'", "null", "true", "123", "- dash", "caf\u{e9}", "\u{65e5}\u{672c}\u{8a9e}", "emoji \u{1f600}", "{braces}", "tilde ~",
+    "plain words",
+    "a \"quoted\" word",
+    "back\\slash",
+    "ends with a backslash\\",
+    "colon: space",
+    "hash # sign",
+    "[brackets]",
+    "a, b, c",
+    "&ampersand",
+    "*star",
+    "!bang",
+    "|pipe",
+    ">gt",
+    "%percent",
+    "@at",
+    "`tick`",
+    "'single'",
+    "null",
+    "true",
+    "123",
+    "- dash",
+    "caf\u{e9}",
+    "\u{65e5}\u{672c}\u{8a9e}",
+    "emoji \u{1f600}",
+    "{braces}",
+    "tilde ~",
 ];
 
 fn text(rng: &mut Rng, max_chars: usize) -> String {
@@ -54,7 +82,11 @@ fn text(rng: &mut Rng, max_chars: usize) -> String {
     let s: String = s.chars().take(max_chars).collect();
     // Plain-text fields may not start or end with a space, and must not read as a Markdown link or HTML.
     let s = s.trim().to_string();
-    if s.is_empty() { "x".into() } else { s }
+    if s.is_empty() {
+        "x".into()
+    } else {
+        s
+    }
 }
 
 fn slug(rng: &mut Rng) -> String {
@@ -88,17 +120,7 @@ fn pointer(rng: &mut Rng, i: usize) -> Pointer {
             bytes: (rng.below(2) == 0).then(|| rng.below(100_000) as u64),
             access_hint,
         },
-        1 => Pointer {
-            scheme: Scheme::Https,
-            locator: format!("https://docs.acme.example/page{i}"),
-            pin: Pin { kind: PinKind::None, value: None },
-            hash: None,
-            range: None,
-            label,
-            content_type: ContentType::Pdf,
-            bytes: None,
-            access_hint,
-        },
+        1 => Pointer { scheme: Scheme::Https, locator: format!("https://docs.acme.example/page{i}"), pin: Pin { kind: PinKind::None, value: None }, hash: None, range: None, label, content_type: ContentType::Pdf, bytes: None, access_hint },
         _ => Pointer {
             scheme: Scheme::Xenia,
             locator: format!("xenia://memory/01JBX3Q8T2M9Z4K7WYH5N6D0R{}", ["B", "C", "D", "E"][i % 4]),
@@ -266,7 +288,18 @@ fn a_record_with_one_defect_is_refused_for_a_stated_reason() {
     let defects: Vec<Defect> = vec![
         Defect { name: "newline in title", apply: |r| r.title = "two\nlines".into(), expect: "unrepresentable", verifier: None },
         Defect { name: "control in summary", apply: |r| r.summary = "bell\u{7}".into(), expect: "unrepresentable", verifier: None },
-        Defect { name: "carriage return in a label", apply: |r| { if let Some(p) = r.pointers.first_mut() { p.label = "a\rb".into() } else { r.title = "a\rb".into() } }, expect: "unrepresentable", verifier: None },
+        Defect {
+            name: "carriage return in a label",
+            apply: |r| {
+                if let Some(p) = r.pointers.first_mut() {
+                    p.label = "a\rb".into()
+                } else {
+                    r.title = "a\rb".into()
+                }
+            },
+            expect: "unrepresentable",
+            verifier: None,
+        },
         Defect { name: "bidi override in title", apply: |r| r.title = "evil \u{202e}text".into(), expect: "invalid", verifier: Some("bad-frontmatter") },
         Defect { name: "zero width space in summary", apply: |r| r.summary = "zero\u{200b}width".into(), expect: "invalid", verifier: Some("bad-frontmatter") },
         Defect { name: "tag character in title", apply: |r| r.title = "tag\u{e0041}".into(), expect: "invalid", verifier: Some("bad-frontmatter") },
@@ -287,23 +320,83 @@ fn a_record_with_one_defect_is_refused_for_a_stated_reason() {
         Defect { name: "updated before created", apply: |r| r.updated = "2026-10-23T09:00:00Z".into(), expect: "invalid", verifier: Some("bad-date") },
         Defect { name: "February 30th", apply: |r| r.created = "2026-02-30T09:00:00Z".into(), expect: "invalid", verifier: Some("bad-date") },
         Defect { name: "review_by missing on a memory", apply: |r| r.review_by = None, expect: "invalid", verifier: Some("bad-schema") },
-        Defect { name: "body_kind none with a body", apply: |r| { r.body = "x\n".into(); r.body_kind = BodyKind::None }, expect: "invalid", verifier: Some("bad-schema") },
-        Defect { name: "body_kind markdown with no body", apply: |r| { r.body = String::new(); r.body_kind = BodyKind::Markdown }, expect: "invalid", verifier: Some("bad-schema") },
-        Defect { name: "body over 4 KiB", apply: |r| { r.body = "b".repeat(MAX_BODY_BYTES + 1); r.body_kind = BodyKind::Markdown }, expect: "invalid", verifier: Some("oversize") },
-        Defect { name: "body with a bidi control", apply: |r| { r.body = "ok \u{202e} not ok\n".into(); r.body_kind = BodyKind::Markdown }, expect: "invalid", verifier: Some("bad-frontmatter") },
-        Defect { name: "body with a carriage return", apply: |r| { r.body = "a\r\nb\n".into(); r.body_kind = BodyKind::Markdown }, expect: "invalid", verifier: Some("bad-frontmatter") },
+        Defect {
+            name: "body_kind none with a body",
+            apply: |r| {
+                r.body = "x\n".into();
+                r.body_kind = BodyKind::None
+            },
+            expect: "invalid",
+            verifier: Some("bad-schema"),
+        },
+        Defect {
+            name: "body_kind markdown with no body",
+            apply: |r| {
+                r.body = String::new();
+                r.body_kind = BodyKind::Markdown
+            },
+            expect: "invalid",
+            verifier: Some("bad-schema"),
+        },
+        Defect {
+            name: "body over 4 KiB",
+            apply: |r| {
+                r.body = "b".repeat(MAX_BODY_BYTES + 1);
+                r.body_kind = BodyKind::Markdown
+            },
+            expect: "invalid",
+            verifier: Some("oversize"),
+        },
+        Defect {
+            name: "body with a bidi control",
+            apply: |r| {
+                r.body = "ok \u{202e} not ok\n".into();
+                r.body_kind = BodyKind::Markdown
+            },
+            expect: "invalid",
+            verifier: Some("bad-frontmatter"),
+        },
+        Defect {
+            name: "body with a carriage return",
+            apply: |r| {
+                r.body = "a\r\nb\n".into();
+                r.body_kind = BodyKind::Markdown
+            },
+            expect: "invalid",
+            verifier: Some("bad-frontmatter"),
+        },
         Defect { name: "pointer to a local file", apply: |r| r.pointers = vec![bad_pointer(Scheme::Https, "file:///etc/passwd")], expect: "invalid", verifier: Some("bad-pointer") },
         Defect { name: "pointer with userinfo", apply: |r| r.pointers = vec![bad_pointer(Scheme::Https, "https://user:pw@host.example/x")], expect: "invalid", verifier: Some("bad-pointer") },
         Defect { name: "pointer with a signed-URL query", apply: |r| r.pointers = vec![bad_pointer(Scheme::Https, "https://h.example/x?X-Amz-Signature=abc")], expect: "invalid", verifier: Some("bad-pointer") },
         Defect { name: "pointer with a delphi URI", apply: |r| r.pointers = vec![bad_pointer(Scheme::Https, "delphi://cap/abc")], expect: "invalid", verifier: Some("bad-pointer") },
-        Defect { name: "drive pointer", apply: |r| { let mut p = bad_pointer(Scheme::Drive, "1AbCdEfGhIjKlMnOpQrStUv"); p.pin = Pin { kind: PinKind::DriveRevision, value: Some("12345".into()) }; r.pointers = vec![p] }, expect: "invalid", verifier: Some("bad-pointer") },
+        Defect {
+            name: "drive pointer",
+            apply: |r| {
+                let mut p = bad_pointer(Scheme::Drive, "1AbCdEfGhIjKlMnOpQrStUv");
+                p.pin = Pin { kind: PinKind::DriveRevision, value: Some("12345".into()) };
+                r.pointers = vec![p]
+            },
+            expect: "invalid",
+            verifier: Some("bad-pointer"),
+        },
         Defect { name: "nine pointers", apply: |r| r.pointers = (0..=MAX_POINTERS).map(good_pointer).collect(), expect: "invalid", verifier: Some("over-limit") },
         Defect { name: "five evidence pointers", apply: |r| r.evidence = (0..=MAX_EVIDENCE).map(good_pointer).collect(), expect: "invalid", verifier: Some("over-limit") },
         Defect { name: "refers to itself", apply: |r| r.related = vec![r.id.clone()], expect: "invalid", verifier: Some("mismatch") },
         Defect { name: "related is not a ULID", apply: |r| r.related = vec!["nope".into()], expect: "invalid", verifier: Some("bad-schema") },
         Defect { name: "scanner name with a space", apply: |r| r.redaction.scanner = "rev sec".into(), expect: "invalid", verifier: Some("bad-schema") },
         Defect { name: "content hash is not a hash", apply: |r| r.redaction.content_hash = "blake3:zz".into(), expect: "invalid", verifier: Some("bad-schema") },
-        Defect { name: "file over 16 KiB", apply: |r| { r.pointers = (0..MAX_POINTERS).map(fat_pointer).collect(); r.evidence = (0..MAX_EVIDENCE).map(fat_pointer).collect(); r.summary = "é".repeat(MAX_SUMMARY_CHARS); r.body = "b".repeat(MAX_BODY_BYTES); r.body_kind = BodyKind::Markdown }, expect: "too-large", verifier: Some("oversize") },
+        Defect {
+            name: "file over 16 KiB",
+            apply: |r| {
+                r.pointers = (0..MAX_POINTERS).map(fat_pointer).collect();
+                r.evidence = (0..MAX_EVIDENCE).map(fat_pointer).collect();
+                r.summary = "é".repeat(MAX_SUMMARY_CHARS);
+                r.body = "b".repeat(MAX_BODY_BYTES);
+                r.body_kind = BodyKind::Markdown
+            },
+            expect: "too-large",
+            verifier: Some("oversize"),
+        },
     ];
     // The control: the undamaged base record is accepted, so each refusal below is the defect's doing.
     let ok = serialize::serialize(&base()).expect("the base record serializes");
@@ -374,7 +467,9 @@ fn a_sealed_record_carries_the_recipe_hash_of_its_own_bytes() {
     let mut rng = Rng(0xfeed);
     for _ in 0..200 {
         let r = memory(&mut rng);
-        let Ok((sealed, bytes)) = serialize::seal(&r) else { continue };
+        let Ok((sealed, bytes)) = serialize::seal(&r) else {
+            continue;
+        };
         assert_eq!(delphi_xenia::redaction::content_hash(&bytes).unwrap(), sealed.redaction.content_hash);
         assert!(verify(&sealed, &bytes).is_ok());
         // Sealing twice changes nothing.

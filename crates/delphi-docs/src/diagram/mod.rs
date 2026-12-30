@@ -105,7 +105,9 @@ pub fn from_json(v: &Value) -> Result<DiagramSpec, DocError> {
         "sequence" => (Kind::Sequence, Body::Sequence(sequence::parse(v)?)),
         "timeline" => (Kind::Timeline, Body::Timeline(timeline::parse(v)?)),
         "matrix" => (Kind::Matrix, Body::Matrix(matrix::parse(v)?)),
-        other => return Err(bad(format!("unknown diagram type `{}`; use flow, tree, sequence, timeline or matrix", other))),
+        other => {
+            return Err(bad(format!("unknown diagram type `{}`; use flow, tree, sequence, timeline or matrix", other)));
+        }
     };
     Ok(DiagramSpec { kind, title, subtitle, source, theme, body })
 }

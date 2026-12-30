@@ -1,6 +1,6 @@
 ---
 name: diagram-generation
-description: "Produce a Mermaid diagram that shows real structure or flow, with quoted labels and the right diagram type. Use when a picture beats prose."
+description: "Draw a diagram (Mermaid) of a real structure, flow, sequence between services or life cycle, with quoted labels and the right diagram type. Use when a picture explains better than prose."
 authorized_agents:
   - architect
 input_schema:
@@ -23,7 +23,7 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
-  - write:missions
+  - write:project
 ---
 # Diagram Generation
 
@@ -32,6 +32,7 @@ Draw a diagram only when it carries something prose cannot: order, branching, ow
 ## When to use
 - A flow with branches, a protocol between actors, or a state machine.
 - Not for a list: write the list.
+- In everyday words: sketch, picture, chart of the flow, boxes and arrows, visualize, show how it fits together.
 
 ## Steps
 1. Decide the one question the diagram answers. If you need two, draw two.

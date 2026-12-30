@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "delphi": {
+      "command": "/bin/sh",
+      "args": ["mcp-launcher.sh"]
+    }
+  }
+}

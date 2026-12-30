@@ -9,7 +9,7 @@
 //! - Colours come from the class names the writers use, resolved against the palette for the chosen mode, so a
 //!   PNG needs no CSS engine. An element it does not recognise draws nothing.
 
-use crate::chart::palette::{heat, mix, GRID_DARK, GRID_LIGHT, AXIS_DARK, AXIS_LIGHT, INK_DARK, INK_LIGHT, SERIES_DARK, SERIES_LIGHT, SURFACE_DARK, SURFACE_LIGHT};
+use crate::chart::palette::{heat, mix, AXIS_DARK, AXIS_LIGHT, GRID_DARK, GRID_LIGHT, INK_DARK, INK_LIGHT, SERIES_DARK, SERIES_LIGHT, SURFACE_DARK, SURFACE_LIGHT};
 use crate::font;
 use crate::png::{self, Image};
 use crate::xml::{attr, walk, Ev};
@@ -223,10 +223,14 @@ impl Canvas {
         }
         let sides = if hw < 2.0 { 8 } else { 16 };
         for p in pts {
-            pieces.push((0..sides).map(|k| {
-                let t = k as f64 / sides as f64 * std::f64::consts::TAU;
-                (p.0 + hw * t.cos(), p.1 + hw * t.sin())
-            }).collect());
+            pieces.push(
+                (0..sides)
+                    .map(|k| {
+                        let t = k as f64 / sides as f64 * std::f64::consts::TAU;
+                        (p.0 + hw * t.cos(), p.1 + hw * t.sin())
+                    })
+                    .collect(),
+            );
         }
         let all: Vec<Vec<P>> = pieces.iter().flatten().map(|p| vec![*p]).collect();
         if let Some(mut m) = self.mask_for(&all, 1.0) {
@@ -641,10 +645,12 @@ pub fn svg_to_image(svg: &str, dark: bool, scale: u32) -> Result<Image, DocError
                     "circle" => {
                         let (cx, cy, r) = (f64_attr(&attrs, "cx"), f64_attr(&attrs, "cy"), f64_attr(&attrs, "r"));
                         let n = ((r * scale * 2.0) as usize).clamp(12, 120);
-                        let c: Vec<P> = (0..n).map(|k| {
-                            let t = k as f64 / n as f64 * std::f64::consts::TAU;
-                            tf((cx + r * t.cos(), cy + r * t.sin()))
-                        }).collect();
+                        let c: Vec<P> = (0..n)
+                            .map(|k| {
+                                let t = k as f64 / n as f64 * std::f64::consts::TAU;
+                                tf((cx + r * t.cos(), cy + r * t.sin()))
+                            })
+                            .collect();
                         paint(cv, vec![c], true, false);
                     }
                     "path" => {
@@ -790,7 +796,9 @@ mod tests {
 
     #[test]
     fn translated_groups_and_hidden_things_are_honoured_and_unknown_elements_draw_nothing() {
-        let svg = doc("<g transform=\"translate(10,5)\"><rect class=\"f1\" x=\"0\" y=\"0\" width=\"5\" height=\"5\"/></g><rect class=\"f2\" x=\"30\" y=\"20\" width=\"5\" height=\"5\"/><rect class=\"hit\" x=\"0\" y=\"0\" width=\"40\" height=\"30\"/><rect class=\"f3\" hidden x=\"0\" y=\"20\" width=\"5\" height=\"5\"/><image href=\"x\"/><foo class=\"f4\"/>");
+        let svg = doc(
+            "<g transform=\"translate(10,5)\"><rect class=\"f1\" x=\"0\" y=\"0\" width=\"5\" height=\"5\"/></g><rect class=\"f2\" x=\"30\" y=\"20\" width=\"5\" height=\"5\"/><rect class=\"hit\" x=\"0\" y=\"0\" width=\"40\" height=\"30\"/><rect class=\"f3\" hidden x=\"0\" y=\"20\" width=\"5\" height=\"5\"/><image href=\"x\"/><foo class=\"f4\"/>",
+        );
         let img = svg_to_image(&svg, false, 1).unwrap();
         assert_eq!(px(&img, 12, 7), rgb(SERIES_LIGHT[0]));
         assert_eq!(px(&img, 32, 22), rgb(SERIES_LIGHT[1]), "the group's offset ended with the group");

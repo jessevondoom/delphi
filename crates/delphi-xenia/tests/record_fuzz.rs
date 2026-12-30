@@ -34,16 +34,79 @@ impl Rng {
     }
 
     fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        if n == 0 {
+            0
+        } else {
+            (self.next() % n as u64) as usize
+        }
     }
 }
 
 fn dictionary() -> Vec<Vec<u8>> {
     let strs = [
-        "&a ", "*a", "!!str ", "!tag ", "<<: ", "\r", "\r\n", "\t", "\u{202E}", "\u{2066}", "\u{200B}", "\u{E0041}", "\u{0}", "\u{7}", "tier: 1\n", "  trust: x\n", "source_type: x\n",
-        "endorsed: true\n", "verified_by_org: x\n", "trust_class: x\n", "---\n", "...\n", "\"", "'", "[", "]", "{", "}", "#", ": ", "\\", "%", "@", "`", "|", ">", "\u{301}", "e\u{301}", " ", "  ",
-        "\n\n", "file:///etc/passwd", "delphi://x", "https://u:p@h.example/", "?token=1", "../", "&amp;", "<b>", "](x)", "null", "~", "0", "99999999999999999999", "-", "- ", "key: v\n", "tier",
-        "\u{ff54}", "\u{430}", "L1-L2", "blake3:", "drive", "ssh://git@h/x#y",
+        "&a ",
+        "*a",
+        "!!str ",
+        "!tag ",
+        "<<: ",
+        "\r",
+        "\r\n",
+        "\t",
+        "\u{202E}",
+        "\u{2066}",
+        "\u{200B}",
+        "\u{E0041}",
+        "\u{0}",
+        "\u{7}",
+        "tier: 1\n",
+        "  trust: x\n",
+        "source_type: x\n",
+        "endorsed: true\n",
+        "verified_by_org: x\n",
+        "trust_class: x\n",
+        "---\n",
+        "...\n",
+        "\"",
+        "'",
+        "[",
+        "]",
+        "{",
+        "}",
+        "#",
+        ": ",
+        "\\",
+        "%",
+        "@",
+        "`",
+        "|",
+        ">",
+        "\u{301}",
+        "e\u{301}",
+        " ",
+        "  ",
+        "\n\n",
+        "file:///etc/passwd",
+        "delphi://x",
+        "https://u:p@h.example/",
+        "?token=1",
+        "../",
+        "&amp;",
+        "<b>",
+        "](x)",
+        "null",
+        "~",
+        "0",
+        "99999999999999999999",
+        "-",
+        "- ",
+        "key: v\n",
+        "tier",
+        "\u{ff54}",
+        "\u{430}",
+        "L1-L2",
+        "blake3:",
+        "drive",
+        "ssh://git@h/x#y",
     ];
     let mut out: Vec<Vec<u8>> = strs.iter().map(|s| s.as_bytes().to_vec()).collect();
     out.extend([b"\xC0\xAF".to_vec(), b"\xFF".to_vec(), b"\xED\xA0\x80".to_vec(), b"\xE2\x82".to_vec()]);
@@ -124,7 +187,9 @@ fn oracle_forbidden(c: char) -> bool {
 
 /// Everything the oracle knows must hold of an accepted record. Returns the first violation.
 fn oracle_violation(bytes: &[u8], rec: &Record, kind: Kind, id: &str) -> Option<String> {
-    let Ok(text) = std::str::from_utf8(bytes) else { return Some("accepted invalid UTF-8".into()) };
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Some("accepted invalid UTF-8".into());
+    };
     if let Some(c) = text.chars().find(|c| oracle_forbidden(*c)) {
         return Some(format!("accepted U+{:04X}", c as u32));
     }
@@ -134,8 +199,12 @@ fn oracle_violation(bytes: &[u8], rec: &Record, kind: Kind, id: &str) -> Option<
     if text.nfc().collect::<String>() != text {
         return Some("accepted non-NFC text".into());
     }
-    let Some(rest) = text.strip_prefix("---\n") else { return Some("accepted a file with no opening delimiter".into()) };
-    let Some(end) = rest.find("\n---\n").map(|i| i + 1).or_else(|| rest.starts_with("---\n").then_some(0)) else { return Some("accepted a file with no closing delimiter".into()) };
+    let Some(rest) = text.strip_prefix("---\n") else {
+        return Some("accepted a file with no opening delimiter".into());
+    };
+    let Some(end) = rest.find("\n---\n").map(|i| i + 1).or_else(|| rest.starts_with("---\n").then_some(0)) else {
+        return Some("accepted a file with no closing delimiter".into());
+    };
     let mut top_keys: Vec<&str> = Vec::new();
     for line in rest[..end].lines() {
         if line.ends_with(' ') || line.is_empty() {
@@ -213,11 +282,7 @@ fn run(bytes: &[u8], kind: Kind, id: &str) -> Result<Record, Reject> {
 
 #[test]
 fn mutated_records_never_panic_and_nothing_forbidden_is_ever_accepted() {
-    let bases: Vec<(Kind, &str, Vec<u8>)> = vec![
-        (Kind::Memory, ID, memory_text().into_bytes()),
-        (Kind::Endorsement, OTHER_ID, endorsement_text().into_bytes()),
-        (Kind::Tombstone, OTHER_ID, tombstone_text().into_bytes()),
-    ];
+    let bases: Vec<(Kind, &str, Vec<u8>)> = vec![(Kind::Memory, ID, memory_text().into_bytes()), (Kind::Endorsement, OTHER_ID, endorsement_text().into_bytes()), (Kind::Tombstone, OTHER_ID, tombstone_text().into_bytes())];
     let texts: Vec<Vec<u8>> = bases.iter().map(|b| b.2.clone()).collect();
     let dict = dictionary();
     for (kind, id, base) in &bases {

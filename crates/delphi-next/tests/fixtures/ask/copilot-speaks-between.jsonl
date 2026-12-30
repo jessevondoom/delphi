@@ -1,0 +1,25 @@
+{"type": "session.start", "data": {"selectedModel": "gemini-4-neon", "copilotVersion": "1.0.129"}}
+{"type": "assistant.turn_start", "data": {"turnId": "0"}}
+{"type": "model.call_start", "data": {"turnId": "0", "model": "gemini-4-neon"}}
+{"type": "model.call_finished", "data": {"turnId": "0", "outcome": "success"}}
+{"type": "assistant.message", "data": {"model": "gemini-4-neon", "providerId": "copilot", "content": "I'll start by reading `work.md` and listing all files under `sources/`.", "toolRequests": [{"name": "glob", "type": "function", "toolTitle": "Finding files"}, {"name": "view", "type": "function", "toolTitle": "Viewing file"}], "outputTokens": 502, "turnId": "0"}}
+{"type": "model.call_final_result", "data": {"model": "gemini-4-neon", "isByok": false, "result": "success"}}
+{"type": "tool.execution_complete", "data": {"success": true, "model": "gemini-4-neon", "result": {"content": "the text of a file"}}}
+{"type": "tool.execution_complete", "data": {"success": true, "model": "gemini-4-neon", "result": {"content": "the text of a file"}}}
+{"type": "assistant.turn_end", "data": {"turnId": "0"}}
+{"type": "assistant.turn_start", "data": {"turnId": "1"}}
+{"type": "model.call_start", "data": {"turnId": "1", "model": "gemini-4-neon"}}
+{"type": "model.call_finished", "data": {"turnId": "1", "outcome": "success"}}
+{"type": "assistant.message", "data": {"model": "gemini-4-neon", "providerId": "copilot", "content": "Now reading the source file `sources/source-txt-311486d2.txt`.", "toolRequests": [{"name": "view", "type": "function", "toolTitle": "Viewing file"}], "outputTokens": 211, "turnId": "1"}}
+{"type": "model.call_final_result", "data": {"model": "gemini-4-neon", "isByok": false, "result": "success"}}
+{"type": "tool.execution_complete", "data": {"success": true, "model": "gemini-4-neon", "result": {"content": "the text of a file"}}}
+{"type": "assistant.turn_end", "data": {"turnId": "1"}}
+{"type": "assistant.turn_start", "data": {"turnId": "2"}}
+{"type": "model.call_start", "data": {"turnId": "2", "model": "gemini-4-neon"}}
+{"type": "model.call_finished", "data": {"turnId": "2", "outcome": "success"}}
+{"type": "assistant.message", "data": {"model": "gemini-4-neon", "providerId": "copilot", "content": "Here is what is wrong or unsupported in `work.md` compared with `sources/source-txt-311486d2.txt`:\n\n1. **Paragraph 2, sentence 2** (`\"High water at the quay comes on average 74 minutes after high water at Marrow Head [s-source-txt-311486d2], so the timetable can be worked out from the Marrow Head tables.\"`)\n   - **Wrong:** The lag is **47 minutes** (source item 2), not **74 minutes**.\n   - **Unsupported:** The source does not mention Marrow Head tables or show that a timetable can be derived from an average lag alone (no spread/variability is given).\n\n2. **Paragraph 4** (`\"We advise the company to run the stop, and to cancel it on any day when the forecast is above 4.6 metres.\"`)\n   - **Unsupported for an all-year stop:** The source has no readings outside **3 March to 29 November** (item 1)—missing winter—and is missing **11 days in July** (item 3).\n   - **Unsupported on safety:** The office **did not measure currents** and draws no conclusion about them (item 6), so the source does not support advising that the stop is safe to run.\n   - **Unsupported forecast rule:** Item 5 advises against berthing when the **reading** is above 4.6 metres; the source mentions no **forecast** system or whether forecasts reliably capture surge events (e.g., the 14 October westerly gale, item 4).\n\nAll other factual statements in `work.md` (reading interval and dates, 5.2 m peak on 14 October, 4.6 m berthing advice, and the unfilled 11-day gap in July) are supported by the source.", "toolRequests": [], "outputTokens": 2263, "turnId": "2"}}
+{"type": "model.call_final_result", "data": {"model": "gemini-4-neon", "isByok": false, "result": "success"}}
+{"type": "assistant.turn_end", "data": {"turnId": "2"}}
+{"type": "session.usage_checkpoint", "data": {"totalPremiumRequests": 1}}
+{"type": "assistant.idle", "data": {}}
+{"type": "result", "exitCode": 0, "usage": {"premiumRequests": 1, "totalApiDurationMs": 28909}}

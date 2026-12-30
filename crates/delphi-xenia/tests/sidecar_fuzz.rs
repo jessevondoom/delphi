@@ -45,14 +45,59 @@ impl Rng {
     }
 
     fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        if n == 0 {
+            0
+        } else {
+            (self.next() % n as u64) as usize
+        }
     }
 }
 
 fn dictionary() -> Vec<Vec<u8>> {
     let strs = [
-        "\"alg\"", ", \"alg\": \"ed25519\"", "\"extra\": 1,", "\\u0000", "\\ud800", "\\u0065d25519", "1e0", "01", "-0", "-1", "18446744073709551616", "0", "1.0", "null", "true", "[", "]", "{", "}", "\"", "\\",
-        "/*c*/", "//", ",", ",}", ":", "\r\n", "\t", " ", "\u{feff}", "\u{202e}", "\"sig\": \"\"", "blake3:", "did:key:z", "\"hash\"", "\"kid\"", "ed25519", "ED25519", "2026-10-24T09:00:03", "Z", "+00:00", "A", "=",
+        "\"alg\"",
+        ", \"alg\": \"ed25519\"",
+        "\"extra\": 1,",
+        "\\u0000",
+        "\\ud800",
+        "\\u0065d25519",
+        "1e0",
+        "01",
+        "-0",
+        "-1",
+        "18446744073709551616",
+        "0",
+        "1.0",
+        "null",
+        "true",
+        "[",
+        "]",
+        "{",
+        "}",
+        "\"",
+        "\\",
+        "/*c*/",
+        "//",
+        ",",
+        ",}",
+        ":",
+        "\r\n",
+        "\t",
+        " ",
+        "\u{feff}",
+        "\u{202e}",
+        "\"sig\": \"\"",
+        "blake3:",
+        "did:key:z",
+        "\"hash\"",
+        "\"kid\"",
+        "ed25519",
+        "ED25519",
+        "2026-10-24T09:00:03",
+        "Z",
+        "+00:00",
+        "A",
+        "=",
     ];
     let mut out: Vec<Vec<u8>> = strs.iter().map(|s| s.as_bytes().to_vec()).collect();
     out.extend([b"\xC0\xAF".to_vec(), b"\xFF".to_vec(), b"\xED\xA0\x80".to_vec(), vec![b'a'; 2000], vec![0u8; 3]]);
@@ -136,8 +181,12 @@ fn oracle_violation(bytes: &[u8], car: &Sidecar) -> Option<String> {
     if bytes.len() > 1024 {
         return Some("accepted a sidecar over 1 KiB".into());
     }
-    let Ok(text) = std::str::from_utf8(bytes) else { return Some("accepted a sidecar that is not UTF-8".into()) };
-    let Ok(Keys(mut keys)) = serde_json::from_str::<Keys>(text) else { return Some("accepted a sidecar that is not a JSON object".into()) };
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Some("accepted a sidecar that is not UTF-8".into());
+    };
+    let Ok(Keys(mut keys)) = serde_json::from_str::<Keys>(text) else {
+        return Some("accepted a sidecar that is not a JSON object".into());
+    };
     keys.sort();
     if keys != ["alg", "hash", "kid", "roster_epoch", "sig", "signed_at"] {
         return Some(format!("accepted keys {keys:?}"));

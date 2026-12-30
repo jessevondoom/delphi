@@ -1,6 +1,6 @@
 ---
 name: repo-cartography
-description: "Map an unfamiliar repository: entry points, module boundaries, build and test commands, in a pointer map under 300 lines. Use when first meeting a codebase."
+description: "Map an unfamiliar codebase or repository: where to start, entry points, module boundaries, and how to build, run and test it. Use on first contact with a project."
 authorized_agents:
   - architect
   - scout
@@ -23,7 +23,7 @@ output_schema:
       description: "Path of the pointer map"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Repository Cartography
 
@@ -31,6 +31,7 @@ Produce a map someone can navigate by, not a copy of the repository.
 
 ## When to use
 - First contact with a repository, or before a change that crosses modules.
+- In everyday words: inherited code, just joined, which folder does what, find my way around, orient, tour.
 
 ## Steps
 1. Read the manifests and top-level docs: package files, workspace definitions, build scripts, README, CI configuration.
