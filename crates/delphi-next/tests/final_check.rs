@@ -823,6 +823,15 @@ impl Crew {
         Pins::load(&self.w.path(who).join("library")).unwrap().team.unwrap().dir
     }
     fn publish(&self, who: &str, types: &str) -> Run {
+        if let Ok(sig) = fs::read(self.team(who).join(delphi_layers::SNAPSHOT_SIG)) {
+            if let Ok(prev) = delphi_xenia::bundle_sig::BundleSig::parse(&sig) {
+                if let Ok(ts) = delphi_xenia::time::parse_utc(&prev.signed_at) {
+                    while std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64 <= ts {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                }
+            }
+        }
         self.w.run(who, types, &["share", "publish"])
     }
     fn pull(&self, who: &str) -> Outcome {
