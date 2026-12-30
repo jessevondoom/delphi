@@ -20,10 +20,30 @@ pub fn may_drive(scope: Scope) -> bool {
 /// No `app.*` method is here (`specs/136` §13 item 3): only a console holds the seat, and the app's turns are ordered per mission
 /// (`specs/138a` §13.2 item 2), not by the seat's generation.
 pub const FENCED: [&str; 24] = [
-    "task.submit", "task.cancel", "session.new", "session.solo", "approval.resolve", "decision.resolve", "decision.confirm",
-    "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass", "settings.set", "settings.accept",
-    "settings.dismiss", "permissions.set", "permissions.revoke", "budget.set", "mission.rewind", "retro.accept", "retro.reject",
-    "answer.accept", "timer.set", "timer.cancel",
+    "task.submit",
+    "task.cancel",
+    "session.new",
+    "session.solo",
+    "approval.resolve",
+    "decision.resolve",
+    "decision.confirm",
+    "ratify.apply",
+    "ratify.reject",
+    "pending.ratify",
+    "pending.discard",
+    "pending.pass",
+    "settings.set",
+    "settings.accept",
+    "settings.dismiss",
+    "permissions.set",
+    "permissions.revoke",
+    "budget.set",
+    "mission.rewind",
+    "retro.accept",
+    "retro.reject",
+    "answer.accept",
+    "timer.set",
+    "timer.cancel",
 ];
 
 /// The methods only a connection bound to the seat may send (136-A1 §12.2 item 1, F4), refused `driver_seat_required` without
@@ -33,8 +53,20 @@ pub const FENCED: [&str; 24] = [
 /// (`specs/138a` §13.2 items 2 and 3, `specs/136` §13 item 3): the app needs no seat for a turn, a Council, a digest pick, a
 /// handoff, a session, a mission, a resume or a research run; each keeps its own checks.
 pub const SEAT_ONLY: [&str; 14] = [
-    "session.new", "session.solo", "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass",
-    "settings.set", "settings.accept", "settings.dismiss", "mission.rewind", "retro.accept", "retro.reject", "answer.accept",
+    "session.new",
+    "session.solo",
+    "ratify.apply",
+    "ratify.reject",
+    "pending.ratify",
+    "pending.discard",
+    "pending.pass",
+    "settings.set",
+    "settings.accept",
+    "settings.dismiss",
+    "mission.rewind",
+    "retro.accept",
+    "retro.reject",
+    "answer.accept",
 ];
 
 /// Does `method` need a driver connection now? A console's seat-only method once enforcement is on (`enforced`, the version-skew
@@ -238,7 +270,11 @@ pub fn now_open_text(name: &str, tty: &str, since: &str) -> String {
 
 fn tty_or_unknown(tty: &str) -> String {
     let t = clean(tty);
-    if t.is_empty() { "another terminal".into() } else { t }
+    if t.is_empty() {
+        "another terminal".into()
+    } else {
+        t
+    }
 }
 
 /// The holder a `driver_seat_held` refusal carries in its data, as `(tty, since)`.
@@ -329,7 +365,10 @@ mod tests {
     #[test]
     fn specs_136_ac_3_the_words_name_the_terminal_and_the_take_command() {
         let t = held_at_start_text("research", "ttys003", "2026-12-03T09:14:00Z", Some("--workspace research"));
-        assert!(t.starts_with("A console is already open for \"research\" on ttys003 (since ") && t.ends_with("Use that one, or take it over here with: delphi --workspace research --take. To watch without typing, use the desktop app."), "{t}");
+        assert!(
+            t.starts_with("A console is already open for \"research\" on ttys003 (since ") && t.ends_with("Use that one, or take it over here with: delphi --workspace research --take. To watch without typing, use the desktop app."),
+            "{t}"
+        );
         let n = now_open_text("research", "ttys007", "2026-12-03T09:20:00Z");
         assert!(n.starts_with("The console for \"research\" is now open on ttys007 (since ") && n.ends_with("). This one has stopped."), "{n}");
         assert!(may_drive(Scope::Console) && [Scope::App, Scope::Host, Scope::Relay, Scope::Narrator].iter().all(|s| !may_drive(*s)));
@@ -342,11 +381,23 @@ mod tests {
     fn spec_138a_ac_10_no_app_method_needs_the_seat() {
         assert!(!may_drive(Scope::App), "no key drives, `control` or not");
         assert!(SEAT_ONLY.iter().chain(FENCED.iter()).all(|m| !m.starts_with("app.")), "no app method on either list");
-        for m in ["app.task_submit", "app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open", "app.project_open", "app.recovery_resume", "app.research_ask", "app.research_continue", "app.task_cancel"] {
+        for m in [
+            "app.task_submit",
+            "app.council_start",
+            "app.council_follow",
+            "app.digest_review",
+            "app.handoff_resume",
+            "app.session_new",
+            "app.mission_open",
+            "app.project_open",
+            "app.recovery_resume",
+            "app.research_ask",
+            "app.research_continue",
+            "app.task_cancel",
+        ] {
             assert!(!seat_required_now(m, true) && !seat_required_now(m, false), "{m} needs no seat");
         }
         assert!(!seat_required_now("settings.set", false) && seat_required_now("settings.set", true));
         assert!(held_at_start_text("research", "app:app-7f3k2q", "", None).starts_with("A console is already open"), "a holder is a terminal's words");
     }
-
 }

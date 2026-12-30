@@ -142,7 +142,15 @@ pub(super) fn layout(t: &Timeline, top: f64) -> Scene {
             text(&mut marks, left + 10.0, y + step - 4.0, cls, *size, "start", l);
             y += step;
         }
-        marks.push_str(&format!("<circle class=\"{}\" cx=\"{}\" cy=\"{}\" r=\"5\"/>\n", match e.group { Some(g) => format!("d{}", g + 1), None => "nd".into() }, f(c.cx), f(axis_y)));
+        marks.push_str(&format!(
+            "<circle class=\"{}\" cx=\"{}\" cy=\"{}\" r=\"5\"/>\n",
+            match e.group {
+                Some(g) => format!("d{}", g + 1),
+                None => "nd".into(),
+            },
+            f(c.cx),
+            f(axis_y)
+        ));
     }
     body.push_str(&stems);
     body.push_str(&marks);

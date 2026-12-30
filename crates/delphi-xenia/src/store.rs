@@ -154,16 +154,7 @@ pub struct Caps {
 
 impl Default for Caps {
     fn default() -> Caps {
-        Caps {
-            max_object_bytes: 512 * 1024,
-            max_new_objects: 100_000,
-            max_total_bytes: 64 * 1024 * 1024,
-            max_tree_entries: 20_000,
-            max_new_commits: 20_000,
-            max_path_bytes: 255,
-            max_path_depth: 6,
-            fetch_timeout_secs: 120,
-        }
+        Caps { max_object_bytes: 512 * 1024, max_new_objects: 100_000, max_total_bytes: 64 * 1024 * 1024, max_tree_entries: 20_000, max_new_commits: 20_000, max_path_bytes: 255, max_path_depth: 6, fetch_timeout_secs: 120 }
     }
 }
 
@@ -366,7 +357,11 @@ pub fn check_gitattributes(text: Option<&[u8]>) -> std::result::Result<(), Attrs
             default_no_text = true;
         }
     }
-    if default_no_text { Ok(()) } else { Err(AttrsRefusal::NoDefaultNoText) }
+    if default_no_text {
+        Ok(())
+    } else {
+        Err(AttrsRefusal::NoDefaultNoText)
+    }
 }
 
 /// What a path under `records/` or `roster/` is, for sticky tracking.
@@ -423,7 +418,11 @@ pub fn tracking_for(class: &PathClass, rev_of: impl FnOnce() -> std::result::Res
     match class {
         PathClass::Record(_) => {
             let rev = rev_of()?;
-            if rev == 0 { Err("rev-is-zero") } else { Ok(Tracking::Rev(rev)) }
+            if rev == 0 {
+                Err("rev-is-zero")
+            } else {
+                Ok(Tracking::Rev(rev))
+            }
         }
         PathClass::EpochFile(_) => Ok(Tracking::Immutable),
         PathClass::Sidecar | PathClass::EpochSigs | PathClass::Freshness | PathClass::FreshnessSigs => Ok(Tracking::Present),
@@ -507,13 +506,7 @@ mod tests {
         assert_eq!(e.len(), 2);
         assert_eq!((e[0].mode, e[0].size), (0o100644, Some(123)));
         assert_eq!((e[1].mode, e[1].size), (0o160000, None));
-        for bad in [
-            format!("100644 blob {SHA} 1 records/x\0"),
-            format!("100644 blob {SHA}\tx\0"),
-            "100644 blob zz 5\tx\0".to_string(),
-            format!("10064x blob {SHA} 5\tx\0"),
-            format!("100644 blob {SHA} 5 6\tx\0"),
-        ] {
+        for bad in [format!("100644 blob {SHA} 1 records/x\0"), format!("100644 blob {SHA}\tx\0"), "100644 blob zz 5\tx\0".to_string(), format!("10064x blob {SHA} 5\tx\0"), format!("100644 blob {SHA} 5 6\tx\0")] {
             assert!(parse_ls_tree(bad.as_bytes(), &Caps::default()).is_err(), "{bad:?}");
         }
         let small = Caps { max_tree_entries: 1, ..Caps::default() };
@@ -587,7 +580,18 @@ mod tests {
         assert_eq!(classify_path("roster/epochs/3.sigs.json"), Some(PathClass::EpochSigs));
         assert_eq!(classify_path("roster/freshness.json"), Some(PathClass::Freshness));
         assert_eq!(classify_path("roster/freshness.sigs.json"), Some(PathClass::FreshnessSigs));
-        for bad in ["roster/epochs/03.json", "roster/epochs/0.json", "roster/epochs/x.json", "roster/other.json", "records/skill/x.md", &format!("records/memory/{ID}.txt"), &format!("records/memory/{ID}.sig.json.bak"), &format!("records/memory/{ID}.sig.json.sig.json"), "records/memory/nope.sig.json", "org.toml"] {
+        for bad in [
+            "roster/epochs/03.json",
+            "roster/epochs/0.json",
+            "roster/epochs/x.json",
+            "roster/other.json",
+            "records/skill/x.md",
+            &format!("records/memory/{ID}.txt"),
+            &format!("records/memory/{ID}.sig.json.bak"),
+            &format!("records/memory/{ID}.sig.json.sig.json"),
+            "records/memory/nope.sig.json",
+            "org.toml",
+        ] {
             assert_eq!(classify_path(bad), None, "{bad}");
         }
     }

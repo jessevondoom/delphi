@@ -1,6 +1,6 @@
 ---
 name: divergent-options
-description: "Produce at least three design options before one is chosen: a conventional one, one that removes a named constraint and one by a named method. Use after the requirement is stated."
+description: "Come up with at least three different design options before one is picked: a conventional one, one that removes a named constraint and one by a named method. Use after the requirement is stated."
 authorized_agents:
   - architect
 input_schema:
@@ -35,6 +35,7 @@ The methods named here (inversion, TRIZ, morphological recombination, analogy) w
 ## When to use
 - After the requirement and the non-goals are written, and before the design section of a spec.
 - Not for a typo, a one-line fix, or a change whose design another approved spec already fixes.
+- In everyday words: brainstorm, ideas, concepts, alternatives, wide spread, unusual, other ways to do it.
 
 ## Steps
 1. Restate the requirement in one sentence that names no solution. If you cannot, the requirement is not understood yet: stop and ask.
@@ -48,7 +49,7 @@ The methods named here (inversion, TRIZ, morphological recombination, analogy) w
    - **An analogy from another field:** name the field and the mechanism borrowed, and say where the analogy stops holding.
 6. For each option write **one sentence on how it would be tested**: the observation that would show it works or fails. An option nobody can test is not an option.
 7. Run the guard below on options B and C.
-8. Write the result as the spec's **Options considered** section, then choose. The choice may be the conventional option; say why the others lost. `Simpler Alternative Considered` is a separate section with its own rule and is still required.
+8. Write the result as the spec's **Options considered** section, then record a **Draft choice** (may be the conventional option; say why the others lost), a **Rethink** (a genuinely different mechanism not already in A–C that could beat the draft), and a **Final choice** (what was taken from the rethink and how it changes the draft, or why nothing was taken). Keep `Simpler Alternative Considered` as a separate section with its own rule.
 
 ## The guard: no untested abstraction
 An unconventional option often arrives as a new layer: a registry, a plugin point, a general engine for one case. For options B and C, answer each question. A "yes" to the first with a "no" to the second means the option is flagged in the section, in those words, and is not chosen until it has a test.
@@ -67,15 +68,18 @@ An unconventional option often arrives as a new layer: a registry, a plugin poin
 | B | constraint removed: <the constraint> | ... | ... |
 | C | <inversion / TRIZ: contradiction and principle / recombination / analogy from <field>> | ... | ... |
 
-Chosen: <A, B or C>, because <reason>. Flagged by the guard: <none, or the option and why>.
+Draft choice: <A, B, C, or combination of named parts>, because <reason>.
+Rethink: <a genuinely different mechanism not already in A–C that could beat the draft>.
+Final choice: <what was taken from the rethink and how it changes the draft, OR the specific reason nothing was taken>.
+Flagged by the guard: <none, or the option and why>.
 ```
+Record `Simpler Alternative Considered` as a separate section outside `Options considered`.
 
 ## Done when
-The section holds at least three options, the three kinds are all present, options B and C each name their constraint or method, every option has a test sentence, the guard has been answered for B and C, and one option is chosen with a reason.
+The section holds at least three options, the three kinds are all present, options B and C each name their constraint or method, every option has a test sentence, the guard has been answered for B and C, `Draft choice:`, `Rethink:`, and `Final choice:` are filled with a reason, and `Simpler Alternative Considered` is recorded separately.
 
 ## Pitfalls
 - Three variants of the same design. If B and C share A's mechanism they are not options.
 - A TRIZ principle named with no contradiction stated: the name alone explains nothing.
 - Choosing the unconventional option because it is interesting. Novelty is not a criterion.
-- Treating this section as the simpler alternative. The simpler-alternative rule stands on its own.
 - Citing a method's author or book as support. These methods are unratified secondary knowledge here.

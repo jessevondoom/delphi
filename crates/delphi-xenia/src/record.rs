@@ -283,7 +283,9 @@ impl Record {
         let body_kind = req_enum(&mut m, "body_kind", BodyKind::TABLE)?;
         match (body_kind, body.is_empty()) {
             (BodyKind::None, false) => return Err(bad("body_kind", "none, but there is a body")),
-            (BodyKind::Markdown, true) => return Err(bad("body_kind", "markdown, but the body is empty")),
+            (BodyKind::Markdown, true) => {
+                return Err(bad("body_kind", "markdown, but the body is empty"));
+            }
             _ => {}
         }
         let kind_fields = match kind {
@@ -299,8 +301,31 @@ impl Record {
         };
         m.finish().map_err(|_| bad("record", "unknown key"))?;
         Ok(Record {
-            id, rev, org, store, author, author_handle, author_role, title, summary, tags, created, updated, source_ceiling, confidence, status, supersedes, review_by, expires,
-            pointers, evidence, related, redaction, body_kind, kind_fields, body,
+            id,
+            rev,
+            org,
+            store,
+            author,
+            author_handle,
+            author_role,
+            title,
+            summary,
+            tags,
+            created,
+            updated,
+            source_ceiling,
+            confidence,
+            status,
+            supersedes,
+            review_by,
+            expires,
+            pointers,
+            evidence,
+            related,
+            redaction,
+            body_kind,
+            kind_fields,
+            body,
         })
     }
 
@@ -322,7 +347,11 @@ impl Record {
 
 fn slug(m: &mut Map, f: &'static str, max: usize) -> Result<String, Bad> {
     let s = m.req_str(f)?;
-    if is_slug(&s, max) { Ok(s) } else { Err(bad(f, "not [a-z0-9-]{1,32}")) }
+    if is_slug(&s, max) {
+        Ok(s)
+    } else {
+        Err(bad(f, "not [a-z0-9-]{1,32}"))
+    }
 }
 
 fn slug_list(items: Vec<String>, f: &'static str, max: usize) -> Result<Vec<String>, Bad> {
@@ -342,7 +371,11 @@ fn no_duplicates<T: PartialEq>(items: Vec<T>, f: &'static str) -> Result<Vec<T>,
 }
 
 fn non_empty(s: String, f: &'static str) -> Result<String, Bad> {
-    if s.is_empty() { Err(bad(f, "empty")) } else { Ok(s) }
+    if s.is_empty() {
+        Err(bad(f, "empty"))
+    } else {
+        Ok(s)
+    }
 }
 
 fn req_enum<T: Copy>(m: &mut Map, f: &'static str, table: &[(&str, T)]) -> Result<T, Bad> {
@@ -427,11 +460,7 @@ fn endorsement_fields(m: &mut Map) -> Result<EndorsementFields, Bad> {
     if verdict == Verdict::Dispute && note.as_deref().is_none_or(str::is_empty) {
         return Err(bad("note", "required for dispute"));
     }
-    let checked = m
-        .req_list("checked")?
-        .iter()
-        .map(|c| pick(c, Check::TABLE).ok_or(bad("checked", "not one of target-open, evidence-open, summary-matches")))
-        .collect::<Result<Vec<_>, _>>()?;
+    let checked = m.req_list("checked")?.iter().map(|c| pick(c, Check::TABLE).ok_or(bad("checked", "not one of target-open, evidence-open, summary-matches"))).collect::<Result<Vec<_>, _>>()?;
     let checked = no_duplicates(checked, "checked")?;
     Ok(EndorsementFields { target_id, target_rev, target_hash, verdict, scope, note, checked })
 }
@@ -465,11 +494,7 @@ fn bundle_fields(m: &mut Map) -> Result<BundleFields, Bad> {
     }
     let tree = Pointer::from_map(m.req_map("tree")?)?;
     let mut t = m.req_map("touches")?;
-    let roles = t
-        .req_list("roles")?
-        .iter()
-        .map(|r| pick(r, Role::TABLE).ok_or(bad("touches.roles", "not a canonical role id")))
-        .collect::<Result<Vec<_>, _>>()?;
+    let roles = t.req_list("roles")?.iter().map(|r| pick(r, Role::TABLE).ok_or(bad("touches.roles", "not a canonical role id"))).collect::<Result<Vec<_>, _>>()?;
     let connectors = slug_list(t.req_list("connectors")?, "touches.connectors", MAX_TAG_LEN)?;
     t.finish().map_err(|_| bad("touches", "unknown key"))?;
     let touches_roles = no_duplicates(roles, "touches.roles")?;
@@ -541,13 +566,7 @@ impl Validated {
 /// Spec 012 §6, steps 1 to 11, in order. `standing` is step 3's roster check (the signer is `active` at the
 /// current epoch); the roster chain is milestone X3, so the caller supplies it, and it runs **before** the
 /// frontmatter parser, like the signature does. A failure at any step returns before the next step runs.
-pub fn validate_record(
-    pinned: Pinned<'_>,
-    path: &str,
-    record_bytes: &[u8],
-    sidecar_bytes: &[u8],
-    standing: &dyn Fn(&Sidecar) -> Result<(), &'static str>,
-) -> Result<Validated, Reject> {
+pub fn validate_record(pinned: Pinned<'_>, path: &str, record_bytes: &[u8], sidecar_bytes: &[u8], standing: &dyn Fn(&Sidecar) -> Result<(), &'static str>) -> Result<Validated, Reject> {
     // Steps 1-3: raw bytes only; the record is hashed and nothing else.
     let car = sidecar::verify_record(pinned.org, pinned.store, path, record_bytes, sidecar_bytes)?;
     standing(&car).map_err(Reject::Standing)?;
@@ -707,7 +726,11 @@ pub fn check_strings(r: &Record) -> Result<(), Reject> {
 }
 
 fn over(n: usize, max: usize, f: &'static str) -> Result<(), Reject> {
-    if n > max { Err(Reject::Count(bad(f, "over the limit"))) } else { Ok(()) }
+    if n > max {
+        Err(Reject::Count(bad(f, "over the limit")))
+    } else {
+        Ok(())
+    }
 }
 
 /// Step 8. Characters, not bytes, for text; item counts for lists.

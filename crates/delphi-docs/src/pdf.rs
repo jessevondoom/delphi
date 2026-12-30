@@ -149,7 +149,9 @@ impl<'a> Lex<'a> {
                     out.push(c);
                 }
                 b'\\' => {
-                    let Some(&e) = self.b.get(self.pos) else { break };
+                    let Some(&e) = self.b.get(self.pos) else {
+                        break;
+                    };
                     self.pos += 1;
                     match e {
                         b'n' => out.push(b'\n'),
@@ -210,7 +212,9 @@ impl<'a> Lex<'a> {
 
     pub fn next(&mut self) -> Tok {
         self.skip_ws();
-        let Some(&c) = self.b.get(self.pos) else { return Tok::Eof };
+        let Some(&c) = self.b.get(self.pos) else {
+            return Tok::Eof;
+        };
         match c {
             b'/' => {
                 self.pos += 1;
@@ -393,7 +397,18 @@ impl<'a> Doc<'a> {
         if find(&data[..data.len().min(1024)], b"%PDF-", 0).is_none() {
             return Err(DocError("not a PDF (no %PDF- header)".into()));
         }
-        let mut d = Doc { data, limits, xref: HashMap::new(), trailer: Dict::new(), cache: RefCell::new(HashMap::new()), objstm: RefCell::new(HashMap::new()), budget: Cell::new(limits.max_nodes), decoded: Cell::new(0), depth: Cell::new(0), rebuilt: false };
+        let mut d = Doc {
+            data,
+            limits,
+            xref: HashMap::new(),
+            trailer: Dict::new(),
+            cache: RefCell::new(HashMap::new()),
+            objstm: RefCell::new(HashMap::new()),
+            budget: Cell::new(limits.max_nodes),
+            decoded: Cell::new(0),
+            depth: Cell::new(0),
+            rebuilt: false,
+        };
         let ok = d.load_xref().is_some() && d.root_ok();
         if !ok {
             d.rebuild();
@@ -417,7 +432,9 @@ impl<'a> Doc<'a> {
         let sx = self.data[tail_start..].windows(9).rposition(|w| w == b"startxref")? + tail_start;
         let mut lx = Lex::new(self.data);
         lx.pos = sx + 9;
-        let Tok::Int(off) = lx.next() else { return None };
+        let Tok::Int(off) = lx.next() else {
+            return None;
+        };
         let mut next = Some(off as usize);
         let mut seen = HashSet::new();
         let mut first = true;
@@ -460,12 +477,16 @@ impl<'a> Doc<'a> {
             loop {
                 match lx.next() {
                     Tok::Int(first) => {
-                        let Tok::Int(count) = lx.next() else { return None };
+                        let Tok::Int(count) = lx.next() else {
+                            return None;
+                        };
                         if count < 0 || first < 0 || out.len() as u64 + count as u64 > self.limits.max_nodes as u64 {
                             return None;
                         }
                         for i in 0..count {
-                            let (Tok::Int(o), Tok::Int(_g), Tok::Kw(kind)) = (lx.next(), lx.next(), lx.next()) else { return None };
+                            let (Tok::Int(o), Tok::Int(_g), Tok::Kw(kind)) = (lx.next(), lx.next(), lx.next()) else {
+                                return None;
+                            };
                             if kind == "n" && o > 0 {
                                 out.push(((first + i) as u32, X::Offset(o as usize)));
                             }
@@ -587,7 +608,9 @@ impl<'a> Doc<'a> {
         nums.sort_by_key(|&(_, o)| o);
         let mut catalog = None;
         for (n, off) in nums {
-            let Some((_, obj)) = self.parse_indirect_at(off) else { continue };
+            let Some((_, obj)) = self.parse_indirect_at(off) else {
+                continue;
+            };
             let Some(d) = obj.dict() else { continue };
             match d.get("Type").and_then(|o| o.name()) {
                 Some("Catalog") => catalog = Some(n),
@@ -621,7 +644,9 @@ impl<'a> Doc<'a> {
         }
         let mut lx = Lex::new(self.data);
         lx.pos = off;
-        let (Tok::Int(num), Tok::Int(_), Tok::Kw(k)) = (lx.next(), lx.next(), lx.next()) else { return None };
+        let (Tok::Int(num), Tok::Int(_), Tok::Kw(k)) = (lx.next(), lx.next(), lx.next()) else {
+            return None;
+        };
         if k != "obj" || num < 0 {
             return None;
         }
@@ -683,7 +708,9 @@ impl<'a> Doc<'a> {
         let mut lx = Lex::new(&data);
         let mut heads = Vec::with_capacity(n.min(65_536));
         for _ in 0..n {
-            let (Tok::Int(num), Tok::Int(off)) = (lx.next(), lx.next()) else { break };
+            let (Tok::Int(num), Tok::Int(off)) = (lx.next(), lx.next()) else {
+                break;
+            };
             if num < 0 || off < 0 {
                 break;
             }
@@ -791,7 +818,9 @@ impl<'a> Doc<'a> {
                 "ASCIIHexDecode" | "AHx" => ascii_hex(&data),
                 "RunLengthDecode" | "RL" => run_length(&data, cap)?,
                 "Crypt" => data,
-                other => return Err(DocError(format!("stream filter {} is not supported", other))),
+                other => {
+                    return Err(DocError(format!("stream filter {} is not supported", other)));
+                }
             };
             let total = self.decoded.get().saturating_add(data.len());
             self.decoded.set(total);
@@ -844,7 +873,13 @@ impl<'a> Doc<'a> {
                     3 => ((a as u16 + b as u16) / 2) as u8,
                     4 => {
                         let (pa, pb, pc) = ((b as i32 - c as i32).abs(), (a as i32 - c as i32).abs(), (a as i32 + b as i32 - 2 * c as i32).abs());
-                        if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+                        if pa <= pb && pa <= pc {
+                            a
+                        } else if pb <= pc {
+                            b
+                        } else {
+                            c
+                        }
                     }
                     _ => 0,
                 });
@@ -1050,7 +1085,15 @@ fn lzw(data: &[u8], early: bool, cap: usize) -> Result<Vec<u8>, DocError> {
                 table.push(e);
             }
             let size = table.len() + usize::from(early);
-            width = if size >= 2048 { 12 } else if size >= 1024 { 11 } else if size >= 512 { 10 } else { 9 };
+            width = if size >= 2048 {
+                12
+            } else if size >= 1024 {
+                11
+            } else if size >= 512 {
+                10
+            } else {
+                9
+            };
             prev = Some(entry);
             if out.len() > cap {
                 return Err(DocError("an LZW stream is too large".into()));

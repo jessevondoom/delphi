@@ -1,6 +1,6 @@
 ---
 name: positioning-and-product-strategy
-description: "Position a product from what buyers would use instead, its unique attributes, their value and the best-fit customer, before messaging; brand architecture. Use for positioning or a vision review."
+description: "Position a product: what buyers would use instead, what is different about it, the value of that, and the best-fit customer, before any messaging. Also brand architecture and vision reviews."
 authorized_agents:
   - strategist
 input_schema:
@@ -13,7 +13,7 @@ input_schema:
     documents:
       type: array
       items: {type: string}
-      description: "Paths to the vision, the strategy and the roadmap, when the review of step 7 is wanted"
+      description: "Paths to the vision, the strategy and the roadmap, when the review of step 8 is wanted"
     evidence:
       type: array
       items: {type: string}
@@ -30,7 +30,7 @@ output_schema:
       description: "The vision to strategy to roadmap findings, when documents were given"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Positioning and Product Strategy
 
@@ -41,6 +41,7 @@ Positioning says what a product is, who it is for and why it is the better choic
 - Messaging, a landing page or a launch is planned and no positioning page exists yet.
 - Several products or names need an order: which carries the brand, which stands alone.
 - A vision, a strategy and a roadmap exist and someone asks whether they agree.
+- In everyday words: where do we sit against competitors, who is it for, stand out, target market, category, pitch.
 
 ## The order
 Each part rests on the one before it. Do not start at the bottom.
@@ -102,4 +103,4 @@ The page has all six sections in the layout, in the order above; every alternati
 - Treating this page as evidence. It is a set of choices and claims; the claims are only as good as their sources.
 
 ## Sources
-The order (competitive alternatives, unique attributes, value, best-fit customer, market category) and the brand architecture arrangements are described in several practitioner sources; none is on the operator's ratified list (`specs/124` §16, OD-3), so no author or work is cited here. This text was written from secondary summaries, not from primary works, and has not been checked against them.
+The order (competitive alternatives, unique attributes, value, best-fit customer, market category) and the brand architecture arrangements are described in several practitioner sources; none was checked, so no author or work is cited here. This text was written from secondary summaries, not from primary works, and has not been checked against them.

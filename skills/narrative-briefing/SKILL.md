@@ -1,6 +1,6 @@
 ---
 name: narrative-briefing
-description: "Write release notes, announcements, plans and creative pieces: specific, honest, no filler."
+description: "Write release notes, an announcement, a proposal, a status update or a plan: what is new, why it matters and what happens next, specific and honest, with no filler."
 authorized_agents:
   - writer
 input_schema:
@@ -24,7 +24,7 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
-  - write:missions
+  - write:project
 ---
 # Narrative Briefing
 
@@ -32,6 +32,7 @@ Say what is true, what changed, and what happens next, in as few words as it tak
 
 ## When to use
 - Release notes, project proposals, status updates, or a personal plan someone will act on.
+- In everyday words: announce, launch post, newsletter, tell the story, blog, changelog, news for users.
 
 ## Steps
 1. Collect the facts first and mark each as verified, inferred or unknown. Write only from the first two.

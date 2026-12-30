@@ -170,7 +170,9 @@ mod tests {
     #[test]
     #[ignore = "writes a file for external tools to check"]
     fn write_a_sample_for_external_readers() {
-        let Ok(path) = std::env::var("DELPHI_DOCS_ZIP_OUT") else { return };
+        let Ok(path) = std::env::var("DELPHI_DOCS_ZIP_OUT") else {
+            return;
+        };
         let mut w = ZipWriter::new();
         w.add_stored("mimetype", b"application/x-test").unwrap();
         w.add("docs/readme.txt", "deflate me please ".repeat(200).as_bytes()).unwrap();

@@ -28,7 +28,13 @@ fn both_scanners_find_every_canary_and_neither_finds_prose() {
         // Same family: a secret-like finding from one is secret-like from the other.
         let family = |c: &str| match c {
             "secret" | "token" | "private-key" => "credential",
-            other => if other == "local-path" { "local-path" } else { "other" },
+            other => {
+                if other == "local-path" {
+                    "local-path"
+                } else {
+                    "other"
+                }
+            }
         };
         assert!(bundle.iter().any(|h| family(h.class) == family(class)), "bundle: {text:?} {bundle:?}");
         assert!(gate.blocks.iter().any(|b| family(b.class) == family(class)), "gate: {text:?} {:?}", gate.blocks);

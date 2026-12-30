@@ -120,7 +120,9 @@ pub fn index_entries(text: &str) -> Vec<(String, String, String)> {
 
 /// `[applies_to]` of a `bundle.toml`: (repos, paths) globs.
 pub fn applies_to(bundle_toml: &str) -> (Vec<String>, Vec<String>) {
-    let Ok(t) = bundle_toml.parse::<toml::Table>() else { return (vec![], vec![]) };
+    let Ok(t) = bundle_toml.parse::<toml::Table>() else {
+        return (vec![], vec![]);
+    };
     let list = |k: &str| t.get("applies_to").and_then(|a| a.as_table()).and_then(|a| a.get(k)).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     (list("repos"), list("paths"))
 }

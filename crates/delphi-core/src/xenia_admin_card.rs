@@ -73,7 +73,13 @@ pub fn card(p: &AdminPreview) -> String {
         }
     }
     if let Some(q) = &p.quorum {
-        o.push_str(&format!("signatures: {} of {} needed, {}{}\n", q.have, q.need, if q.met { "quorum met" } else { "quorum NOT met" }, if q.people.is_empty() { String::new() } else { format!(" (signed: {})", q.people.iter().map(|x| inline(x)).collect::<Vec<_>>().join(", ")) }));
+        o.push_str(&format!(
+            "signatures: {} of {} needed, {}{}\n",
+            q.have,
+            q.need,
+            if q.met { "quorum met" } else { "quorum NOT met" },
+            if q.people.is_empty() { String::new() } else { format!(" (signed: {})", q.people.iter().map(|x| inline(x)).collect::<Vec<_>>().join(", ")) }
+        ));
     }
     if p.changes.is_empty() {
         o.push_str("\nChanges to the signer set: none\n");

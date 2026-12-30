@@ -40,8 +40,7 @@ fn no_xenia_source_names_a_network_api() {
             }
         }
     }
-    files.push(repo().join("crates/delphi/src/xenia_cmd.rs"));
-    files.push(repo().join("crates/delphi/src/xenia_admin_cmd.rs"));
+    // delphi: the two `crates/delphi/src/xenia_*cmd.rs` files are not scanned; the binary crate is not copied into this tree.
     assert!(files.len() > 25, "the scan found the Xenia sources ({})", files.len());
     let mut hits = Vec::new();
     for f in &files {

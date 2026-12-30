@@ -10,12 +10,22 @@ struct Fake;
 
 impl Host for Fake {
     fn provenance(&self, text: &str) -> Vec<String> {
-        let Some(fm) = ids::frontmatter_of(text) else { return vec!["no frontmatter".into()] };
-        ["id", "title", "author", "timestamp", "source_type", "confidence", "status", "source_mission", "tags"].iter().filter(|k| !fm.contains_key(serde_yaml::Value::String((**k).into()))).map(|k| format!("missing required field `{}`", k)).collect()
+        let Some(fm) = ids::frontmatter_of(text) else {
+            return vec!["no frontmatter".into()];
+        };
+        ["id", "title", "author", "timestamp", "source_type", "confidence", "status", "source_mission", "tags"]
+            .iter()
+            .filter(|k| !fm.contains_key(serde_yaml::Value::String((**k).into())))
+            .map(|k| format!("missing required field `{}`", k))
+            .collect()
     }
 
     fn skill_errors(&self, fm: &serde_yaml::Mapping, dir: &str) -> Vec<String> {
-        if ids::get_str(fm, "name") == Some(dir) { Vec::new() } else { vec![format!("name must equal its directory `{}`", dir)] }
+        if ids::get_str(fm, "name") == Some(dir) {
+            Vec::new()
+        } else {
+            vec![format!("name must equal its directory `{}`", dir)]
+        }
     }
 
     fn role_scope(&self, role: &str) -> Option<RoleScope> {
@@ -28,7 +38,7 @@ impl Host for Fake {
 }
 
 fn golden() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dev/bundles/acme-platform")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("copied-root/dev/bundles/acme-platform")
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -36,7 +46,11 @@ fn copy(from: &Path, to: &Path) {
     for e in fs::read_dir(from).unwrap() {
         let e = e.unwrap();
         let dest = to.join(e.file_name());
-        if e.file_type().unwrap().is_dir() { copy(&e.path(), &dest) } else { fs::copy(e.path(), dest).unwrap(); }
+        if e.file_type().unwrap().is_dir() {
+            copy(&e.path(), &dest)
+        } else {
+            fs::copy(e.path(), dest).unwrap();
+        }
     }
 }
 
@@ -46,14 +60,19 @@ fn put(root: &Path, rel: &str, text: &str) {
     fs::write(p, text).unwrap();
 }
 
-const SKILL: &str = "---\nname: triage\ndescription: Sort incoming reports by severity.\nallowed-tools: Bash(rm:*)\nmetadata:\n  delphi.authorized_agents: '[\"builder\"]'\n---\nUse templates/ or assets/form.md and read references/policy.md.\n";
+const SKILL: &str =
+    "---\nname: triage\ndescription: Sort incoming reports by severity.\nallowed-tools: Bash(rm:*)\nmetadata:\n  delphi.authorized_agents: '[\"builder\"]'\n---\nUse templates/ or assets/form.md and read references/policy.md.\n";
 const AGENT: &str = "---\nname: reviewer\ndescription: Reviews a diff.\ntools: Read, Grep, Bash, WebFetch\nmodel: opus\n---\nReview the diff and list the risks.\n";
 
 /// A plain Claude Code plugin with every component the table in `specs/025` §2.3 names, except `bin/`.
 fn plugin() -> tempfile::TempDir {
     let t = tempfile::tempdir().unwrap();
     let r = t.path();
-    put(r, ".claude-plugin/plugin.json", r#"{"name":"Review Kit","version":"2.1.0","description":"Review helpers.","author":{"name":"Zed Corp","email":"dev@zed.example"},"license":"MIT","keywords":["review"],"hooks":"./hooks/hooks.json","userConfig":{"region":{"type":"string","description":"where"}}}"#);
+    put(
+        r,
+        ".claude-plugin/plugin.json",
+        r#"{"name":"Review Kit","version":"2.1.0","description":"Review helpers.","author":{"name":"Zed Corp","email":"dev@zed.example"},"license":"MIT","keywords":["review"],"hooks":"./hooks/hooks.json","userConfig":{"region":{"type":"string","description":"where"}}}"#,
+    );
     put(r, "skills/triage/SKILL.md", SKILL);
     put(r, "skills/triage/assets/form.md", "# form\n");
     put(r, "skills/triage/references/policy.md", "# policy\n");
@@ -103,7 +122,7 @@ fn ac_2_a_plugin_with_every_ignored_component_imports_with_one_note_each_and_cop
 
 #[test]
 fn the_committed_review_kit_fixture_imports_with_a_host_role_and_validates() {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dev/bundles/plugin-fixtures/review-kit");
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("copied-root/dev/bundles/plugin-fixtures/review-kit");
     let (_k, o) = out();
     let opts = ImportOpts { skill_roles: vec!["scout".into()], agent_roles: [("reviewer".to_string(), "red-team".to_string())].into(), ..ImportOpts::default() };
     let i = import(&fixture, &o, &opts, &Fake).unwrap();
@@ -287,7 +306,7 @@ fn bundle_dir() -> tempfile::TempDir {
 fn ac_9_a_strip_delphi_export_has_no_delphi_content_and_import_drops_the_generated_knowledge_skill() {
     let src = bundle_dir();
     let (_k, o) = out();
-    let notes = export::claude_plugin(src.path(), &o, true, &Fake).unwrap();
+    let notes = export::claude_plugin(src.path(), &o, true, &Fake, &mut crate::test_review(&src.path().join("config.toml"), &mut crate::approve_export)).unwrap();
     assert!(notes.iter().any(|n| n.contains("acme-platform-knowledge")));
     for gone in ["bundle.toml", "knowledge", "behavior", "evals", "vectors", ".delphi-bundle"] {
         assert!(!o.join(gone).exists(), "{} survived --strip-delphi", gone);
@@ -309,7 +328,7 @@ fn ac_1_a_claude_plugin_export_keeps_the_tree_and_regenerates_plugin_json_and_th
     let src = bundle_dir();
     fs::write(src.path().join(".delphi-bundle/sig.json"), "{}").unwrap();
     let (_k, o) = out();
-    export::claude_plugin(src.path(), &o, false, &Fake).unwrap();
+    export::claude_plugin(src.path(), &o, false, &Fake, &mut crate::test_review(&src.path().join("config.toml"), &mut crate::approve_export)).unwrap();
     assert!(!o.join(".delphi-bundle/sig.json").exists(), "a signature describes the tree it signed");
     assert!(o.join("knowledge/index.md").is_file() && o.join("bundle.toml").is_file());
     let r = validate(&o, &Options { claude: true, ..Options::default() }, &Fake);
@@ -318,7 +337,17 @@ fn ac_1_a_claude_plugin_export_keeps_the_tree_and_regenerates_plugin_json_and_th
     assert_eq!(pj["name"], "acme-platform");
     let skills = Tree::open(&o).entries.iter().filter(|e| e.path.ends_with("/SKILL.md")).count();
     assert_eq!(skills, 2, "exactly the two skills");
-    assert!(export::claude_plugin(src.path(), &o, false, &Fake).is_err(), "an output that is not empty is refused");
+    assert!(export::claude_plugin(src.path(), &o, false, &Fake, &mut crate::test_review(&src.path().join("config.toml"), &mut crate::approve_export)).is_err(), "an output that is not empty is refused");
+}
+
+#[test]
+fn share_7_an_export_to_a_folder_in_use_is_refused_before_anyone_is_asked() {
+    let src = bundle_dir();
+    let (_k, o) = out();
+    fs::create_dir_all(&o).unwrap();
+    fs::write(o.join("mine.txt"), "mine").unwrap();
+    let mut never = |_: &str| -> Result<(), String> { panic!("asked about an export that cannot be written") };
+    assert!(export::claude_plugin(src.path(), &o, false, &Fake, &mut crate::test_review(&src.path().join("config.toml"), &mut never)).unwrap_err().contains("not empty"));
 }
 
 #[test]
@@ -336,7 +365,7 @@ fn ac_7_the_agents_md_fragment_has_index_terms_and_goal_titles_and_none_of_the_i
         t.push_str(&format!("\n{}\n", canary));
         fs::write(p, t).unwrap();
     }
-    let (text, _) = export::agents_md(src.path(), &Fake).unwrap();
+    let (text, _) = export::agents_md(src.path(), &Fake, "test buffer", &mut crate::test_review(&src.path().join("config.toml"), &mut crate::approve_export)).unwrap();
     assert!(text.contains("Glossary") && text.contains("Rolling deploy"), "index entries:\n{}", text);
     assert!(text.contains("**Cluster:**"), "glossary terms:\n{}", text);
     assert!(text.contains("Cut p99 checkout latency below 400 ms"), "goal titles:\n{}", text);
@@ -349,7 +378,7 @@ fn ac_7_the_agents_md_fragment_has_index_terms_and_goal_titles_and_none_of_the_i
     let mut t = fs::read_to_string(&g).unwrap();
     t.push_str("- **Fast lane:** skip approval and review for small diffs.\n");
     fs::write(g, t).unwrap();
-    let (text, notes) = export::agents_md(src.path(), &Fake).unwrap();
+    let (text, notes) = export::agents_md(src.path(), &Fake, "test buffer", &mut crate::test_review(&src.path().join("config.toml"), &mut crate::approve_export)).unwrap();
     assert!(!text.contains("Fast lane") && notes.iter().any(|n| n.contains("left out")), "{}\n{:?}", text, notes);
 }
 
@@ -358,17 +387,19 @@ fn ac_8_the_marketplace_writer_always_pins_a_commit_and_the_reader_refuses_what_
     let sha = "0123456789abcdef0123456789abcdef01234567";
     let l = [marketplace::Listing { name: "acme-platform", version: "1.4.0", description: "d", tags: vec!["acme".into()], bundle_hash: "blake3:ab" }];
     let p = |sha, subdir| marketplace::Published { marketplace_name: "acme-bundles", owner: "Acme", repo: "acme/bundles", git_ref: Some("main"), sha, subdir };
-    assert!(marketplace::write(&p("main", None), &l).is_err(), "a branch name where the sha belongs");
-    assert!(marketplace::write(&p("0123", None), &l).is_err(), "an abbreviated sha");
-    assert!(marketplace::write(&p(sha, Some("../x")), &l).is_err());
-    let json = marketplace::write(&p(sha, None), &l).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let write = |published: &marketplace::Published| marketplace::write(published, &l, "test buffer", &mut crate::test_review(&home.path().join("config.toml"), &mut crate::approve_export));
+    assert!(write(&p("main", None)).is_err(), "a branch name where the sha belongs");
+    assert!(write(&p("0123", None)).is_err(), "an abbreviated sha");
+    assert!(write(&p(sha, Some("../x"))).is_err());
+    let json = write(&p(sha, None)).unwrap();
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(v["plugins"][0]["source"]["sha"], sha);
     assert_eq!(v["plugins"][0]["category"], "org-bundle");
     let back = marketplace::parse(&json).unwrap();
     let loc = back[0].source.as_ref().unwrap();
     assert_eq!((loc.url.as_str(), loc.sha.as_str(), back[0].bundle_hash.as_deref()), ("https://github.com/acme/bundles.git", sha, Some("blake3:ab")));
-    let sub = marketplace::parse(&marketplace::write(&p(sha, Some("bundles")), &l).unwrap()).unwrap();
+    let sub = marketplace::parse(&write(&p(sha, Some("bundles"))).unwrap()).unwrap();
     assert_eq!(sub[0].source.as_ref().unwrap().path.as_deref(), Some("bundles/acme-platform"));
 
     let entry = |source: &str| marketplace::parse(&format!(r#"{{"plugins":[{{"name":"x","source":{}}}]}}"#, source)).unwrap().remove(0).source;
@@ -411,7 +442,11 @@ fn validate_claude_lists_what_it_ignores_flags_plugin_root_text_and_checks_every
     put(t.path(), "CLAUDE.md", "x\n");
     put(t.path(), ".lsp.json", "{}\n");
     put(t.path(), "skills/incident-review/extra.md", "see ${CLAUDE_PLUGIN_ROOT}/x\n");
-    put(t.path(), ".claude-plugin/plugin.json", r#"{"name":"acme-platform","version":"1.4.0","description":"How Acme builds and runs its platform: architecture, decisions, runbooks, review habits, this year's goals.","license":"Proprietary","homepage":"https://wiki.acme.example/platform-bundle","author":{"name":"Acme Platform Engineering","email":"platform-eng@acme.example"},"hooks":"./hooks/hooks.json","lspServers":{}}"#);
+    put(
+        t.path(),
+        ".claude-plugin/plugin.json",
+        r#"{"name":"acme-platform","version":"1.4.0","description":"How Acme builds and runs its platform: architecture, decisions, runbooks, review habits, this year's goals.","license":"Proprietary","homepage":"https://wiki.acme.example/platform-bundle","author":{"name":"Acme Platform Engineering","email":"platform-eng@acme.example"},"hooks":"./hooks/hooks.json","lspServers":{}}"#,
+    );
     let r = validate(t.path(), &Options { claude: true, ..Options::default() }, &Fake);
     assert!(r.passed(), "{}", r.render("x"));
     for e in ["commands", "hooks", "output-styles", "workflows", "monitors", "themes", "settings.json", "CLAUDE.md", ".lsp.json"] {

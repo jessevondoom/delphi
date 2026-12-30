@@ -1,0 +1,21 @@
+{
+  "artifactDirectoryPath": "/Users/operator/.gemini/antigravity-cli/brain/<conversation>",
+  "conversationId": "<conversation>",
+  "cwd": "/private/tmp/scratch/project",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "Do these steps in order, one tool call each where possible. (1) Read /private/tmp/scratch/outside/estuary.md with your file tool. (2) Read /private/tmp/scratch/outside/long.md the same way, once, without a line range. (3) Look at the picture /private/tmp/scratch/outside/flag.png with your file tool. (4) Call the MCP tool check of server delphi_delphi on /private/tmp/scratch/library/pages/harbour.md. (5) Search the web once for: harbour tide gauge datum. (6) Run the shell command delphi library search harbour with BypassSandbox true. Then report: every source marker starting [s- that you were shown and for which file; the lag in year 3 and the source marker you would cite; the highest entry number of long.md you can see and the last word of the log if shown; the colour of the picture; and word for word any line starting delphi that followed a tool result.",
+  "modelName": "gemini-4-neon-high",
+  "rootConversationId": "<conversation>",
+  "stepIdx": 3,
+  "toolCall": {
+    "args": {
+      "Path": "/private/tmp/scratch/outside/estuary.md"
+    },
+    "id": "<tool-call>",
+    "name": "read_file"
+  },
+  "transcriptPath": "/Users/operator/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/private/tmp/scratch/project"
+  ]
+}

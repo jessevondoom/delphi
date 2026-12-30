@@ -25,8 +25,13 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
         let fm = match frontmatter_of(text) {
             Some(fm) => fm,
             None => {
-                let why = if text.starts_with("---\n") { "frontmatter is not a closed YAML mapping" } else { "missing provenance frontmatter (specs/001 §5)" };
-                r.fail(7, path, why);
+                if text.starts_with("---\n") {
+                    r.fail(7, path, "frontmatter is not a closed YAML mapping");
+                }
+                // The host says what a page without frontmatter lacks: for `delphi` a title line is enough (LAYER-5).
+                for e in host.provenance(text) {
+                    r.fail(7, path, e);
+                }
                 continue;
             }
         };
@@ -69,7 +74,9 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
 }
 
 fn pointers(v: &Value, path: &str, r: &mut Report) {
-    let Some(list) = v.as_sequence() else { return r.fail(7, path, "pointers must be a list") };
+    let Some(list) = v.as_sequence() else {
+        return r.fail(7, path, "pointers must be a list");
+    };
     if list.len() > MAX_POINTERS {
         r.fail(7, path, format!("{} pointers (at most {})", list.len(), MAX_POINTERS));
     }

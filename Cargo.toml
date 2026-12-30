@@ -1,8 +1,7 @@
 [workspace]
-members = ["crates/delphi", "crates/delphi-core", "crates/delphi-adapter", "crates/delphi-engine", "crates/delphi-sandbox", "crates/delphi-xenia", "crates/delphi-docs", "crates/delphi-bundle", "crates/delphi-release"]
+members = ["crates/delphi-core", "crates/delphi-sandbox", "crates/delphi-xenia", "crates/delphi-docs", "crates/delphi-bundle", "crates/delphi-release", "crates/delphi-next", "crates/delphi-layers", "crates/delphi-fetch", "crates/delphi-guard"]
 resolver = "2"
 
-# Dependencies build optimized in the dev profile: tests lean on regex, aho-corasick, serde and sha2, which are slow at opt-level 0
-# (delphi-bundle unit tests ran 6-9x faster). Workspace crates keep opt-level 0, so edit-and-test rebuilds stay quick.
+# Copied from the old workspace's root Cargo.toml: dependencies build optimized in the dev profile, workspace crates stay at opt-level 0.
 [profile.dev.package."*"]
 opt-level = 2

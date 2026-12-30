@@ -1,0 +1,11 @@
+{
+  "name": "delphi",
+  "owner": { "name": "Delphi" },
+  "plugins": [
+    {
+      "name": "delphi",
+      "source": "./plugins/copilot",
+      "description": "Delphi for Copilot CLI: twelve role workers, hooks and four tools"
+    }
+  ]
+}

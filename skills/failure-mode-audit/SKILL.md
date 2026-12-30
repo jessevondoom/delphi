@@ -1,6 +1,6 @@
 ---
 name: failure-mode-audit
-description: "Audit a script or code path (installer, updater, migration) for failure modes: partial state, exit codes, races, recovery. Report file:line evidence and the state each failure leaves."
+description: "Audit a script (installer, updater, migration) for what happens when a step fails, is interrupted, crashes or runs twice: partial state, exit codes, races, recovery, with file and line."
 authorized_agents:
   - investigator
 input_schema:
@@ -30,6 +30,7 @@ A script that works on the happy path can still leave a machine half-changed. Th
 
 ## When to use
 - An installer, updater, migration or other script changes state, and the question is what happens when a step fails or is interrupted.
+- In everyday words: what could go wrong, halfway, outage, goes down, killed, power cut, roll back, how bad.
 
 ## Steps
 1. Read the whole path from its entry point. List every step that changes state (a file written, moved or deleted, a download, a permission, a process started) in order, with its file and line.

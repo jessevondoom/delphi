@@ -1,6 +1,6 @@
 ---
 name: quality-scenarios
-description: "Turn a quality goal such as speed or safety into six-part scenarios with a measure, rank them in a utility tree and mark sensitivity and tradeoff points. Use when a design must meet one."
+description: "Turn a vague quality goal such as fast, reliable, secure or easy to change into scenarios with numbers that can be tested, ranked by importance, with the tradeoffs named."
 authorized_agents:
   - architect
 input_schema:
@@ -24,23 +24,24 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
-  - write:missions
+  - write:project
 ---
 # Quality Scenarios
 
 "It must be fast" and "it must be safe" cannot be built or tested. A scenario says who does what to which part, under which conditions, what the system does, and the number that decides whether that was good enough.
 
-The scenario form, the utility tree and the two kinds of point come from the architecture tradeoff analysis method (ATAM). The method is described in Rick Kazman, Mark Klein and Paul Clements, *ATAM: Method for Architecture Evaluation*, CMU/SEI-2000-TR-004 (Software Engineering Institute, August 2000). This text was taken from secondary summaries, not from that report, and has not been checked against it. The operator ratified the report for citation on 2026-11-17 (`specs/124` §16, OD-3 answered); that it exists was confirmed on 2026-11-18 from web search results and recorded in Delphi's knowledge base, not validated. It is cited as a bibliographic reference only. Do not call the result an ATAM evaluation: that method has steps and participants this skill does not have.
+The scenario form, the utility tree and the two kinds of point come from the architecture tradeoff analysis method (ATAM). The method is described in Rick Kazman, Mark Klein and Paul Clements, *ATAM: Method for Architecture Evaluation*, CMU/SEI-2000-TR-004 (Software Engineering Institute, August 2000). This text was taken from secondary summaries, not from that report, and has not been checked against it. It is cited as a bibliographic reference only. Do not call the result an ATAM evaluation: that method has steps and participants this skill does not have.
 
 ## When to use
 - A spec states a quality goal (speed, availability, security, ease of change, cost in tokens) without a number.
 - Two designs differ mainly in how well they serve such goals.
 - Not for a change with no quality goal at stake, and not as a substitute for acceptance criteria about function.
+- In everyday words: must stay quick, how fast is fast enough, handle many visitors, load, scale, acceptable, uptime.
 
 ## Steps
 1. List the quality attributes that matter for this design. Three to five is usual; more means the goals are not ranked yet.
 2. For each attribute write one to three scenarios, each with all six parts:
-   - **Source:** who or what causes the event (an operator, a second daemon, an attacker, a timer).
+   - **Source:** who or what causes the event (a user, a second server, an attacker, a timer).
    - **Stimulus:** the event (a request, a crash, a malformed file, a change request).
    - **Artifact:** the part that receives it (a named module, file format, queue or screen).
    - **Environment:** the conditions (normal load, during a restart, offline, disk full).

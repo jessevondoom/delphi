@@ -3,7 +3,7 @@
 //! The table names and bounds sections the bundle already has; it is never an input to a permission, tool, scope or approval
 //! (I-2). Every conflict fails closed here, at `validate` and so again at `add` (I-7): a skill that does not name the role or
 //! asks for more than the role's built-in scope (I-3), guidance that is not the role's own file, a team member whose host
-//! role differs, a duplicate bare name, or a list over its cap. Step 9, after the agents check (`specs/041` §8).
+//! role differs, or a duplicate bare name. No count or size is limited here (LAYER-6). Step 9, after the agents check (`specs/041` §8).
 
 use crate::ids::frontmatter_of;
 use crate::manifest::{Extension, Manifest};
@@ -13,15 +13,6 @@ use delphi_core::bundles::{self, Entry, Lock};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Skills one bundle may add to one role (`specs/041` §5.2, OD-3, provisional).
-pub const MAX_SKILLS: usize = 8;
-/// Skills all bundles together may add to one role (`specs/041` §5.2); checked at add, across the lock.
-pub const MAX_SKILLS_PER_ROLE: usize = 24;
-/// Team members one bundle may attach to one role (`specs/041` §5.4).
-pub const MAX_TEAM: usize = 8;
-/// Role guidance per role across the active bundles, in body bytes (`specs/041` §5.3).
-pub const GUIDANCE_PER_ROLE: usize = 4096;
-
 /// The `[extends]` tables of a bundle, by role.
 pub type Extends = BTreeMap<String, Extension>;
 
@@ -30,7 +21,9 @@ pub type Extends = BTreeMap<String, Extension>;
 pub fn parse(text: &str) -> Result<Extends, String> {
     let root: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("bundle.toml does not parse: {}", e.message()))?;
     let mut out = Extends::new();
-    let Some(x) = root.get("extends") else { return Ok(out) };
+    let Some(x) = root.get("extends") else {
+        return Ok(out);
+    };
     let x = x.as_table().ok_or("[extends] is not a table")?;
     for (role, v) in x {
         let t = v.as_table().ok_or_else(|| format!("[extends.{}] is not a table", role))?;
@@ -123,67 +116,10 @@ pub fn skill_contribution(home: &Path, e: &Entry) -> Result<Contribution, String
     Ok(Contribution { bundle: e.id(), off: e.extends_off.clone(), extends, guidance: BTreeMap::new() })
 }
 
-/// A role over a cap in an active set.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Over {
-    Skills { role: String, total: usize },
-    Guidance { role: String, total: usize },
-}
-
-impl Over {
-    pub fn role(&self) -> &str {
-        match self {
-            Over::Skills { role, .. } | Over::Guidance { role, .. } => role,
-        }
-    }
-
-    pub fn describe(&self) -> String {
-        match self {
-            Over::Skills { role, total } => format!("the {} role would have {} active extension skills across the active bundles, {} over the {} cap (specs/041 §5.2)", role, total, total - MAX_SKILLS_PER_ROLE, MAX_SKILLS_PER_ROLE),
-            Over::Guidance { role, total } => format!("guidance for the {} role would total {} bytes across the active bundles, {} bytes over the {} byte cap (specs/041 §5.3)", role, total, total - GUIDANCE_PER_ROLE, GUIDANCE_PER_ROLE),
-        }
-    }
-}
-
-/// Every cap the active set passes, per role. Disabled contributions count nothing. The one count `add`, re-enable and the
-/// loader all use.
-pub fn over_caps(set: &[Contribution]) -> Vec<Over> {
-    let mut out = Vec::new();
-    for role in ROLES {
-        let skills: usize = set.iter().map(|c| c.skills(role)).sum();
-        if skills > MAX_SKILLS_PER_ROLE {
-            out.push(Over::Skills { role: role.into(), total: skills });
-        }
-        let guidance: usize = set.iter().map(|c| c.guidance(role)).sum();
-        if guidance > GUIDANCE_PER_ROLE {
-            out.push(Over::Guidance { role: role.into(), total: guidance });
-        }
-    }
-    out
-}
-
 /// The active set of a (proposed) lock: every active entry's contribution. A bundle whose contribution cannot be read makes
 /// the set unknown, which is an error.
 pub fn active_set(home: &Path, lock: &Lock) -> Result<Vec<Contribution>, String> {
     lock.bundle.iter().filter(|e| e.is_active()).map(|e| contribution(home, e)).collect()
-}
-
-/// Check a proposed lock, before it is written: the caps over its active set, for the roles `changed` contributes to
-/// (every role it holds active content for, or only `roles` when given). The error names the bundle and how far over.
-pub fn check_proposed(home: &Path, lock: &Lock, changed: &str, roles: Option<&[String]>) -> Result<(), String> {
-    let set = active_set(home, lock)?;
-    let Some(mine) = set.iter().find(|c| c.bundle == changed) else { return Ok(()) };
-    for over in over_caps(&set) {
-        let role = over.role();
-        let touches = match roles {
-            Some(r) => r.iter().any(|x| x == role),
-            None => mine.skills(role) > 0 || mine.guidance(role) > 0,
-        };
-        if touches {
-            return Err(format!("{}: {}; nothing changed", changed, over.describe()));
-        }
-    }
-    Ok(())
 }
 
 /// The role-guidance file an `[extends.<role>] guidance` must name: the existing one (`specs/023` §6.3).
@@ -201,12 +137,6 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
         }
         if ext.skills.is_empty() && ext.guidance.is_none() && ext.team.is_empty() {
             r.warn(9, "bundle.toml", format!("{} names no skills, guidance or team: it extends nothing", at));
-        }
-        if ext.skills.len() > MAX_SKILLS {
-            r.fail(9, "bundle.toml", format!("{} lists {} skills (at most {} per bundle per role)", at, ext.skills.len(), MAX_SKILLS));
-        }
-        if ext.team.len() > MAX_TEAM {
-            r.fail(9, "bundle.toml", format!("{} lists {} team members (at most {} per bundle per role)", at, ext.team.len(), MAX_TEAM));
         }
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         for name in ext.skills.iter().chain(&ext.team) {
@@ -229,9 +159,7 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
         for member in &ext.team {
             match m.agents.get(member) {
                 None => r.fail(9, "bundle.toml", format!("{} team: `{}` is not an [agents.{}] of this bundle", at, member, member)),
-                Some(host_role) if host_role != role => {
-                    r.fail(9, "bundle.toml", format!("{} team: `{}` runs as `{}` ([agents.{}] role), not as the extended role `{}`", at, member, host_role, member, role))
-                }
+                Some(host_role) if host_role != role => r.fail(9, "bundle.toml", format!("{} team: `{}` runs as `{}` ([agents.{}] role), not as the extended role `{}`", at, member, host_role, member, role)),
                 Some(_) => {}
             }
         }

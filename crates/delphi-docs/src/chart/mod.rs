@@ -183,8 +183,12 @@ pub fn from_json(v: &Value) -> Result<ChartSpec, DocError> {
         "heatmap" => Kind::Heatmap,
         "box" | "boxplot" => Kind::Box,
         "sparkline" => Kind::Sparkline,
-        "table" => return Err(bad("a table is not a chart: use a `table` block in write_html, write_report or write_deck, or write_sheet")),
-        other => return Err(bad(format!("unknown chart type `{}`; use {}", other, TYPES))),
+        "table" => {
+            return Err(bad("a table is not a chart: use a `table` block in write_html, write_report or write_deck, or write_sheet"));
+        }
+        other => {
+            return Err(bad(format!("unknown chart type `{}`; use {}", other, TYPES)));
+        }
     };
     let title = str_field(v, "title").map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| bad("a chart needs a `title`; say what it shows, ideally the point it makes (\"Median latency fell 12% in 0.2.3\")"))?;
     if title.chars().count() > 140 {
@@ -213,9 +217,8 @@ pub fn from_json(v: &Value) -> Result<ChartSpec, DocError> {
         rows.push(r.as_array().ok_or_else(|| bad(format!("row {} is not an array", i + 1)))?);
     }
     let col = |name: &str| columns.iter().position(|c| c == name).ok_or_else(|| bad(format!("there is no column `{}`; the columns are {}", name, columns.iter().map(|c| format!("`{}`", c)).collect::<Vec<_>>().join(", "))));
-    let column_numbers = |ci: usize| -> Result<Vec<Option<f64>>, DocError> {
-        rows.iter().enumerate().map(|(i, r)| num_cell(r.get(ci).unwrap_or(&Value::Null)).map_err(|e| bad(format!("column `{}`, row {}: {}", columns[ci], i + 1, e)))).collect()
-    };
+    let column_numbers =
+        |ci: usize| -> Result<Vec<Option<f64>>, DocError> { rows.iter().enumerate().map(|(i, r)| num_cell(r.get(ci).unwrap_or(&Value::Null)).map_err(|e| bad(format!("column `{}`, row {}: {}", columns[ci], i + 1, e)))).collect() };
 
     let y_names: Vec<String> = match v.get("y") {
         Some(Value::String(s)) => vec![s.clone()],
@@ -292,13 +295,21 @@ pub fn from_json(v: &Value) -> Result<ChartSpec, DocError> {
             Kind::Scatter => match (nums, dates) {
                 (Some(n), _) if xcells.iter().all(|c| c.is_number() || c.as_str().is_some_and(|s| s.trim().parse::<f64>().is_ok())) => XAxis::Numbers(n),
                 (_, Some(d)) => XAxis::Dates(d),
-                _ => return Err(bad(format!("a scatter plot places points by two numbers, and `{}` is not numeric. To compare categories use `bar` or `hbar`", x_name))),
+                _ => {
+                    return Err(bad(format!("a scatter plot places points by two numbers, and `{}` is not numeric. To compare categories use `bar` or `hbar`", x_name)));
+                }
             },
             _ => match (nums, dates) {
                 (Some(n), _) if xcells.iter().all(|c| c.is_number() || c.as_str().is_some_and(|s| s.trim().parse::<f64>().is_ok())) => XAxis::Numbers(n),
                 (_, Some(d)) => XAxis::Dates(d),
                 _ if ordered_cats => XAxis::Categories(xcells.iter().map(|c| cell_text(c)).collect()),
-                _ => return Err(bad(format!("a {} chart needs an x axis with an order, such as numbers or dates, and `{}` holds names. If the names are already in order (versions, stages) add \"x_order\": \"ordered\"; if they are not, compare them with `bar` or `hbar`", kind.name(), x_name))),
+                _ => {
+                    return Err(bad(format!(
+                        "a {} chart needs an x axis with an order, such as numbers or dates, and `{}` holds names. If the names are already in order (versions, stages) add \"x_order\": \"ordered\"; if they are not, compare them with `bar` or `hbar`",
+                        kind.name(),
+                        x_name
+                    )));
+                }
             },
         };
 
@@ -471,7 +482,10 @@ pub fn from_json(v: &Value) -> Result<ChartSpec, DocError> {
         let mags: Vec<f64> = series.iter().map(|s| s.values.iter().flatten().map(|v| v.abs()).fold(0.0, f64::max)).filter(|m| *m > 0.0).collect();
         if let (Some(hi), Some(lo)) = (mags.iter().cloned().reduce(f64::max), mags.iter().cloned().reduce(f64::min)) {
             if hi / lo > 50.0 && !log_y {
-                return Err(bad(format!("the series differ in size by {:.0}x, so one y axis would flatten the smaller one, and a second axis would invent a relationship between them. Chart them separately, index both to 100 at the start, or use `\"scale\": {{\"y\": \"log\"}}` if they share a unit", hi / lo)));
+                return Err(bad(format!(
+                    "the series differ in size by {:.0}x, so one y axis would flatten the smaller one, and a second axis would invent a relationship between them. Chart them separately, index both to 100 at the start, or use `\"scale\": {{\"y\": \"log\"}}` if they share a unit",
+                    hi / lo
+                )));
             }
         }
     }
@@ -529,13 +543,32 @@ pub fn from_json(v: &Value) -> Result<ChartSpec, DocError> {
         Some(b) => Some(b.as_u64().filter(|b| (2..=60).contains(b)).ok_or_else(|| bad("`bins` is a whole number from 2 to 60"))? as usize),
         None => None,
     };
-    Ok(ChartSpec { kind, title: title.to_string(), subtitle, x, x_name, series, log_y, truncated: y_zero_off && matches!(kind, Kind::Bar | Kind::HBar | Kind::Area | Kind::Hist), annotations, y_fmt, size, theme, source, bins, notes, groups: boxes })
+    Ok(ChartSpec {
+        kind,
+        title: title.to_string(),
+        subtitle,
+        x,
+        x_name,
+        series,
+        log_y,
+        truncated: y_zero_off && matches!(kind, Kind::Bar | Kind::HBar | Kind::Area | Kind::Hist),
+        annotations,
+        y_fmt,
+        size,
+        theme,
+        source,
+        bins,
+        notes,
+        groups: boxes,
+    })
 }
 
 /// Whether the chart can be a readable PNG. The bitmap font is plain and fixed in size, so a chart that leans on many
 /// or long category labels is refused for PNG with a pointer to SVG, which is the full-quality output.
 pub fn png_fit(spec: &ChartSpec) -> Result<(), DocError> {
-    let XAxis::Categories(c) = &spec.x else { return Ok(()) };
+    let XAxis::Categories(c) = &spec.x else {
+        return Ok(());
+    };
     if matches!(spec.kind, Kind::Hist | Kind::Sparkline) {
         return Ok(());
     }

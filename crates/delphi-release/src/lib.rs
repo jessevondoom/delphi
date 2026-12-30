@@ -29,7 +29,9 @@ pub fn repo_files(root: &Path) -> io::Result<Vec<(String, Vec<u8>)>> {
     }
     // The read-only `about/` snapshot (`specs/064` §7): the top-level Markdown of `specs/` and `docs/reference/`, as `crates/delphi/build.rs` embeds it.
     for (dir, prefix) in ABOUT {
-        let Ok(rd) = std::fs::read_dir(root.join(dir)) else { continue };
+        let Ok(rd) = std::fs::read_dir(root.join(dir)) else {
+            continue;
+        };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if name.ends_with(".md") && e.file_type().map(|t| t.is_file()).unwrap_or(false) {

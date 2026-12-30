@@ -70,12 +70,22 @@ fn put_octal(field: &mut [u8], v: u64) {
 
 /// Write the tree's regular files as a deterministic ustar archive. The mtime is 0: the spec says "files.json's write
 /// time", which differs between two checkouts of one tree and would break byte-reproducibility, which is what it is for.
-pub fn write<W: Write>(tree: &Tree, out: W) -> Result<(), String> {
-    let mut b = tar::Builder::new(out);
+pub fn write<W: Write>(tree: &Tree, out: W, destination: &str, review: &mut delphi_core::share_check::Review<'_>) -> Result<(), String> {
+    let mut files = delphi_core::share_check::Files::new();
     for e in &tree.entries {
         let bytes = fs::read(&e.abs).map_err(|err| format!("{}: {}", e.path, err))?;
+        files.insert(e.path.clone(), bytes);
+    }
+    review.check("Export bundle archive", destination, &files)?;
+    write_files(&files, out)
+}
+
+/// [`write`] for bytes the caller has already reviewed and had confirmed.
+pub fn write_files<W: Write>(files: &delphi_core::share_check::Files, out: W) -> Result<(), String> {
+    let mut b = tar::Builder::new(out);
+    for (path, bytes) in files {
         let mut h = tar::Header::new_ustar();
-        h.set_path(&e.path).map_err(|err| format!("{}: {}", e.path, err))?;
+        h.set_path(path).map_err(|err| format!("{}: {}", path, err))?;
         h.set_entry_type(tar::EntryType::Regular);
         h.set_size(bytes.len() as u64);
         h.set_mode(0o644);
@@ -83,7 +93,7 @@ pub fn write<W: Write>(tree: &Tree, out: W) -> Result<(), String> {
         h.set_gid(0);
         h.set_mtime(0);
         h.set_cksum();
-        b.append(&h, bytes.as_slice()).map_err(|err| format!("{}: {}", e.path, err))?;
+        b.append(&h, bytes.as_slice()).map_err(|err| format!("{}: {}", path, err))?;
     }
     b.finish().map_err(|e| e.to_string())
 }
@@ -126,6 +136,10 @@ fn check_header(block: &[u8; BLOCK]) -> Result<(String, u64), String> {
     }
     if !cstr(field(block, 157, 100)).is_empty() {
         return Err("a regular file with a link name".into());
+    }
+    // Extraction would drop the bit anyway; our writer never sets it, so an archive that does is not one of ours.
+    if octal(field(block, 100, 8))? & 0o111 != 0 {
+        return Err("a file marked as a program (its execute bit is set)".into());
     }
     let size = octal(field(block, 124, 12))?;
     let name = cstr(field(block, 0, 100));
@@ -326,8 +340,27 @@ mod tests {
     fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
         let (_t, tree) = tree_of(files);
         let mut out = Vec::new();
-        write(&tree, &mut out).unwrap();
+        write(&tree, &mut out, "test buffer", &mut crate::test_review(&_t.path().join("config.toml"), &mut crate::approve_export)).unwrap();
         out
+    }
+
+    #[test]
+    fn archive_reviews_the_bytes_before_writing_anything() {
+        let (dir, tree) = tree_of(&[("notes.md", b"original")]);
+        let config = dir.path().join("config.toml");
+        let mut out = Vec::new();
+        let mut decline = |preview: &str| {
+            assert!(preview.contains("notes.md") && preview.contains("bundle.tar"));
+            Err("declined".to_string())
+        };
+        assert!(write(&tree, &mut out, "bundle.tar", &mut crate::test_review(&config, &mut decline)).unwrap_err().contains("declined"));
+        assert!(out.is_empty());
+        let mut change = |_: &str| {
+            fs::write(dir.path().join("notes.md"), "swapped").unwrap();
+            Ok(())
+        };
+        write(&tree, &mut out, "bundle.tar", &mut crate::test_review(&config, &mut change)).unwrap();
+        assert_eq!(out, archive(&[("notes.md", b"original")]));
     }
 
     fn entry(path: &str, data: &[u8]) -> Vec<u8> {
@@ -377,7 +410,9 @@ mod tests {
         let a = archive(&[("bundle.toml", b"a = 1\n"), ("knowledge/decisions/0042-postgres-over-dynamo.md", b"# d\n")]);
         let f = tempfile::NamedTempFile::new().unwrap();
         fs::write(f.path(), &a).unwrap();
-        let Ok(o) = std::process::Command::new("tar").arg("-tf").arg(f.path()).output() else { return };
+        let Ok(o) = std::process::Command::new("tar").arg("-tf").arg(f.path()).output() else {
+            return;
+        };
         if !o.status.success() {
             return; // no usable tar on this machine
         }
@@ -411,6 +446,14 @@ mod tests {
         h[157..160].copy_from_slice(b"/et");
         reseal(&mut h);
         refused(&end(h.to_vec()), &Limits::STANDARD, "link name");
+    }
+
+    #[test]
+    fn layer_7_an_execute_bit_in_a_header_is_refused() {
+        let mut h = raw_header("a.md", 0, b'0');
+        put_octal(&mut h[100..108], 0o755);
+        reseal(&mut h);
+        refused(&end(h.to_vec()), &Limits::STANDARD, "execute bit");
     }
 
     #[test]

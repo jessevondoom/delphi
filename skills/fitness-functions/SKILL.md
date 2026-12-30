@@ -1,6 +1,6 @@
 ---
 name: fitness-functions
-description: "For each invariant a spec states, name the automated check that would fail when it erodes and the role that owns it. Use when a spec says something must always or never hold."
+description: "For each rule a design says must always or never be broken, name the automated check that would fail when it erodes, and who owns that check. Use to protect architecture over time."
 authorized_agents:
   - architect
 input_schema:
@@ -20,13 +20,13 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
-  - write:missions
+  - write:project
 ---
 # Fitness Functions
 
 An invariant written only in a spec erodes: a later change breaks it and nothing says so. A fitness function is an automated check that fails when a stated property of the design stops holding. This skill makes each invariant name its check, or say plainly that it has none.
 
-The idea and its name are taken from Neal Ford, Rebecca Parsons and Patrick Kua, *Building Evolutionary Architectures* (O'Reilly, 2017; a second edition of 2022 adds Pramod Sadalage). This text was taken from secondary summaries, not from the book, and has not been checked against it. The operator ratified the book for citation on 2026-11-17 (`specs/124` §16, OD-3 answered); that it exists was confirmed on 2026-11-18 from web search results and recorded in Delphi's knowledge base, not validated. It is cited as a bibliographic reference only: no passage is quoted or relied on.
+The idea and its name are taken from Neal Ford, Rebecca Parsons and Patrick Kua, *Building Evolutionary Architectures* (O'Reilly, 2017; a second edition of 2022 adds Pramod Sadalage). This text was taken from secondary summaries, not from the book, and has not been checked against it. It is cited as a bibliographic reference only: no passage is quoted or relied on.
 
 The architect names checks; it does not write them. A check is code, built by Builder against an approved spec. Nothing in this skill changes what a gate decides.
 
@@ -34,28 +34,28 @@ The architect names checks; it does not write them. A check is code, built by Bu
 - A spec says "always", "never", "only", "at most", "byte for byte", or lists invariants.
 - A decision record (`adr-authoring`) needs its guard named.
 - Not for behaviour that an ordinary acceptance test of the feature already proves once and that cannot erode.
+- In everyday words: make sure this never happens again, enforce a rule automatically, guard rail, keep it from eroding.
 
 ## Steps
 1. List the spec's invariants, one sentence each, in the form "X always / never Y". Split a sentence that holds two.
-2. For each, look for an existing check before proposing a new one. Delphi's real checks, and what each is good for:
-   - **A Rust test** run by `cargo test --workspace --locked`: behaviour of code, including the tests that read the repository's own files.
-   - **`delphi lint --repo .`**: rules about files (manifests, skills, frontmatter, links, spec numbers, role IDs outside `themes/`).
-   - **The schema tests** (`cargo test -p delphi --test docs`): every manifest, skill and example file satisfies its schema in `schemas/`.
-   - **The docs drift test** (the same test file): `docs/reference/` matches what the program generates.
-   - **The reference test** (`cargo test -p delphi --test spec_refs`): a cited spec section still exists.
-   - **Clippy** with warnings denied: code-level rules.
-   - **The console tests** under `ui/test`: golden screens, and that every animation obeys reduce motion.
+2. For each, look for an existing check before proposing a new one. The usual kinds, and what each is good for:
+   - **A test**: behaviour of code, including a test that reads the repository's own files.
+   - **A lint rule**, the project's own or the language's: rules about files and code.
+   - **A schema check**: every manifest, configuration or example file satisfies its schema.
+   - **A drift test**: a generated file matches what its generator writes.
+   - **A reference check**: a cited section, link or path still exists.
+   - **A snapshot test**: a screen or output still looks as agreed.
 3. Search for the check (`ast-code-search`) and read it. Name it exactly: the file and the test function, or the lint check's name. A check you have not read is recorded as "believed, not read".
 4. Ask of each named check: **would it fail if the invariant broke?** Describe the smallest change that breaks the invariant and say whether the check would catch it. If not, the invariant is unguarded, whatever the test is called.
 5. For an unguarded invariant, propose the check: what it reads, what it asserts, and which of the kinds in step 2 it is. Add it to the spec's verification plan as work for Builder.
-6. Name the **owning role** for each check: the role that fixes it when it fails and is asked before it is weakened (Builder for a code test, Architect for a rule about specs, Writer for generated docs, Red-Team for an authority rule). An owner is a role ID, never a display name.
+6. Name the **owning role** for each check: the role that fixes it when it fails and is asked before it is weakened (`builder` for a code test, `architect` for a rule about specs, `writer` for generated docs, `red-team` for a security rule). An owner is a role ID, never a display name.
 7. Mark what cannot be automated ("the text is clear") as "not automatable: reviewed by <role>", and do not pretend a check exists.
 
 ## Output format
 ```markdown
 | Invariant | Check that would fail | Kind | Owner | State |
 | :-- | :-- | :-- | :-- | :-- |
-| <X never Y> | `<file>::<test>` or lint `<check>` | Rust test / lint / schema / docs drift / reference / console | <role id> | exists (read) / believed, not read / to be written / not automatable |
+| <X never Y> | `<file>::<test>` or lint `<check>` | test / lint / schema / drift / reference / snapshot | <role id> | exists (read) / believed, not read / to be written / not automatable |
 ```
 
 ## Done when

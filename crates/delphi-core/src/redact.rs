@@ -271,9 +271,13 @@ mod tests {
     fn blocks_inside_arrays_and_nested_payloads_are_reached() {
         let mut r = Redactor::new();
         r.register_literal("super-secret-credential-123");
-        let mut e = EventEnvelope::new("m", "agent.block.complete", json!({"blocks": [
+        let mut e = EventEnvelope::new(
+            "m",
+            "agent.block.complete",
+            json!({"blocks": [
             {"type": "text", "text": "x super-secret-credential-123"},
-            {"type": "thinking", "thought": "super-secret-credential-123", "provider_meta": {"signature": "S"}}]}));
+            {"type": "thinking", "thought": "super-secret-credential-123", "provider_meta": {"signature": "S"}}]}),
+        );
         assert!(r.redact_event(&mut e));
         let s = serde_json::to_string(&e.payload).unwrap();
         assert!(!s.contains("super-secret"), "{}", s);

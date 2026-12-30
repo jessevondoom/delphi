@@ -126,7 +126,9 @@ pub fn odt(pkg: &Pkg) -> Result<Extract, DocError> {
             }
             match name.as_str() {
                 "h" | "p" => {
-                    let Some((buf, level)) = pstack.pop() else { return };
+                    let Some((buf, level)) = pstack.pop() else {
+                        return;
+                    };
                     let text = buf.trim_end().to_string();
                     if text.is_empty() {
                         return;
@@ -210,13 +212,14 @@ pub fn odt(pkg: &Pkg) -> Result<Extract, DocError> {
         }
     }
     let mut loss = vec![];
+    let truncated = err.is_err();
     if images > 0 {
         loss.push(format!("{} image(s) not read", images));
     }
     if let Err(e) = err {
         loss.push(format!("the document text stops early: {}", e));
     }
-    Ok(Extract { format: Format::Odt, text: text.trim_end().to_string(), unit: Unit::Line, total_units: None, truncated: false, loss, supported: true })
+    Ok(Extract { format: Format::Odt, text: text.trim_end().to_string(), unit: Unit::Line, total_units: None, truncated, loss, supported: true })
 }
 
 // ---------------------------------------------------------------------------------------------- spreadsheets
@@ -224,6 +227,8 @@ pub fn odt(pkg: &Pkg) -> Result<Extract, DocError> {
 struct SheetData {
     name: String,
     cells: Collector,
+    /// A cell or a row that stands many times over was not taken as often as it stands.
+    fewer: bool,
 }
 
 fn read_sheets(xml: &[u8], range_for: impl Fn(usize) -> Range, max_nodes: usize) -> (Vec<SheetData>, Option<DocError>) {
@@ -238,7 +243,7 @@ fn read_sheets(xml: &[u8], range_for: impl Fn(usize) -> Range, max_nodes: usize)
             "table" if !in_table => {
                 in_table = true;
                 let i = sheets.len();
-                sheets.push(SheetData { name: attr(&attrs, "name").unwrap_or("?").to_string(), cells: Collector::new(range_for(i)) });
+                sheets.push(SheetData { name: attr(&attrs, "name").unwrap_or("?").to_string(), cells: Collector::new(range_for(i)), fewer: false });
                 row = 0;
             }
             "table-row" => {
@@ -281,6 +286,9 @@ fn read_sheets(xml: &[u8], range_for: impl Fn(usize) -> Range, max_nodes: usize)
                 };
                 if !text.is_empty() {
                     // a repeated non-empty cell is repeated a few times at most
+                    if let Some(s) = sheets.last_mut() {
+                        s.fewer |= rep_col > 20;
+                    }
                     for k in 0..rep_col.min(20) {
                         row_cells.push((col + k, text.clone()));
                     }
@@ -290,6 +298,7 @@ fn read_sheets(xml: &[u8], range_for: impl Fn(usize) -> Range, max_nodes: usize)
             "table-row" => {
                 if !row_cells.is_empty() {
                     if let Some(s) = sheets.last_mut() {
+                        s.fewer |= rep_row > 50;
                         for r in 0..rep_row.min(50) {
                             for (c, t) in &row_cells {
                                 s.cells.push(row + r, *c, t.clone());
@@ -322,7 +331,13 @@ pub fn ods(pkg: &Pkg, req: &Request) -> Result<Extract, DocError> {
     }
     let list = || names.iter().enumerate().map(|(i, n)| format!("{}: {}", i + 1, n)).collect::<Vec<_>>().join(", ");
     let selected = match &req.sheet {
-        Some(w) => Some(names.iter().position(|n| n.eq_ignore_ascii_case(w)).or_else(|| w.parse::<usize>().ok().filter(|n| (1..=names.len()).contains(n)).map(|n| n - 1)).ok_or_else(|| DocError(format!("no sheet `{}`; the spreadsheet has {}", w, list())))?),
+        Some(w) => Some(
+            names
+                .iter()
+                .position(|n| n.eq_ignore_ascii_case(w))
+                .or_else(|| w.parse::<usize>().ok().filter(|n| (1..=names.len()).contains(n)).map(|n| n - 1))
+                .ok_or_else(|| DocError(format!("no sheet `{}`; the spreadsheet has {}", w, list())))?,
+        ),
         None if names.len() == 1 => Some(0),
         None => None,
     };
@@ -330,30 +345,49 @@ pub fn ods(pkg: &Pkg, req: &Request) -> Result<Extract, DocError> {
         return Err(DocError(format!("name a sheet to use a range; the spreadsheet has {}", list())));
     }
     let want = user_range.unwrap_or(Range::rows(1, DEFAULT_ROWS));
-    let (sheets, err) = read_sheets(&xml, |i| if selected == Some(i) { want } else if selected.is_some() { Range::rows(1, 1) } else { Range::rows(1, 6) }, pkg.limits.max_nodes);
+    let (sheets, err) = read_sheets(
+        &xml,
+        |i| {
+            if selected == Some(i) {
+                want
+            } else if selected.is_some() {
+                Range::rows(1, 1)
+            } else {
+                Range::rows(1, 6)
+            }
+        },
+        pkg.limits.max_nodes,
+    );
     let mut loss = vec![];
+    let mut truncated = err.is_some() || sheets.iter().enumerate().any(|(i, s)| s.fewer && selected.is_none_or(|n| n == i));
     if let Some(e) = err {
         loss.push(format!("the spreadsheet stops early: {}", e));
     }
     let mut text = String::new();
     match selected {
         Some(i) => {
-            let (t, l) = sheets[i].cells.render(&format!("## Sheet {}: {}", i + 1, sheets[i].name), None);
+            let (t, l, cut) = sheets[i].cells.render(&format!("## Sheet {}: {}", i + 1, sheets[i].name), None);
             text.push_str(&t);
+            truncated |= cut;
             loss.extend(l);
         }
         None => {
             text.push_str(&format!("Spreadsheet with {} sheets: {}\n\n", sheets.len(), list()));
             for (i, s) in sheets.iter().enumerate().take(10) {
-                let (t, l) = s.cells.render(&format!("## Sheet {}: {}", i + 1, s.name), None);
+                let (t, l, cut) = s.cells.render(&format!("## Sheet {}: {}", i + 1, s.name), None);
                 text.push_str(&t);
                 text.push('\n');
+                truncated |= cut;
                 loss.extend(l);
+            }
+            if sheets.len() > 10 {
+                truncated = true;
+                text.push_str(&format!("({} more sheets not previewed)\n", sheets.len() - 10));
             }
             text.push_str("Pass `sheet` (name or number) and `range` (for example A1:F200) to read more.\n");
         }
     }
-    Ok(Extract { format: Format::Ods, text, unit: Unit::Sheet, total_units: Some(names.len()), truncated: false, loss, supported: true })
+    Ok(Extract { format: Format::Ods, text, unit: Unit::Sheet, total_units: Some(names.len()), truncated, loss, supported: true })
 }
 
 // ---------------------------------------------------------------------------------------------- presentations
@@ -458,11 +492,12 @@ pub fn odp(pkg: &Pkg, req: &Request) -> Result<Extract, DocError> {
         text.push_str(&format!("(slides {}-{} of {} shown; pass start/end to page)\n", first, shown_to, total));
     }
     let mut loss = vec![];
+    let truncated = shown_to < last || err.is_err();
     if images > 0 {
         loss.push(format!("{} image(s) not read", images));
     }
     if let Err(e) = err {
         loss.push(format!("the presentation stops early: {}", e));
     }
-    Ok(Extract { format: Format::Odp, text, unit: Unit::Slide, total_units: Some(total), truncated: shown_to < last, loss, supported: true })
+    Ok(Extract { format: Format::Odp, text, unit: Unit::Slide, total_units: Some(total), truncated, loss, supported: true })
 }

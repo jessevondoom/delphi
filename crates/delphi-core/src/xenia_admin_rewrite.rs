@@ -110,7 +110,11 @@ impl Admin<'_> {
     }
 
     fn require_head_admin(c: &RewriteCandidate, signer: &Identity) -> Result<(), AdminError> {
-        if c.roster.head().epoch.active_admins().contains_key(signer.did().as_str()) { Ok(()) } else { Err(AdminError::NotAnApprover) }
+        if c.roster.head().epoch.active_admins().contains_key(signer.did().as_str()) {
+            Ok(())
+        } else {
+            Err(AdminError::NotAnApprover)
+        }
     }
 
     /// Who signed these exact bytes, among the `active` admins of the head epoch at the served head, and whether the
@@ -147,7 +151,10 @@ impl Admin<'_> {
         let cand = self.candidate()?;
         let branch = rewrite_branch(id);
         let (staged, tip) = self.fetch_branch(&branch, &format!("refs/xenia/rewrite-proposal/{id}"))?.ok_or_else(|| AdminError::RewriteProposalNotFound(id.to_string()))?;
-        let bytes = self.store.git_ok(&["cat-file", "blob", &format!("{tip}:{}", statement_path(id))], freshness::MAX_STATEMENT_BYTES + 1).map_err(|_| AdminError::Refused(Refusal::BadInput("the proposal branch has no statement of the right size")))?;
+        let bytes = self
+            .store
+            .git_ok(&["cat-file", "blob", &format!("{tip}:{}", statement_path(id))], freshness::MAX_STATEMENT_BYTES + 1)
+            .map_err(|_| AdminError::Refused(Refusal::BadInput("the proposal branch has no statement of the right size")))?;
         let sigs = self.read_sig_files(&tip, &sig_dir(id), &|kid| sig_path(id, kid))?;
         drop(staged);
         let st = Statement::parse(&bytes).map_err(|_| AdminError::RewriteStatementRefused("malformed"))?;
@@ -157,7 +164,9 @@ impl Admin<'_> {
         if rewrite_id(&st.store_head, &bytes) != id {
             return Err(AdminError::RewriteStatementRefused("id-does-not-match-the-bytes"));
         }
-        let Some(replaced) = st.rewrite_of.clone() else { return Err(AdminError::RewriteStatementRefused("names-no-rewrite")) };
+        let Some(replaced) = st.rewrite_of.clone() else {
+            return Err(AdminError::RewriteStatementRefused("names-no-rewrite"));
+        };
         if st.store_head != cand.fetched {
             return Err(AdminError::RewriteHeadMoved);
         }
@@ -241,7 +250,9 @@ impl Admin<'_> {
             }
             let commit = self.commit_on(Some(&tip), &[(path.clone(), sig.to_json())], &format!("xenia: signature for rewrite proposal {}", p.id))?;
             match self.push(&commit, &branch)? {
-                Pushed::Yes => return Ok(SigDelivered { commit, already_there: false }),
+                Pushed::Yes => {
+                    return Ok(SigDelivered { commit, already_there: false });
+                }
                 Pushed::NotFastForward => continue,
             }
         }

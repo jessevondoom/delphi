@@ -93,7 +93,7 @@ fn genesis_fx(founders: Vec<NewMember>, signing: &[&str], statement_signer: &str
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let remote = TestRemote::new(&tmp.path().join("host"));
-    let store = Store::open(&home, ORG, STORE, &remote.url(), true).unwrap();
+    let store = Store::open(&home, ORG, STORE, &remote.url(), true).unwrap().with_test_share_approval();
     let admin = Admin::new(&store, VerifyConfig::at(t0()));
     let draft = GenesisDraft::build(ORG, STORE, &founders, &time::format_utc(t0()))?;
     let mut sigs = Vec::new();
@@ -245,7 +245,7 @@ impl Fx {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
-        let store = Store::open(&home, ORG, STORE, &self.remote.url(), true).unwrap();
+        let store = Store::open(&home, ORG, STORE, &self.remote.url(), true).unwrap().with_test_share_approval();
         let r = join_store(&store, &join.request()).map(|_| store.sync_verified(&self.cfg()).unwrap());
         (dir, store, r)
     }
@@ -298,7 +298,7 @@ fn genesis_with_a_missing_founder_signature_is_refused_and_nothing_is_pushed() {
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let remote = TestRemote::new(&tmp.path().join("host"));
-    let store = Store::open(&home, ORG, STORE, &remote.url(), true).unwrap();
+    let store = Store::open(&home, ORG, STORE, &remote.url(), true).unwrap().with_test_share_approval();
     let admin = Admin::new(&store, VerifyConfig::at(t0()));
     let draft = GenesisDraft::build(ORG, STORE, &three_founders(), &time::format_utc(t0())).unwrap();
     let sign = |name: &str| {
@@ -351,7 +351,7 @@ fn a_declined_genesis_pushes_nothing() {
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let remote = TestRemote::new(&tmp.path().join("host"));
-    let store = Store::open(&home, ORG, STORE, &remote.url(), true).unwrap();
+    let store = Store::open(&home, ORG, STORE, &remote.url(), true).unwrap().with_test_share_approval();
     let admin = Admin::new(&store, VerifyConfig::at(t0()));
     let draft = GenesisDraft::build(ORG, STORE, &[founder("alice", true, &[])], &time::format_utc(t0())).unwrap();
     let p = prepare_genesis_signature(&draft, &who("alice")).unwrap();
@@ -491,19 +491,31 @@ fn a_proposal_that_changes_person_or_added_at_or_drops_an_entry_is_refused_befor
     for (name, edit, want) in [
         ("person", Box::new(|e: &mut Epoch| e.members[3].person = "alice".into()) as Box<dyn FnOnce(&mut Epoch)>, "person-changed"),
         ("added_at", Box::new(|e: &mut Epoch| e.members[3].added_at = "2020-01-01T00:00:00Z".into()), "immutable-field-changed"),
-        ("dropped", Box::new(|e: &mut Epoch| {
-            e.members.pop();
-        }), "entry-dropped"),
-        ("no-admin", Box::new(|e: &mut Epoch| {
-            for m in e.members.iter_mut().take(3) {
-                m.status = roster::Status::Retired;
-            }
-        }), "last-admin"),
-        ("one-admin", Box::new(|e: &mut Epoch| {
-            for m in e.members.iter_mut().take(2) {
-                m.status = roster::Status::Retired;
-            }
-        }), "below-minimum-admins"),
+        (
+            "dropped",
+            Box::new(|e: &mut Epoch| {
+                e.members.pop();
+            }),
+            "entry-dropped",
+        ),
+        (
+            "no-admin",
+            Box::new(|e: &mut Epoch| {
+                for m in e.members.iter_mut().take(3) {
+                    m.status = roster::Status::Retired;
+                }
+            }),
+            "last-admin",
+        ),
+        (
+            "one-admin",
+            Box::new(|e: &mut Epoch| {
+                for m in e.members.iter_mut().take(2) {
+                    m.status = roster::Status::Retired;
+                }
+            }),
+            "below-minimum-admins",
+        ),
     ] {
         let n = fx.head_epoch().epoch + 1;
         let bytes = fx.forge(edit);
@@ -1053,11 +1065,7 @@ fn a_hostile_tree_on_a_fully_signed_proposal_branch_never_reaches_main() {
     fx.hostile_push_with_link(
         "roster-proposal/2",
         "roster-proposal/2",
-        &[
-            (format!("records/memory/{REC}.md"), b"forged".to_vec()),
-            (".gitmodules".to_string(), b"[submodule \"x\"]\n".to_vec()),
-            (".githooks/post-merge".to_string(), b"#!/bin/sh\ntouch /tmp/xenia-pwned\n".to_vec()),
-        ],
+        &[(format!("records/memory/{REC}.md"), b"forged".to_vec()), (".gitmodules".to_string(), b"[submodule \"x\"]\n".to_vec()), (".githooks/post-merge".to_string(), b"#!/bin/sh\ntouch /tmp/xenia-pwned\n".to_vec())],
         ("evil-link", "/etc/passwd"),
     );
     let before = fx.host_head();
@@ -1118,4 +1126,15 @@ fn a_retired_key_can_neither_publish_nor_refresh() {
     }
     assert_eq!(fx.admin().prepare_publish(&who("bob"), 3, admin::DEFAULT_VALIDITY_SECS).err(), Some(AdminError::NotAnApprover));
     assert!(fx.admin().prepare_refresh(&who("bob2"), admin::DEFAULT_VALIDITY_SECS).is_ok());
+}
+
+#[test]
+fn share_7_a_no_at_the_share_check_is_denied_for_an_admin_and_a_settings_refusal_keeps_its_reason() {
+    let mut fx = Fx::new();
+    let head = fx.admin().verified_head().unwrap();
+    fx.store.share_approval = |_| Err("not confirmed".into());
+    assert_eq!(fx.admin().push(&head, "main").err(), Some(AdminError::Denied));
+    std::fs::write(fx.store.config.as_ref().unwrap(), "[projects.acme-main]\nshare = false\n").unwrap();
+    let refused = fx.admin().push(&head, "main").err().unwrap();
+    assert!(refused.reason() == "rule" && refused.to_string().contains("does not allow sharing"), "{refused:?}");
 }

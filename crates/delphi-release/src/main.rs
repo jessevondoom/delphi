@@ -33,7 +33,9 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("keygen") => {
-            let Some(out) = flag(&args, "--out") else { return fail("keygen needs --out <key file>") };
+            let Some(out) = flag(&args, "--out") else {
+                return fail("keygen needs --out <key file>");
+            };
             let path = Path::new(&out);
             if path.exists() {
                 return fail(format!("{out} already exists; refusing to touch a key file"));
@@ -59,7 +61,9 @@ fn main() -> ExitCode {
             }
         }
         Some("sign") => {
-            let Some(key) = flag(&args, "--key") else { return fail("sign needs --key <key file>") };
+            let Some(key) = flag(&args, "--key") else {
+                return fail("sign needs --key <key file>");
+            };
             let root = root_of(&args);
             let version = match version_of(&args, &root) {
                 Ok(v) => v,
@@ -71,7 +75,9 @@ fn main() -> ExitCode {
             };
             let manifest = match repo_manifest(&root) {
                 Ok(m) => m,
-                Err(e) => return fail(format!("cannot read the release files under {}: {e}", root.display())),
+                Err(e) => {
+                    return fail(format!("cannot read the release files under {}: {e}", root.display()));
+                }
             };
             let car = match release_sig::sign(&who, &version, manifest.as_bytes(), &utc_now()) {
                 Ok(c) => c,
@@ -85,7 +91,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("verify") => {
-            let (Some(sig), Some(keys)) = (flag(&args, "--sig"), flag(&args, "--keys")) else { return fail("verify needs --sig <file> and --keys <release-keys.json>") };
+            let (Some(sig), Some(keys)) = (flag(&args, "--sig"), flag(&args, "--keys")) else {
+                return fail("verify needs --sig <file> and --keys <release-keys.json>");
+            };
             let root = root_of(&args);
             let version = match version_of(&args, &root) {
                 Ok(v) => v,
@@ -105,7 +113,9 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("usage:\n  delphi-release keygen --out <key file>\n  delphi-release manifest [--root <repo>]\n  delphi-release sign --key <key file> [--root <repo>] [--version <v>] [--out <file>]\n  delphi-release verify --sig <file> --keys <release-keys.json> [--root <repo>] [--version <v>]");
+            eprintln!(
+                "usage:\n  delphi-release keygen --out <key file>\n  delphi-release manifest [--root <repo>]\n  delphi-release sign --key <key file> [--root <repo>] [--version <v>] [--out <file>]\n  delphi-release verify --sig <file> --keys <release-keys.json> [--root <repo>] [--version <v>]"
+            );
             ExitCode::from(2)
         }
     }

@@ -21,7 +21,11 @@ pub struct Client {
 pub enum ClientError {
     Io(io::Error),
     /// The daemon answered with a JSON-RPC error.
-    Rpc { code: i64, message: String, data: Option<Value> },
+    Rpc {
+        code: i64,
+        message: String,
+        data: Option<Value>,
+    },
     /// The daemon closed the connection (no token, wrong token, or refused).
     Closed,
 }
@@ -30,7 +34,9 @@ impl std::fmt::Display for ClientError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ClientError::Io(e) => write!(f, "{}", e),
-            ClientError::Rpc { code, message, .. } => write!(f, "daemon error {}: {}", code, message),
+            ClientError::Rpc { code, message, .. } => {
+                write!(f, "daemon error {}: {}", code, message)
+            }
             ClientError::Closed => write!(f, "the daemon closed the connection"),
         }
     }

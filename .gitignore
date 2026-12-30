@@ -1,33 +1,3 @@
-# Delphi source repository (the install source; D-03).
-# Delphi itself never writes into a repository: all runtime state lives in $DELPHI_HOME
-# (specs/006 §3.1), so there are no Delphi runtime paths to ignore here.
-
-# Rust build output
-/target/
-
-# Secrets and local credentials (never commit)
-.env
-.env.*
-!.env.example
-
-# Merge leftovers and scratch
-*.upstream-*
-*.tmp
-scratch/
-
-# Identity marker written by `delphi project register` when this repository is registered as a project
-.delphi-project
-
-# OS artifacts
-.DS_Store
-Thumbs.db
-/ui/dist/
-/ui/node_modules/
-
-# Local project scope for the maintainer's own Delphi instance (created by `delphi project init`; not source)
-/_index.md
-/.delphi-index/
-/plans/
-/work/
-/local/
-/research/
+target/
+.cache/
+.tmp*

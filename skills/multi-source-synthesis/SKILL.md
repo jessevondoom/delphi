@@ -1,6 +1,6 @@
 ---
 name: multi-source-synthesis
-description: "Combine notes and sources into one compact landscape map where every claim points to its source. Use when several inputs must become one picture."
+description: "Combine several notes, interviews, documents or research results into one picture, showing what they agree and disagree on, with every claim pointing to its source."
 authorized_agents:
   - scout
 input_schema:
@@ -23,7 +23,7 @@ output_schema:
       description: "Path of the landscape map under 300 lines"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Multi-source Synthesis
 
@@ -31,6 +31,7 @@ A synthesis is shorter than its inputs and traceable back to them.
 
 ## When to use
 - Several scouts, surveys or documents need to become one understanding.
+- In everyday words: pull together, merge my notes, survey results, interviews, one picture, themes, patterns.
 
 ## Steps
 1. List the inputs and note each one's trust tier. The result is no more trusted than its weakest essential input.

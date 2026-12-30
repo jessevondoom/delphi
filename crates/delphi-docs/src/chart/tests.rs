@@ -41,7 +41,24 @@ fn form_follows_the_question_each_rule_refuses_with_a_reason_and_a_better_form()
         (two_col("bar", json!([["only", 5]])), "just a number"),
         (two_col("bar", cats(41)), "Other"),
         (two_col("hbar", cats(201)), "Other"),
-        (two_col("bar", json!([["a very long category name indeed", 1], ["another very long category name", 2], ["a third long category label here", 3], ["fourth quite long category label", 4], ["fifth long category label text", 5], ["sixth long category label text", 6], ["seventh long label text here", 7], ["eighth long label text here ok", 8], ["ninth long label text here ok", 9], ["tenth long label text here ok", 10]])), "Use `hbar`"),
+        (
+            two_col(
+                "bar",
+                json!([
+                    ["a very long category name indeed", 1],
+                    ["another very long category name", 2],
+                    ["a third long category label here", 3],
+                    ["fourth quite long category label", 4],
+                    ["fifth long category label text", 5],
+                    ["sixth long category label text", 6],
+                    ["seventh long label text here", 7],
+                    ["eighth long label text here ok", 8],
+                    ["ninth long label text here ok", 9],
+                    ["tenth long label text here ok", 10]
+                ]),
+            ),
+            "Use `hbar`",
+        ),
         (two_col("line", json!([["alpha", 1], ["beta", 2]])), "x_order"),
         (two_col("scatter", json!([["alpha", 1], ["beta", 2]])), "`bar`"),
         (json!({"type": "area", "title": "T", "data": {"columns": ["x", "a", "b"], "rows": [[1, 1, 2], [2, 2, 3]]}}), "Use `line`"),
@@ -67,7 +84,8 @@ fn form_follows_the_question_each_rule_refuses_with_a_reason_and_a_better_form()
 
 #[test]
 fn series_by_pivots_long_data_and_keeps_series_in_first_seen_order() {
-    let c = chart(json!({"type": "line", "title": "T", "x": "day", "y": "ms", "series_by": "svc", "data": {"columns": ["day", "svc", "ms"], "rows": [[1, "web", 10], [1, "api", 20], [2, "web", 11], [2, "api", 21], [3, "web", 12]]}})).unwrap();
+    let c =
+        chart(json!({"type": "line", "title": "T", "x": "day", "y": "ms", "series_by": "svc", "data": {"columns": ["day", "svc", "ms"], "rows": [[1, "web", 10], [1, "api", 20], [2, "web", 11], [2, "api", 21], [3, "web", 12]]}})).unwrap();
     assert_eq!(c.series.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["web", "api"]);
     assert_eq!(c.series[1].values, vec![Some(20.0), Some(21.0), None], "a missing point stays a gap");
     let e = rejected(json!({"type": "line", "title": "T", "x": "day", "y": "ms", "series_by": "svc", "data": {"columns": ["day", "svc", "ms"], "rows": [[1, "web", 10], [1, "web", 11]]}}));
@@ -207,7 +225,14 @@ fn light_and_dark_come_from_variables_inside_the_file() {
     assert!(render_svg(&from_json(&dark).unwrap(), None).contains("class=\"viz-root\" data-theme=\"dark\""));
     // the colours are the documented palette and nothing else
     let hexes: std::collections::HashSet<String> = auto.split('#').skip(1).map(|t| format!("#{}", &t[..6])).collect();
-    let allowed: std::collections::HashSet<String> = palette::SERIES_LIGHT.iter().chain(palette::SERIES_DARK.iter()).chain([&palette::SURFACE_LIGHT, &palette::SURFACE_DARK, &palette::GRID_LIGHT, &palette::GRID_DARK, &palette::AXIS_LIGHT, &palette::AXIS_DARK]).chain(palette::INK_LIGHT.iter()).chain(palette::INK_DARK.iter()).map(|s| s.to_string()).collect();
+    let allowed: std::collections::HashSet<String> = palette::SERIES_LIGHT
+        .iter()
+        .chain(palette::SERIES_DARK.iter())
+        .chain([&palette::SURFACE_LIGHT, &palette::SURFACE_DARK, &palette::GRID_LIGHT, &palette::GRID_DARK, &palette::AXIS_LIGHT, &palette::AXIS_DARK])
+        .chain(palette::INK_LIGHT.iter())
+        .chain(palette::INK_DARK.iter())
+        .map(|s| s.to_string())
+        .collect();
     assert!(hexes.is_subset(&allowed), "colours outside the palette: {:?}", hexes.difference(&allowed).collect::<Vec<_>>());
 }
 
@@ -275,7 +300,9 @@ fn golden_charts_match_the_files_on_disk() {
 #[test]
 #[ignore = "writes files for a person to look at"]
 fn write_samples() {
-    let Ok(dir) = std::env::var("DELPHI_DOCS_CHART_OUT") else { return };
+    let Ok(dir) = std::env::var("DELPHI_DOCS_CHART_OUT") else {
+        return;
+    };
     for (name, mut spec) in samples::all() {
         for theme in ["light", "dark"] {
             spec["theme"] = json!(theme);
@@ -293,7 +320,11 @@ fn sample(name: &str) -> Value {
 fn a_stacked_bar_stacks_with_a_gap_a_rounded_top_and_totals_and_prints_its_values_for_three_parts() {
     let s = svg(sample("stacked-three-parts"));
     // 4 columns x 3 parts: the bottom and middle parts are rects, the top part has the rounded end
-    assert_eq!(s.matches("<rect class=\"f1\" x=").count() + s.matches("<rect class=\"f2\" x=").count() - s.matches("width=\"10\" height=\"10\"").count().min(2) - s.matches("width=\"8\" height=\"8\"").count().min(2), 8, "bottom and middle parts of 4 stacks");
+    assert_eq!(
+        s.matches("<rect class=\"f1\" x=").count() + s.matches("<rect class=\"f2\" x=").count() - s.matches("width=\"10\" height=\"10\"").count().min(2) - s.matches("width=\"8\" height=\"8\"").count().min(2),
+        8,
+        "bottom and middle parts of 4 stacks"
+    );
     assert!(s.matches("width=\"24\"").count() >= 8, "columns are 24px thick");
     assert_eq!(s.matches("<path class=\"f3\"").count(), 4);
     assert!(s.contains(">16.7</text>") && s.contains(">15.8</text>"), "totals sit above each stack");
@@ -403,7 +434,9 @@ fn every_chart_form_draws_as_a_png_at_twice_the_size_in_both_modes() {
 #[test]
 #[ignore = "writes files for a person to look at"]
 fn write_png_samples() {
-    let Ok(dir) = std::env::var("DELPHI_DOCS_CHART_OUT") else { return };
+    let Ok(dir) = std::env::var("DELPHI_DOCS_CHART_OUT") else {
+        return;
+    };
     for (name, mut spec) in samples::all() {
         for dark in [false, true] {
             spec["theme"] = json!(if dark { "dark" } else { "light" });

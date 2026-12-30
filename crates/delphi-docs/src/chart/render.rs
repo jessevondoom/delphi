@@ -15,7 +15,22 @@ pub(crate) const PAD: f64 = 16.0;
 /// Estimated width of `s` in `px`-sized system type. Deliberately a little wide: a label that is judged to fit
 /// then fits with room to spare.
 pub(crate) fn tw(s: &str, px: f64) -> f64 {
-    s.chars().map(|c| if c.is_ascii_digit() { 0.58 } else if c.is_uppercase() { 0.68 } else if matches!(c, 'i' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' | ' ' | 'j' | 't' | 'f' | 'r') { 0.40 } else if c.is_ascii() { 0.58 } else { 1.0 }).sum::<f64>() * px
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_digit() {
+                0.58
+            } else if c.is_uppercase() {
+                0.68
+            } else if matches!(c, 'i' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' | ' ' | 'j' | 't' | 'f' | 'r') {
+                0.40
+            } else if c.is_ascii() {
+                0.58
+            } else {
+                1.0
+            }
+        })
+        .sum::<f64>()
+        * px
 }
 
 pub(crate) fn trunc(s: &str, max_w: f64, px: f64) -> String {
@@ -77,7 +92,16 @@ fn css_for(kind: Option<Kind>) -> String {
         }
         rules.push_str("\n@media (forced-colors: active){.ht0,.ht1,.ht2,.ht3,.ht4{fill:CanvasText}.h4{fill:CanvasText}.h0,.h1,.h2,.h3{fill:Canvas;stroke:CanvasText}}\n");
     }
-    css_custom(&|light| if heat { super::more::mode_vars(light) } else { String::new() }, &rules)
+    css_custom(
+        &|light| {
+            if heat {
+                super::more::mode_vars(light)
+            } else {
+                String::new()
+            }
+        },
+        &rules,
+    )
 }
 
 /// The shared stylesheet (palette variables for light, dark and forced colours; ink and series classes) plus extra
@@ -86,12 +110,18 @@ pub(crate) fn css_custom(extra_vars: &dyn Fn(bool) -> String, rules: &str) -> St
     let (light_extra, dark_extra) = (extra_vars(true), extra_vars(false));
     let mut s = String::new();
     s.push_str(&format!(".viz-root{{{}font-family:{};}}\n", vars(true, &light_extra), FONT));
-    s.push_str(&format!("@media (prefers-color-scheme: dark){{.viz-root:where(:root:not([data-theme=\"light\"])){{{d}}}:root:where(:not([data-theme=\"light\"])) .viz-root:where(:not([data-theme=\"light\"])){{{d}}}}}\n", d = vars(false, &dark_extra)));
+    s.push_str(&format!(
+        "@media (prefers-color-scheme: dark){{.viz-root:where(:root:not([data-theme=\"light\"])){{{d}}}:root:where(:not([data-theme=\"light\"])) .viz-root:where(:not([data-theme=\"light\"])){{{d}}}}}\n",
+        d = vars(false, &dark_extra)
+    ));
     s.push_str(&format!(".viz-root[data-theme=\"dark\"],:root[data-theme=\"dark\"] .viz-root{{{}}}\n", vars(false, &dark_extra)));
     s.push_str(".surface{fill:var(--surface)}.g{stroke:var(--grid);stroke-width:1;fill:none}.ax{stroke:var(--axis);stroke-width:1;fill:none}.ref{stroke:var(--muted);stroke-width:1;fill:none}\n");
     s.push_str(".t1{fill:var(--ink)}.t2{fill:var(--ink2)}.t3{fill:var(--muted)}.b{font-weight:600}\n");
     for i in 1..=4 {
-        s.push_str(&format!(".f{i}{{fill:var(--s{i})}}.k{i}{{stroke:var(--s{i});fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}}.a{i}{{fill:var(--s{i});fill-opacity:.1}}.d{i}{{fill:var(--s{i});stroke:var(--surface);stroke-width:2}}\n", i = i));
+        s.push_str(&format!(
+            ".f{i}{{fill:var(--s{i})}}.k{i}{{stroke:var(--s{i});fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}}.a{i}{{fill:var(--s{i});fill-opacity:.1}}.d{i}{{fill:var(--s{i});stroke:var(--surface);stroke-width:2}}\n",
+            i = i
+        ));
     }
     s.push_str("@media (forced-colors: active){.surface{fill:Canvas}.t1,.t2,.t3{fill:CanvasText}.g,.ax,.ref{stroke:GrayText}.f1,.f2,.f3,.f4,.d1,.d2,.d3,.d4{fill:CanvasText}.k1,.k2,.k3,.k4{stroke:CanvasText}}\n");
     s.push_str(rules);
@@ -118,7 +148,11 @@ impl Fmt<'_> {
         self.0.y_fmt.axis(v)
     }
     fn xnum(&self, v: f64) -> String {
-        if v.fract() == 0.0 && (1800.0..=2200.0).contains(&v) { format!("{}", v as i64) } else { NumFmt::default().axis(v) }
+        if v.fract() == 0.0 && (1800.0..=2200.0).contains(&v) {
+            format!("{}", v as i64)
+        } else {
+            NumFmt::default().axis(v)
+        }
     }
 }
 
@@ -135,16 +169,7 @@ pub(super) fn column_path(x: f64, w: f64, y0: f64, y1: f64) -> String {
     let h = (y0 - y1).abs();
     let r = 4f64.min(w / 2.0).min(h);
     let s = if y1 < y0 { 1.0 } else { -1.0 }; // 1: grows upward
-    format!(
-        "M{x0},{b} L{x0},{e} Q{x0},{y} {xr},{y} L{xl},{y} Q{x1},{y} {x1},{e} L{x1},{b} Z",
-        x0 = f(x),
-        x1 = f(x + w),
-        xr = f(x + r),
-        xl = f(x + w - r),
-        b = f(y0),
-        y = f(y1),
-        e = f(y1 + s * r)
-    )
+    format!("M{x0},{b} L{x0},{e} Q{x0},{y} {xr},{y} L{xl},{y} Q{x1},{y} {x1},{e} L{x1},{b} Z", x0 = f(x), x1 = f(x + w), xr = f(x + r), xl = f(x + w - r), b = f(y0), y = f(y1), e = f(y1 + s * r))
 }
 
 /// A bar from `x0` (the baseline) to `x1` (the data end), `h` thick starting at `y`.
@@ -224,19 +249,22 @@ fn legend(out: &mut String, spec: &ChartSpec, y: f64, width: f64, line_key: bool
 
 /// Values for the accessible description: what a screen-reader user, or anyone who cannot see the marks, needs.
 fn describe(spec: &ChartSpec, fmt: &Fmt) -> String {
-    let mut d = format!("{} chart. ", match spec.kind {
-        Kind::Bar => "Bar",
-        Kind::HBar => "Horizontal bar",
-        Kind::Line => "Line",
-        Kind::Area => "Area",
-        Kind::Scatter => "Scatter",
-        Kind::Hist => "Histogram",
-        Kind::Stacked => "Stacked bar",
-        Kind::Donut => "Donut",
-        Kind::Heatmap => "Heatmap",
-        Kind::Box => "Box plot",
-        Kind::Sparkline => "Sparkline",
-    });
+    let mut d = format!(
+        "{} chart. ",
+        match spec.kind {
+            Kind::Bar => "Bar",
+            Kind::HBar => "Horizontal bar",
+            Kind::Line => "Line",
+            Kind::Area => "Area",
+            Kind::Scatter => "Scatter",
+            Kind::Hist => "Histogram",
+            Kind::Stacked => "Stacked bar",
+            Kind::Donut => "Donut",
+            Kind::Heatmap => "Heatmap",
+            Kind::Box => "Box plot",
+            Kind::Sparkline => "Sparkline",
+        }
+    );
     if spec.kind == Kind::Box {
         d.push_str(&format!("{} by {}. ", spec.series[0].name, spec.x_name));
         for (i, g) in spec.groups.iter().enumerate() {
@@ -244,7 +272,16 @@ fn describe(spec: &ChartSpec, fmt: &Fmt) -> String {
                 XAxis::Categories(c) => c[i].clone(),
                 _ => String::new(),
             };
-            d.push_str(&format!("{}: median {}, middle half {} to {}, range {} to {} ({} values). ", label, fmt.val(super::more::quantile(g, 0.5)), fmt.val(super::more::quantile(g, 0.25)), fmt.val(super::more::quantile(g, 0.75)), fmt.val(g[0]), fmt.val(g[g.len() - 1]), g.len()));
+            d.push_str(&format!(
+                "{}: median {}, middle half {} to {}, range {} to {} ({} values). ",
+                label,
+                fmt.val(super::more::quantile(g, 0.5)),
+                fmt.val(super::more::quantile(g, 0.25)),
+                fmt.val(super::more::quantile(g, 0.75)),
+                fmt.val(g[0]),
+                fmt.val(g[g.len() - 1]),
+                g.len()
+            ));
         }
         return d.trim().to_string();
     }
@@ -259,7 +296,13 @@ fn describe(spec: &ChartSpec, fmt: &Fmt) -> String {
             continue;
         }
         if spec.kind == Kind::Hist {
-            d.push_str(&format!("Distribution of {} ({} values, minimum {}, maximum {}). ", s.name, pts.len(), fmt.val(pts.iter().map(|p| p.1).fold(f64::INFINITY, f64::min)), fmt.val(pts.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max))));
+            d.push_str(&format!(
+                "Distribution of {} ({} values, minimum {}, maximum {}). ",
+                s.name,
+                pts.len(),
+                fmt.val(pts.iter().map(|p| p.1).fold(f64::INFINITY, f64::min)),
+                fmt.val(pts.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max))
+            ));
             continue;
         }
         let (lo, hi) = (pts.iter().cloned().fold(pts[0], |a, b| if b.1 < a.1 { b } else { a }), pts.iter().cloned().fold(pts[0], |a, b| if b.1 > a.1 { b } else { a }));
@@ -300,7 +343,13 @@ fn table_rows(spec: &ChartSpec, fmt: &Fmt) -> Vec<Vec<String>> {
             rows.push(vec!["Series".into(), "First".into(), "Last".into(), "Min".into(), "Max".into()]);
             for s in &spec.series {
                 let v: Vec<f64> = s.values.iter().flatten().copied().collect();
-                rows.push(vec![s.name.clone(), v.first().map(|x| fmt.val(*x)).unwrap_or_default(), v.last().map(|x| fmt.val(*x)).unwrap_or_default(), fmt.val(v.iter().cloned().fold(f64::INFINITY, f64::min)), fmt.val(v.iter().cloned().fold(f64::NEG_INFINITY, f64::max))]);
+                rows.push(vec![
+                    s.name.clone(),
+                    v.first().map(|x| fmt.val(*x)).unwrap_or_default(),
+                    v.last().map(|x| fmt.val(*x)).unwrap_or_default(),
+                    fmt.val(v.iter().cloned().fold(f64::INFINITY, f64::min)),
+                    fmt.val(v.iter().cloned().fold(f64::NEG_INFINITY, f64::max)),
+                ]);
             }
         }
     }
@@ -478,7 +527,9 @@ fn draw(spec: &ChartSpec, comment: Option<&str>, inline: Option<&str>) -> String
         line(&mut body, "ax", x0, zero, x1, zero);
         let n = if hist { bars.len() } else { cats.len() };
         let band = (x1 - x0) / n as f64;
-        let (thick, group) = if hist { (band - 2.0, band - 2.0) } else {
+        let (thick, group) = if hist {
+            (band - 2.0, band - 2.0)
+        } else {
             let t = ((band * 0.7 - 2.0 * (k as f64 - 1.0)) / k as f64).clamp(3.0, 24.0);
             (t, k as f64 * t + (k as f64 - 1.0) * 2.0)
         };
@@ -560,11 +611,22 @@ fn draw(spec: &ChartSpec, comment: Option<&str>, inline: Option<&str>) -> String
         };
         let (xlo, xhi) = if spec.kind == Kind::Scatter {
             let (lo, hi) = (xs.iter().cloned().fold(f64::INFINITY, f64::min), xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
-            if matches!(spec.x, XAxis::Dates(_)) { (lo, hi) } else { let (a, b, _) = linear_ticks(lo, hi, 6); (a, b) }
+            if matches!(spec.x, XAxis::Dates(_)) {
+                (lo, hi)
+            } else {
+                let (a, b, _) = linear_ticks(lo, hi, 6);
+                (a, b)
+            }
         } else {
             (xs[0], xs[n - 1])
         };
-        let xp = |v: f64| if xhi > xlo { x0 + (v - xlo) / (xhi - xlo) * (x1 - x0) } else { (x0 + x1) / 2.0 };
+        let xp = |v: f64| {
+            if xhi > xlo {
+                x0 + (v - xlo) / (xhi - xlo) * (x1 - x0)
+            } else {
+                (x0 + x1) / 2.0
+            }
+        };
         // x ticks
         let xt: Vec<(f64, String)> = match &spec.x {
             XAxis::Dates(_) => date_ticks(xlo, xhi),
@@ -776,7 +838,12 @@ fn histogram(s: &Series, bins: Option<usize>) -> (Vec<f64>, Vec<f64>) {
     let n = v.len() as f64;
     let (lo, hi) = (v.iter().cloned().fold(f64::INFINITY, f64::min), v.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
     let b = bins.unwrap_or_else(|| ((n.log2().ceil() + 1.0) as usize).clamp(5, 40));
-    let (lo, hi, _) = if hi > lo { let (a, c, t) = linear_ticks(lo, hi, b); (a, c, t) } else { (lo - 0.5, hi + 0.5, vec![]) };
+    let (lo, hi, _) = if hi > lo {
+        let (a, c, t) = linear_ticks(lo, hi, b);
+        (a, c, t)
+    } else {
+        (lo - 0.5, hi + 0.5, vec![])
+    };
     let width = (hi - lo) / b as f64;
     let mut counts = vec![0.0; b];
     for x in v {

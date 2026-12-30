@@ -1,6 +1,6 @@
 ---
 name: transcript-action-extraction
-description: "Extract commitments, decisions and dissent from a transcript; each action has owner, deliverable, due date, the verbatim line and its speaker. Use when digesting a meeting or call transcript."
+description: "Extract the decisions, action items and disagreements from meeting notes, a call or a transcript: who promised what by when, each with the exact line and its speaker."
 authorized_agents:
   - assistant
 input_schema:
@@ -33,7 +33,7 @@ output_schema:
       items: {type: string}
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Transcript Action Extraction
 
@@ -43,6 +43,7 @@ Extract commitments, decisions, and dissent from a transcript without inventing 
 - Summarizing a recorded meeting, a call or a voice transcript.
 - Converting discussion notes into tracked tasks.
 - Auditing a multi-party agreement for silent disagreement.
+- In everyday words: minutes, to-dos, follow-ups, who agreed to do what, recording, who owns each task.
 
 ## Steps
 1. **Separate brainstorming from decisions:** speculation and "we could" are not decisions.

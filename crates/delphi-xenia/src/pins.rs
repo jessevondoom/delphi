@@ -165,7 +165,9 @@ impl Pins {
         let mut epochs = self.epochs.clone();
         for ve in &verified.epochs {
             match epochs.get(&ve.epoch.epoch) {
-                Some(h) if *h != ve.hash => return Err(RosterError::PinMismatch { epoch: ve.epoch.epoch }),
+                Some(h) if *h != ve.hash => {
+                    return Err(RosterError::PinMismatch { epoch: ve.epoch.epoch });
+                }
                 Some(_) => {}
                 None => {
                     epochs.insert(ve.epoch.epoch, ve.hash.clone());
@@ -340,7 +342,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> RResult<()> {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(io)?;
     }
     match fs::symlink_metadata(path) {
-        Ok(m) if !m.file_type().is_file() => return Err(RosterError::Io("target is not a regular file".into())),
+        Ok(m) if !m.file_type().is_file() => {
+            return Err(RosterError::Io("target is not a regular file".into()));
+        }
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(io(e)),

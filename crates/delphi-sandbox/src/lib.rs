@@ -96,13 +96,32 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { cpu_secs: Some(900), max_file_bytes: Some(512 << 20), max_open_files: Some(1024), proc_headroom: None, #[cfg(test)] test_count: None }
+        Limits {
+            cpu_secs: Some(900),
+            max_file_bytes: Some(512 << 20),
+            max_open_files: Some(1024),
+            proc_headroom: None,
+            #[cfg(test)]
+            test_count: None,
+        }
     }
 }
 
 impl SandboxSpec {
     pub fn new() -> SandboxSpec {
-        SandboxSpec { worktree: None, scratch: vec![], read_only: system_read_only(), network: Network::Off, mach_services: vec![], env: BTreeMap::new(), limits: Limits::default(), snapshot_ro: None, scratch_noexec: false, exec_only: None, deny_write: vec![] }
+        SandboxSpec {
+            worktree: None,
+            scratch: vec![],
+            read_only: system_read_only(),
+            network: Network::Off,
+            mach_services: vec![],
+            env: BTreeMap::new(),
+            limits: Limits::default(),
+            snapshot_ro: None,
+            scratch_noexec: false,
+            exec_only: None,
+            deny_write: vec![],
+        }
     }
 }
 
@@ -297,7 +316,9 @@ pub fn live_process_count() -> Option<u64> {
         const SLOTS: usize = 8192; // 32 KiB; kern.maxproc is 4000 or so on current macOS
         let mut pids = [0 as libc::pid_t; SLOTS];
         // SAFETY: the buffer is valid for the size passed; proc_listpids only writes pids into it.
-        let bytes = unsafe { libc::proc_listpids(4 /* PROC_UID_ONLY */, libc::getuid(), pids.as_mut_ptr().cast(), std::mem::size_of_val(&pids) as libc::c_int) };
+        let bytes = unsafe {
+            libc::proc_listpids(4 /* PROC_UID_ONLY */, libc::getuid(), pids.as_mut_ptr().cast(), std::mem::size_of_val(&pids) as libc::c_int)
+        };
         let n = usize::try_from(bytes).ok()? / std::mem::size_of::<libc::pid_t>();
         (n > 0 && n < SLOTS).then_some(n as u64)
     }
@@ -377,7 +398,9 @@ fn canonical_lenient(p: &Path) -> Result<PathBuf, SandboxError> {
                 rest.push(name.to_os_string());
                 cur = parent;
             }
-            _ => return Err(SandboxError::BadPath(format!("{} (no existing ancestor)", p.display()))),
+            _ => {
+                return Err(SandboxError::BadPath(format!("{} (no existing ancestor)", p.display())));
+            }
         }
     }
 }
@@ -623,7 +646,9 @@ fn find_named_dirs(root: &Path, name: &str) -> Vec<PathBuf> {
     let mut out = vec![];
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for e in rd.flatten() {
             if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 continue;
@@ -643,7 +668,9 @@ fn find_git(root: &Path) -> Vec<PathBuf> {
     let mut out = vec![];
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for e in rd.flatten() {
             let path = e.path();
             if e.file_name() == ".git" {
@@ -701,7 +728,6 @@ mod tests {
         let out = cmd.output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "0", "{:?}", out);
     }
-
 
     use super::*;
     use std::fs;

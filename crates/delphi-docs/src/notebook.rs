@@ -92,7 +92,7 @@ pub fn extract(bytes: &[u8], limits: &Limits) -> Result<Extract, DocError> {
         }
         text.truncate(n);
     }
-    Ok(Extract { format: Format::Notebook, text, unit: Unit::Line, total_units: Some(cells.len()), truncated, loss, supported: true })
+    Ok(Extract { format: Format::Notebook, text, unit: Unit::Line, total_units: Some(cells.len()), truncated: truncated || clipped > 0, loss, supported: true })
 }
 
 #[cfg(test)]

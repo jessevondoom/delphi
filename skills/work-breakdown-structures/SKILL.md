@@ -1,6 +1,6 @@
 ---
 name: work-breakdown-structures
-description: "Decompose complex, ambiguous epics into Mutually Exclusive, Collectively Exhaustive (MECE) task hierarchies. Use when scoping initiatives or planning sprint structures."
+description: "Break a large, vague project or epic into a complete hierarchy of parts that do not overlap, with what is out of scope. Use to scope an initiative or plan a sprint."
 authorized_agents:
   - orchestrator
 input_schema:
@@ -22,16 +22,17 @@ output_schema:
       description: "Structured hierarchical work breakdown structure with concrete acceptance criteria per leaf task"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Work Breakdown Structures
 
 Decompose ambiguous initiatives into structured, MECE (Mutually Exclusive, Collectively Exhaustive) task hierarchies.
 
 ## When to use
-- At the start of a mission or epic to establish clear task boundaries.
+- At the start of a project or epic to establish clear task boundaries.
 - When scope is too broad for a single specialist agent or PR.
 - When identifying parallel execution streams versus serial dependencies.
+- In everyday words: too big, break it into pieces, chunks, where do we begin, workstreams.
 
 ## Steps
 1. **Define Bounded Outcomes:** State the single primary deliverable and explicit non-goals (what will NOT be built).

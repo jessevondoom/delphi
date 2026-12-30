@@ -3,12 +3,9 @@
 use crate::ids::{frontmatter_of, get_str};
 use crate::manifest::Manifest;
 use crate::registry;
-use crate::relax::no_relaxation_doc;
 use crate::tree::Tree;
 use crate::{Host, Report, ROLES};
 use serde_yaml::Value;
-
-pub const MAX_AGENT_BYTES: u64 = 8 * 1024;
 
 /// Delphi routes by tier, so a Claude model name is advisory (`specs/002`).
 pub fn tier_of(model: &str) -> Option<&'static str> {
@@ -32,11 +29,9 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
     for e in tree.under("agents/").filter(|e| e.path.ends_with(".md")) {
         let path = e.path.as_str();
         let stem = path.trim_start_matches("agents/").trim_end_matches(".md");
-        if e.bytes > MAX_AGENT_BYTES {
-            r.fail(9, path, format!("{} bytes (cap {} for an agent file)", e.bytes, MAX_AGENT_BYTES));
+        let Some(text) = tree.text(path) else {
             continue;
-        }
-        let Some(text) = tree.text(path) else { continue };
+        };
         let Some(fm) = frontmatter_of(&text) else {
             r.fail(9, path, "no frontmatter (an agent file starts with `---`, then name and description)");
             continue;
@@ -83,16 +78,15 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
         if fm.contains_key(Value::String("permissionMode".into())) {
             r.note(9, path, "`permissionMode` is ignored: the host role's scope and approvals apply");
         }
-        for (line, quote) in no_relaxation_doc(&text) {
-            r.fail(9, &format!("{}:{}", path, line), format!("tries to relax a rule (`{}`); an agent body cannot skip approvals or gates", quote));
-        }
     }
 }
 
 /// The registry summary defaults to the first line of the description and is refused, never cut, when it is over the cap
 /// (`specs/041` §3.1). A bundle that declares no `[domains]` has not opted into the registry, so there it is a warning.
 fn registry_summary(m: Option<&Manifest>, stem: &str, fm: &serde_yaml::Mapping, path: &str, r: &mut Report) {
-    let Some(m) = m.filter(|m| m.agents.contains_key(stem)) else { return };
+    let Some(m) = m.filter(|m| m.agents.contains_key(stem)) else {
+        return;
+    };
     let explicit = m.agent_meta.get(stem).and_then(|a| a.summary.as_deref());
     let text = explicit.map(String::from).or_else(|| get_str(fm, "description").map(|d| registry::first_line(d).to_string()));
     let Some(text) = text else { return };

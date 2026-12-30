@@ -33,7 +33,7 @@ use delphi_xenia::record::{validate_record, Confidence, KindFields, TombstoneAct
 use delphi_xenia::roster::VerifiedRoster;
 use delphi_xenia::store::{classify_path, PathClass};
 pub use delphi_xenia::tier::Tier;
-use delphi_xenia::tier::{self, HiddenBy, Inputs, Outcome, Visibility, VerifiedRecord};
+use delphi_xenia::tier::{self, HiddenBy, Inputs, Outcome, VerifiedRecord, Visibility};
 use delphi_xenia::time::parse_utc;
 use delphi_xenia::walk::{Blob, Source};
 use delphi_xenia::{hash, Error, Result};
@@ -175,13 +175,17 @@ fn harvest(store: &Store, base: Option<&str>, head: &str) -> Result<Tags> {
         let parents: Vec<Option<&str>> = if c.parents.is_empty() { vec![None] } else { c.parents.iter().map(|p| Some(p.as_str())).collect() };
         for parent in parents {
             for ch in src.changes(parent, &c.id)? {
-                let Some(PathClass::Record(rp)) = classify_path(&ch.path) else { continue };
+                let Some(PathClass::Record(rp)) = classify_path(&ch.path) else {
+                    continue;
+                };
                 if !rp.kind.is_target() || !ch.exists_now || !done.insert((c.id.clone(), ch.path.clone())) {
                     continue;
                 }
                 let sidecar = rp.sidecar();
                 let blobs = src.read(&c.id, &[ch.path.clone(), sidecar], delphi_xenia::sidecar::MAX_RECORD_BYTES)?;
-                let (Some(Blob::Bytes(md)), Some(Blob::Bytes(car))) = (blobs.first(), blobs.get(1)) else { continue };
+                let (Some(Blob::Bytes(md)), Some(Blob::Bytes(car))) = (blobs.first(), blobs.get(1)) else {
+                    continue;
+                };
                 if let Ok(v) = validate_record(pinned, &ch.path, md, car, &|_| Ok(())) {
                     out.entry(v.record().id.clone()).or_default().entry(v.sidecar().kid.clone()).or_default().extend(v.record().tags.iter().cloned());
                 }
@@ -459,7 +463,9 @@ pub fn derive(store: &Store, cfg: &VerifyConfig) -> Result<Derived> {
     let mut memories = Vec::new();
     let mut bundles = Vec::new();
     for (id, st) in &computed.memories {
-        let Some(vr) = by_id.get(id.as_str()) else { continue };
+        let Some(vr) = by_id.get(id.as_str()) else {
+            continue;
+        };
         let rec = vr.record();
         // A `bundle` record is endorsed and hidden like a memory but is not a note: it is read through its own path.
         if rec.kind() != Kind::Memory {
@@ -476,7 +482,11 @@ pub fn derive(store: &Store, cfg: &VerifyConfig) -> Result<Derived> {
         let mut clean = |s: &str, multi: bool| {
             let (t, st) = sanitize_counted(s);
             stripped.merge(st);
-            if multi { t } else { t.split_whitespace().collect::<Vec<_>>().join(" ") }
+            if multi {
+                t
+            } else {
+                t.split_whitespace().collect::<Vec<_>>().join(" ")
+            }
         };
         let title = clean(&rec.title, false);
         let summary = clean(&rec.summary, false);
@@ -537,15 +547,7 @@ impl HiddenView for tier::MemoryState {
 /// record in `supersedes`; otherwise `tombstone:<id>`, `author-withdrawn` or `contested`. A record by someone else
 /// that claims to supersede this one is a display link only (X5) and is not used here. For an author-superseded
 /// record that nothing in the store claims to replace, the spec gives no spelling; `author-superseded`.
-fn superseded_by(
-    h: &HiddenBy,
-    roster: &VerifiedRoster,
-    all: &[VerifiedRecord],
-    memories: &BTreeMap<String, tier::MemoryState>,
-    outcomes: &BTreeMap<String, Outcome>,
-    rec: &delphi_xenia::record::Record,
-    signer: &str,
-) -> Option<String> {
+fn superseded_by(h: &HiddenBy, roster: &VerifiedRoster, all: &[VerifiedRecord], memories: &BTreeMap<String, tier::MemoryState>, outcomes: &BTreeMap<String, Outcome>, rec: &delphi_xenia::record::Record, signer: &str) -> Option<String> {
     let successor = || {
         all.iter()
             .filter(|r| r.record().kind() == Kind::Memory && r.record().supersedes.as_ref().is_some_and(|(sid, _)| *sid == rec.id) && same_person(roster, r.signer(), signer))

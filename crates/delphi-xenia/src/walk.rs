@@ -269,7 +269,9 @@ pub fn walk(src: &dyn Source, ctx: &Ctx, base: &str, head: &str) -> Result<Vec<F
             // Records touched in this diff: a changed sidecar re-opens its record too.
             let mut touched: BTreeSet<String> = BTreeSet::new();
             for ch in changes {
-                let Some(class) = classify_path(&ch.path) else { continue };
+                let Some(class) = classify_path(&ch.path) else {
+                    continue;
+                };
                 if ch.exists_now && ch.new_mode != 0o100644 {
                     flag(&ch.path, "non-regular-file");
                     continue;

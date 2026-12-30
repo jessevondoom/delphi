@@ -1,6 +1,6 @@
 ---
 name: assumption-stress-test
-description: "Run a pre-mortem on a plan, proposal or research: assume it failed and find the likeliest reasons and the cheapest tests of them. Use before committing."
+description: "Stress-test a plan, proposal or piece of research before committing to it: assume it failed, find the likeliest reasons and weakest assumptions, and the cheapest test of each."
 authorized_agents:
   - red-team
 input_schema:
@@ -19,7 +19,7 @@ output_schema:
       description: "Path of the pre-mortem with ranked assumptions and tests"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Assumption Stress Test
 
@@ -27,6 +27,7 @@ Imagine it is six months later and this failed. Why?
 
 ## When to use
 - Before committing to a plan, a design, or a conclusion drawn from research.
+- In everyday words: poke holes, devil's advocate, guesses, what are we missing, is this risky.
 
 ## Steps
 1. Restate the plan and the outcome it promises.
@@ -38,6 +39,8 @@ Imagine it is six months later and this failed. Why?
 
 ## Done when
 The top assumptions each have a test and an owner, and the author could answer every point or change the plan.
+
+When finalizing the review, return each reusable finding with affected `rules:` and project `paths:` when known. The root session saves it with `delphi finding save`, then runs `delphi recall record --from <pointer> --cue <plain retrieval cue>`. The lesson must stay local-only under ignored `lessons/`; do not share or bundle it. Never put the finding itself in the cue; with no durable pointer, the session records no lesson.
 
 ## Pitfalls
 - Contrarianism for its own sake: every point needs a scenario.

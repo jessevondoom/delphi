@@ -31,7 +31,7 @@ fn fx_with(caps: Caps) -> Fx {
     let remote = TestRemote::new(&tmp.path().join("host"));
     remote.write(".gitattributes", GOOD_GITATTRIBUTES.as_bytes());
     remote.write("org.toml", b"org = \"acme\"\n");
-    let store = Store::open(&home, "acme", "main", &remote.url(), true).unwrap().with_caps(caps);
+    let store = Store::open(&home, "acme", "main", &remote.url(), true).unwrap().with_caps(caps).with_config(tmp.path().join("config.toml"));
     Fx { tmp, home, remote, store }
 }
 
@@ -88,17 +88,7 @@ fn trap(dir: &Path, name: &str, sentinel: &Path) -> PathBuf {
 
 /// Git as an unhardened tool would run it against the clone: reads the clone's own configuration and hooks.
 fn plain_git(clone: &Path, home: &Path, args: &[&str]) -> std::process::Output {
-    Command::new("git")
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap())
-        .env("HOME", home)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .arg("--git-dir")
-        .arg(clone)
-        .args(args)
-        .output()
-        .unwrap()
+    Command::new("git").env_clear().env("PATH", std::env::var_os("PATH").unwrap()).env("HOME", home).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").arg("--git-dir").arg(clone).args(args).output().unwrap()
 }
 
 fn refused(r: SyncReport) -> Refused {
@@ -154,6 +144,30 @@ fn a_planted_symlink_in_place_of_the_clone_is_refused() {
 }
 
 // --- sticky state (011 tests 27 and 28, 012 test 21) ----------------------------------------------------
+
+#[test]
+fn push_review_includes_files_outside_the_sync_snapshot() {
+    let mut f = fx();
+    let head = f.remote.commit_files(&[(A, &rec(1, "one"))], "first");
+    assert_eq!(head_of(&sync(&f)), head);
+    f.store.share_approval = |preview| {
+        assert!(preview.contains(A) && preview.contains(".gitattributes") && preview.contains("org.toml"));
+        assert!(preview.contains("refs/heads/example"));
+        Err("not approved".into())
+    };
+    assert_eq!(f.store.review_push(&head, "example"), Err(super::ReviewRefusal::Denied));
+}
+
+#[test]
+fn share_7_arch_8_a_store_reads_the_one_settings_file_not_one_under_its_own_home() {
+    let f = fx();
+    let head = f.remote.commit_files(&[(A, &rec(1, "one"))], "first");
+    sync(&f);
+    let plain = Store::open(&f.home, "acme", "main", &f.remote.url(), true).unwrap();
+    assert_eq!(plain.config, crate::share_check::config_path(None));
+    fs::write(f.tmp.path().join("config.toml"), "[projects.main]\nshare = false\n").unwrap();
+    assert!(matches!(f.store.review_push(&head, "main"), Err(super::ReviewRefusal::Rule(w)) if w.contains("does not allow sharing")));
+}
 
 #[test]
 fn syncing_twice_changes_nothing() {
@@ -222,7 +236,9 @@ fn the_same_rev_with_different_bytes_is_a_swap() {
     sync(&f);
     f.remote.commit_files(&[(A, &rec(3, "swapped"))], "swap");
     match sync(&f) {
-        SyncReport::Tampering { refusals, .. } => assert_eq!(refusals, vec![Refusal::Swapped { path: A.into() }]),
+        SyncReport::Tampering { refusals, .. } => {
+            assert_eq!(refusals, vec![Refusal::Swapped { path: A.into() }])
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -262,7 +278,11 @@ fn an_immutable_roster_epoch_replaced_under_the_same_number_is_equivocation() {
 fn a_file_that_fails_verification_never_raises_a_stored_rev() {
     let f = fx();
     let classify = |p: &str, b: &[u8]| {
-        if b.starts_with(b"FORGED") { Err("bad-signature") } else { classify_by_layout(p, b, &rev_of) }
+        if b.starts_with(b"FORGED") {
+            Err("bad-signature")
+        } else {
+            classify_by_layout(p, b, &rev_of)
+        }
     };
     f.remote.commit_files(&[(B, b"FORGED\nrev: 99999\n")], "hostile file");
     match f.store.sync(&mut { classify }).unwrap() {
@@ -283,9 +303,17 @@ fn a_stored_record_replaced_by_a_file_that_no_longer_verifies_is_refused() {
     f.remote.commit_files(&[(A, &rec(1, "one"))], "a");
     sync(&f);
     f.remote.commit_files(&[(A, b"FORGED\nrev: 2\n")], "forged overwrite");
-    let mut classify = |p: &str, b: &[u8]| if b.starts_with(b"FORGED") { Err("bad-signature") } else { classify_by_layout(p, b, &rev_of) };
+    let mut classify = |p: &str, b: &[u8]| {
+        if b.starts_with(b"FORGED") {
+            Err("bad-signature")
+        } else {
+            classify_by_layout(p, b, &rev_of)
+        }
+    };
     match f.store.sync(&mut classify).unwrap() {
-        SyncReport::Tampering { refusals, .. } => assert_eq!(refusals, vec![Refusal::Invalidated { path: A.into() }]),
+        SyncReport::Tampering { refusals, .. } => {
+            assert_eq!(refusals, vec![Refusal::Invalidated { path: A.into() }])
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -539,7 +567,16 @@ fn hooks_filters_and_fsmonitor_in_the_clone_configuration_do_not_run() {
     }
     let fsmonitor = trap(&f.tmp.path().join("evil"), "fsmonitor", &sentinel);
     let mut cfg = fs::OpenOptions::new().append(true).open(f.store.paths.clone.join("config")).unwrap();
-    write!(cfg, "[core]\n\thooksPath = {}\n\tfsmonitor = {}\n[gc]\n\tauto = 1\n[filter \"evil\"]\n\tclean = touch {}\n\tsmudge = touch {}\n\tprocess = touch {}\n", hooks.display(), fsmonitor.display(), sentinel.display(), sentinel.display(), sentinel.display()).unwrap();
+    write!(
+        cfg,
+        "[core]\n\thooksPath = {}\n\tfsmonitor = {}\n[gc]\n\tauto = 1\n[filter \"evil\"]\n\tclean = touch {}\n\tsmudge = touch {}\n\tprocess = touch {}\n",
+        hooks.display(),
+        fsmonitor.display(),
+        sentinel.display(),
+        sentinel.display(),
+        sentinel.display()
+    )
+    .unwrap();
     drop(cfg);
     // Control: git used without the store's hardening does run the planted hook. Without this the
     // assertion below could pass for the wrong reason.
@@ -611,7 +648,8 @@ fn the_git_command_reads_no_configuration_but_its_own() {
     assert!(!text.contains("/evil") && !text.contains("name=evil"), "{text}");
     assert!(text.lines().all(|l| l.starts_with("command line:")), "{text}");
     let hooks = f.store.paths.empty_hooks.display().to_string();
-    for want in [format!("core.hookspath={hooks}"), "core.fsmonitor=false".into(), "core.symlinks=false".into(), "protocol.allow=never".into(), "protocol.file.allow=always".into(), "credential.helper=".into(), "core.autocrlf=false".into()] {
+    for want in [format!("core.hookspath={hooks}"), "core.fsmonitor=false".into(), "core.symlinks=false".into(), "protocol.allow=never".into(), "protocol.file.allow=always".into(), "credential.helper=".into(), "core.autocrlf=false".into()]
+    {
         assert!(text.contains(&want), "missing {want}\n{text}");
     }
     assert!(!text.contains("protocol.https.allow") && !text.contains("protocol.ext"), "only the store's transport is opened\n{text}");

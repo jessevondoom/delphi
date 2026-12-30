@@ -130,7 +130,19 @@ fn every_sync_outcome_and_the_hidden_states_have_an_entry() {
 #[test]
 fn every_freshness_state_and_the_named_stale_reasons_are_catalogued() {
     for s in [
-        "fresh", "expired", "missing", "replayed-statement", "validity-over-cap", "issued-in-future", "no-trust-base", "expires-too-far", "expires-before-issued", "nothing-accepted", "roster-invalid", "no-admin-signature", "rewrite-quorum-missing",
+        "fresh",
+        "expired",
+        "missing",
+        "replayed-statement",
+        "validity-over-cap",
+        "issued-in-future",
+        "no-trust-base",
+        "expires-too-far",
+        "expires-before-issued",
+        "nothing-accepted",
+        "roster-invalid",
+        "no-admin-signature",
+        "rewrite-quorum-missing",
     ] {
         assert!(lookup(s).is_some(), "{s}");
     }
@@ -283,7 +295,9 @@ fn the_catalog_module_has_no_io_no_clock_no_state_and_no_key_material() {
         let prod = src.split("#[cfg(test)]").next().unwrap();
         // Code lines only: the doc comments say what the module must not do.
         let code: String = prod.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-        for bad in ["std::fs", "std::net", "std::process", "Command", "std::env", "SystemTime", "Instant", "tokio", "reqwest", "Identity", "xenia_store", "xenia_status", "xenia_sync", "xenia_publish", "xenia_admin", "Store", "rusqlite", "File::"] {
+        for bad in
+            ["std::fs", "std::net", "std::process", "Command", "std::env", "SystemTime", "Instant", "tokio", "reqwest", "Identity", "xenia_store", "xenia_status", "xenia_sync", "xenia_publish", "xenia_admin", "Store", "rusqlite", "File::"]
+        {
             assert!(!code.contains(bad), "{name} uses `{bad}`: the help catalog must be pure");
         }
     }
@@ -293,7 +307,7 @@ fn the_catalog_module_has_no_io_no_clock_no_state_and_no_key_material() {
 
 #[test]
 fn the_operator_guide_is_generated_from_the_catalog_and_the_topics() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guides/xenia-operator.md");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("copied-root/docs/guides/xenia-operator.md");
     let want = guide_markdown();
     if std::env::var("DELPHI_REGEN_DOCS").as_deref() == Ok("1") {
         std::fs::write(&path, &want).unwrap();

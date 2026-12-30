@@ -46,7 +46,9 @@ pub fn console_admin_enabled(home: &Path) -> bool {
         Ok(m) if m.file_type().is_file() && m.len() < 16 * 1024 => {}
         _ => return false,
     }
-    let Ok(text) = std::fs::read_to_string(&p) else { return false };
+    let Ok(text) = std::fs::read_to_string(&p) else {
+        return false;
+    };
     toml::from_str::<toml::Value>(&text).ok().and_then(|v| v.get("xenia")?.get("console_admin")?.as_bool()).unwrap_or(false)
 }
 
@@ -99,7 +101,9 @@ pub fn classify(base: &Epoch, cand: &Epoch, min_admins: usize) -> Result<(), Ter
         }
     }
     for m in &cand.members {
-        let Some(b) = base.members.iter().find(|b| b.did == m.did) else { continue };
+        let Some(b) = base.members.iter().find(|b| b.did == m.did) else {
+            continue;
+        };
         if (b.status == Status::Active && m.status == Status::Retired) || (b.successor.is_none() && m.successor.is_some()) {
             return Err(TerminalOnly::Rotation);
         }
@@ -121,7 +125,9 @@ pub fn classify(base: &Epoch, cand: &Epoch, min_admins: usize) -> Result<(), Ter
 /// what to do next.
 pub fn message(slug: &str) -> &'static str {
     match slug {
-        "switch-off" => "Console admin signing is switched off. To allow it, create $DELPHI_HOME/operator/xenia.toml containing `[xenia]` and `console_admin = true` (only you can edit that file). Until then run this in a terminal: {command}",
+        "switch-off" => {
+            "Console admin signing is switched off. To allow it, create $DELPHI_HOME/operator/xenia.toml containing `[xenia]` and `console_admin = true` (only you can edit that file). Until then run this in a terminal: {command}"
+        }
         "terminal-admin" => "This change adds, removes or changes an admin, so it can only be signed in a terminal, where you type the code yourself. Run: {command}",
         "terminal-admin-key" => "This adds a key for a person who is already an admin, which gives that person a second signing key. That can only be signed in a terminal. Run: {command}",
         "terminal-rotation" => "A key rotation can only be signed in a terminal. Run: {command}",
@@ -289,7 +295,9 @@ impl Pending {
             match self.done.recv() {
                 Ok(Msg::Done(r)) => return *r,
                 Ok(Msg::Preview(_)) => continue,
-                Err(_) => return Err(ConsoleError::Admin(AdminError::Io("the signing thread ended without a result".into()))),
+                Err(_) => {
+                    return Err(ConsoleError::Admin(AdminError::Io("the signing thread ended without a result".into())));
+                }
             }
         }
     }
@@ -386,7 +394,12 @@ pub fn card(kind: &Kind, p: &AdminPreview) -> String {
     for r in &p.reminders {
         o.push_str(&format!("\nNote {}: {}\n", r.slug(), r.text()));
     }
-    o.push_str(&format!("\nApproval code: {}   (covers every byte above)\nTo sign: the code, the number `{}`, and {}\n", code(p), confirm_word(kind), if p.flags.is_empty() { "no flags to name".to_string() } else { format!("the flag names: {}", p.flags.iter().map(|f| f.slug()).collect::<Vec<_>>().join(", ")) }));
+    o.push_str(&format!(
+        "\nApproval code: {}   (covers every byte above)\nTo sign: the code, the number `{}`, and {}\n",
+        code(p),
+        confirm_word(kind),
+        if p.flags.is_empty() { "no flags to name".to_string() } else { format!("the flag names: {}", p.flags.iter().map(|f| f.slug()).collect::<Vec<_>>().join(", ")) }
+    ));
     o
 }
 

@@ -1,6 +1,6 @@
 ---
 name: spec-premortem
-description: "Assume the design has shipped and failed, then list the most likely causes, their early signs and what the spec changes now. Use on a draft spec before it goes to review or ratification."
+description: "Assume a designed feature has shipped and failed, then list the most likely causes, their early signs and what the spec changes now. Use on a draft spec before review or approval."
 authorized_agents:
   - architect
 input_schema:
@@ -23,20 +23,21 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
-  - write:missions
+  - write:project
 ---
 # Spec Premortem
 
 Asking "what could go wrong?" invites reassurance. A premortem starts from the other end: the design was built as specified, and it failed. The work is to explain why, while the spec can still change.
 
-The premortem is a known practice from decision research. What is written here was taken from secondary summaries, not from the primary work. Until the operator ratifies primary sources (spec 124, OD-3), cite no author as an authority for it, and make no claim about how much it improves outcomes.
+The premortem is a known practice from decision research. What is written here was taken from secondary summaries, not from the primary work. Until you have read a primary source, cite no author as an authority for it, and make no claim about how much it improves outcomes.
 
-This is the author's own check. It does not replace Red-Team's review and does not count as an independent one.
+This is the author's own check. It does not replace a review by someone else and does not count as an independent one.
 
 ## When to use
 - A draft spec is complete and about to be handed to review or to the operator.
 - A design carries a one-way decision (see `adr-authoring`).
 - Not on a half-written spec: there is nothing definite to fail yet. Not as a reason to delay a small, reversible change.
+- In everyday words: red team this spec, the feature flopped, why would this design fail, before we start building.
 
 ## Steps
 1. Fix the frame in one sentence: "It is <horizon> after this shipped as written, and it has failed." Say what failure means here: unused, wrong, unsafe, too slow, too costly in tokens, or abandoned half-built.

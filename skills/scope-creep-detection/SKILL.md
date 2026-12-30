@@ -1,6 +1,6 @@
 ---
 name: scope-creep-detection
-description: "Flag changes that go beyond the approved spec: unrequested files, features, dependencies or refactors. Use on every spec and PR before approval."
+description: "Flag changes that go beyond what was asked or approved: extra files, features, dependencies or refactors. Use on a spec, a diff or a pull request before approval."
 authorized_agents:
   - strategist
 input_schema:
@@ -22,7 +22,7 @@ output_schema:
       description: "In-scope and out-of-scope items with evidence"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Scope Creep Detection
 
@@ -30,6 +30,7 @@ Good ideas outside the spec are still outside the spec.
 
 ## When to use
 - Before approving a spec for build, and again before merging the PR that implements it.
+- In everyday words: more than we asked for, extra, unrelated changes, getting too big, unrequested.
 
 ## Steps
 1. Extract the in-scope list from the spec: its goals and acceptance criteria. Extract the non-goals too.
@@ -48,6 +49,8 @@ Good ideas outside the spec are still outside the spec.
 
 ## Done when
 Every out-of-scope item is listed with its location and a disposition, and the in-scope remainder maps to the criteria.
+
+When finalizing the review, return each reusable finding with affected `rules:` and project `paths:` when known. The root session saves it with `delphi finding save`, then runs `delphi recall record --from <pointer> --cue <plain retrieval cue>`. The lesson must stay local-only under ignored `lessons/`; do not share or bundle it. Never put the finding itself in the cue; with no durable pointer, the session records no lesson.
 
 ## Pitfalls
 - Letting a refactor ride along because it is "small".

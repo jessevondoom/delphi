@@ -10,6 +10,8 @@
 
 pub mod admin;
 pub mod bundle_sig;
+#[cfg(test)]
+mod bundle_tests;
 pub mod did;
 pub mod freshness;
 pub mod frontmatter;
@@ -17,27 +19,26 @@ pub mod hash;
 pub mod identity;
 pub mod layout;
 pub mod limits;
+pub mod pins;
 pub mod pointer;
 pub mod record;
 pub mod redaction;
-pub mod serialize;
-pub mod pins;
 pub mod release_sig;
 pub mod roster;
+pub mod serialize;
 pub mod sidecar;
+pub mod sig;
 pub mod sticky;
 pub mod store;
-pub mod sig;
-pub mod tier;
+pub mod team_sig;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testkit;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testkit_records;
+pub mod tier;
 pub mod time;
 pub mod ulid;
 pub mod walk;
-#[cfg(test)]
-mod bundle_tests;
 
 use std::fmt;
 

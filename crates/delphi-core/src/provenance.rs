@@ -433,12 +433,7 @@ pub fn is_gated_path(logical: &str) -> bool {
         l = rest.split_once('/').map(|(_, r)| r).unwrap_or("");
     }
     let l = l.trim_start_matches("./");
-    l == "context/heuristics.md"
-        || l == "review.md"
-        || l == "governance.md"
-        || (l.starts_with("memory/agents/") && l.ends_with("/lessons.md"))
-        || l.starts_with("agents/")
-        || l.starts_with("skills/")
+    l == "context/heuristics.md" || l == "review.md" || l == "governance.md" || (l.starts_with("memory/agents/") && l.ends_with("/lessons.md")) || l.starts_with("agents/") || l.starts_with("skills/")
 }
 
 #[derive(Debug, PartialEq, Eq)]

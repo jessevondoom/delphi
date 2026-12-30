@@ -46,8 +46,33 @@ pub const COMPONENTS: &[&str] = &["cli", "daemon", "engine", "harness", "provide
 
 /// The only context keys a record keeps. Anything else is dropped, whoever passes it.
 pub const CONTEXT_KEYS: &[&str] = &[
-    "mission", "task", "span", "command", "args_shape", "exit_code", "harness", "provider", "status", "duration_ms", "tool", "method", "kind",
-    "model", "role", "attempt", "stderr_tail", "error_type", "reason", "from", "to", "retry_after_s", "bytes", "count", "store", "phase", "view",
+    "mission",
+    "task",
+    "span",
+    "command",
+    "args_shape",
+    "exit_code",
+    "harness",
+    "provider",
+    "status",
+    "duration_ms",
+    "tool",
+    "method",
+    "kind",
+    "model",
+    "role",
+    "attempt",
+    "stderr_tail",
+    "error_type",
+    "reason",
+    "from",
+    "to",
+    "retry_after_s",
+    "bytes",
+    "count",
+    "store",
+    "phase",
+    "view",
     // `tool_failed`'s argument NAMES (spec 039, amended 2026-11-07); never a value. Missing until 2026-11-21, so it was dropped.
     "arg_keys",
 ];
@@ -172,8 +197,7 @@ pub fn register_secret(literal: &str) {
 }
 
 fn is_bad_char(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2028}' | '\u{2029}' | '\u{2060}'..='\u{2069}' | '\u{061C}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}')
+    c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2028}' | '\u{2029}' | '\u{2060}'..='\u{2069}' | '\u{061C}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}')
 }
 
 /// Control, bidi and zero-width characters out (newlines become the two characters `\n`); at most `max` characters out.
@@ -218,10 +242,17 @@ pub fn sanitize(input: &str, max: usize, home: Option<&Path>) -> String {
     s = r.did.replace_all(&s, "[DID]").into_owned();
     s = r.email.replace_all(&s, "[EMAIL]").into_owned();
     s = r.hex.replace_all(&s, "[HEX]").into_owned();
-    s = r.blob.replace_all(&s, |c: &regex::Captures| {
-        let m = &c[0];
-        if m.chars().any(|x| x.is_ascii_digit()) && m.chars().any(|x| x.is_ascii_alphabetic()) { "[BLOB]".to_string() } else { m.to_string() }
-    }).into_owned();
+    s = r
+        .blob
+        .replace_all(&s, |c: &regex::Captures| {
+            let m = &c[0];
+            if m.chars().any(|x| x.is_ascii_digit()) && m.chars().any(|x| x.is_ascii_alphabetic()) {
+                "[BLOB]".to_string()
+            } else {
+                m.to_string()
+            }
+        })
+        .into_owned();
     if let Some(h) = home {
         let hs = h.to_string_lossy();
         if hs.len() > 1 {

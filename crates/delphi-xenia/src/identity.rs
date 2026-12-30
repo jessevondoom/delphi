@@ -73,7 +73,9 @@ impl Identity {
     pub fn load(path: &Path) -> Result<Identity> {
         let meta = match fs::symlink_metadata(path) {
             Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Error::Key("no key file")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(Error::Key("no key file"));
+            }
             Err(e) => return Err(Error::Io(e.to_string())),
         };
         if !meta.file_type().is_file() {

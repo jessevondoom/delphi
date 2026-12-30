@@ -166,9 +166,7 @@ fn tounicode_maps_a_simple_font_and_a_cid_font() {
 
     let cid_map = b"1 begincodespacerange <0000> <FFFF> endcodespacerange 2 beginbfchar <0001> <0048> <0002> <0069> endbfchar";
     let mut b = one_page(b"BT /F1 12 Tf <00010002> Tj ET", "");
-    b.obj(5, "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /DescendantFonts [7 0 R] /ToUnicode 6 0 R >>")
-        .stream(6, "", cid_map)
-        .obj(7, "<< /Type /Font /Subtype /CIDFontType2 /DW 600 /W [1 [500 700]] >>");
+    b.obj(5, "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /DescendantFonts [7 0 R] /ToUnicode 6 0 R >>").stream(6, "", cid_map).obj(7, "<< /Type /Font /Subtype /CIDFontType2 /DW 600 /W [1 [500 700]] >>");
     let e = read(&b.build(), Request::default()).unwrap();
     assert!(e.text.contains("\nHi\n"), "{}", e.text);
     // The same font without a Unicode map: nothing is guessed, and the report says so.
@@ -207,11 +205,35 @@ fn pages_are_ordered_paged_and_image_only_pages_are_reported() {
     assert!(read(&three_pages(), Request { start: Some(9), ..Request::default() }).unwrap_err().0.contains("3 pages"));
 }
 
+/// LIB-25: whoever reads the text has not read the whole document.
+#[test]
+fn a_pdf_with_a_page_that_was_not_read_is_truncated() {
+    let plain = one_page(b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET", "");
+    assert!(!read(&plain.build(), Request::default()).unwrap().truncated);
+    assert!(read(&three_pages(), Request::default()).unwrap().truncated, "a page with no text layer");
+    let refused = one_page(&zlib(&vec![b' '; 40 << 20]), "/Filter /FlateDecode");
+    assert!(read(&refused.build(), Request::default()).unwrap().truncated, "a page that could not be decoded");
+    let mut unmapped = one_page(b"BT /F1 12 Tf 72 700 Td (Hello) Tj /F2 12 Tf <00010002> Tj ET", "");
+    unmapped.objs.retain(|(n, _)| *n != 3);
+    unmapped
+        .obj(3, "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>")
+        .obj(6, "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /DescendantFonts [7 0 R] >>")
+        .obj(7, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>");
+    let e = read(&unmapped.build(), Request::default()).unwrap();
+    assert!(e.truncated && e.loss.iter().any(|l| l.contains("no Unicode map")), "{:?}", e.loss);
+    let few = Limits { max_output: 1, ..Limits::default() };
+    let e = extract(&plain.build(), "t.pdf", &Request::default(), &few).unwrap();
+    assert!(e.truncated && e.loss.iter().any(|l| l.contains("size limit")), "a page at a limit: {:?}", e.loss);
+}
+
 #[test]
 fn form_xobjects_are_read_and_a_self_referencing_form_ends() {
     let mut b = one_page(b"/Fm1 Do", "");
-    b.obj(3, "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Fm1 6 0 R >> >> /Contents 4 0 R >>")
-        .stream(6, "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Matrix [1 0 0 1 10 20] /Resources << /Font << /F1 5 0 R >> /XObject << /Fm1 6 0 R >> >>", b"BT /F1 12 Tf (In a form) Tj ET /Fm1 Do");
+    b.obj(3, "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Fm1 6 0 R >> >> /Contents 4 0 R >>").stream(
+        6,
+        "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Matrix [1 0 0 1 10 20] /Resources << /Font << /F1 5 0 R >> /XObject << /Fm1 6 0 R >> >>",
+        b"BT /F1 12 Tf (In a form) Tj ET /Fm1 Do",
+    );
     let e = read(&b.build(), Request::default()).unwrap();
     assert!(e.text.contains("In a form"), "{}", e.text);
     assert_eq!(e.text.matches("In a form").count(), 1, "the cycle is cut");
@@ -406,4 +428,39 @@ fn pdf_syntax_junk_never_panics() {
         }
         let _ = crate::pdftext::extract(&f, &Request::default(), &Limits::default());
     }
+}
+
+/// CAP-12: a blank page is all there; one that draws what may be letters is not.
+#[test]
+fn a_blank_page_is_no_loss_and_a_drawn_one_is() {
+    for (page, cut) in [(&b""[..], false), (b"q 1 1 1 rg 0 0 612 792 re f Q", false), (b"72 700 m 80 710 90 710 98 700 c f", true), (b"q /Gone Do Q", true), (b"q 100 0 0 100 0 0 cm /Im1 Do Q", true)] {
+        let mut b = B::default();
+        b.obj(1, "<< /Type /Catalog /Pages 2 0 R >>")
+            .obj(2, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /Resources << /Font << /F1 9 0 R >> /XObject << /Im1 10 0 R >> >> >>")
+            .obj(3, "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>")
+            .obj(4, "<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>")
+            .stream(6, "", b"BT /F1 12 Tf 72 700 Td (First page) Tj ET")
+            .stream(7, "", page)
+            .obj(9, FONT)
+            .stream(10, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", b"\x00");
+        let e = read(&b.build(), Request::default()).unwrap();
+        assert_eq!((e.truncated, e.loss.iter().any(|l| l.contains("no text layer"))), (cut, cut), "{}: {:?}", String::from_utf8_lossy(page), e.loss);
+    }
+}
+
+/// CAP-12: a form nested deeper than the reader goes is left unread, and that is said.
+#[test]
+fn a_form_nested_too_deep_to_be_read_is_a_loss() {
+    let mut b = B::default();
+    b.obj(1, "<< /Type /Catalog /Pages 2 0 R >>").obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>").obj(3, "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Fm1 6 0 R >> >> /Contents 4 0 R >>").stream(4, "", b"/Fm1 Do").obj(5, FONT);
+    for n in 6..=9u32 {
+        let (extra, body) = if n < 9 {
+            (format!("/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /XObject << /Fm{} {} 0 R >> >>", n - 4, n + 1), format!("/Fm{} Do", n - 4).into_bytes())
+        } else {
+            ("/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /Font << /F1 5 0 R >> >>".into(), b"BT /F1 12 Tf (Too deep) Tj ET".to_vec())
+        };
+        b.stream(n, &extra, &body);
+    }
+    let e = read(&b.build(), Request::default()).unwrap();
+    assert!(!e.text.contains("Too deep") && e.truncated && e.loss.iter().any(|l| l.contains("no text layer")), "{:?} {}", e.loss, e.text);
 }

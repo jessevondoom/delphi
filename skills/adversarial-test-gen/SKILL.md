@@ -1,6 +1,6 @@
 ---
 name: adversarial-test-gen
-description: "Generate boundary, malformed-input, concurrency and fault-injection tests that try to break a change, and report which ones do. Use after the happy path passes."
+description: "Try to break a change with hostile tests: boundary values, malformed input, concurrency and injected faults. Reports which ones fail. Use after the happy path passes."
 authorized_agents:
   - red-team
 input_schema:
@@ -31,6 +31,7 @@ The author tested what they expected. Test what they did not.
 
 ## When to use
 - A change has its happy-path tests and needs a hostile pass, especially parsers, file handling, permissions and concurrency.
+- In everyday words: nasty, weird or bad input; break it, stress it, edge cases, fuzz.
 
 ## Steps
 1. Read the contract and list its promises. Each promise is a target.

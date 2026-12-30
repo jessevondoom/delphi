@@ -156,7 +156,9 @@ impl Copier<'_> {
                 self.skip("names outside ^[A-Za-z0-9._-]{1,64}$", &here);
                 continue;
             }
-            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
             let ft = meta.file_type();
             if ft.is_symlink() {
                 self.skip("symbolic links", &here);
@@ -219,9 +221,15 @@ fn binary_ok(path: &str) -> bool {
 /// is, and step 9 refuses it.
 fn with_roles(text: &str, roles: &[String]) -> String {
     use serde_yaml::{Mapping, Value};
-    let Some(rest) = text.strip_prefix("---\n") else { return text.to_string() };
-    let Some(end) = rest.find("\n---\n") else { return text.to_string() };
-    let Ok(Value::Mapping(mut fm)) = serde_yaml::from_str::<Value>(&rest[..end]) else { return text.to_string() };
+    let Some(rest) = text.strip_prefix("---\n") else {
+        return text.to_string();
+    };
+    let Some(end) = rest.find("\n---\n") else {
+        return text.to_string();
+    };
+    let Ok(Value::Mapping(mut fm)) = serde_yaml::from_str::<Value>(&rest[..end]) else {
+        return text.to_string();
+    };
     let body = &rest[end + 5..];
     let key = |k: &str| Value::String(k.into());
     let mut meta: Mapping = fm.get(key("metadata")).and_then(|m| m.as_mapping()).cloned().unwrap_or_default();
@@ -451,7 +459,9 @@ fn copy_all(src: &Path, cp: &mut Copier, rows: &mut Vec<Row>, notes: &mut Vec<St
             names.sort();
             for n in names {
                 let path = agents_dir.join(&n);
-                let Ok(am) = fs::symlink_metadata(&path) else { continue };
+                let Ok(am) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
                 let rel = format!("agents/{}", n);
                 if am.is_dir() {
                     cp.skip("agents in subfolders (a bundle agent is agents/<name>.md)", &rel);

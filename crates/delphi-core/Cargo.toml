@@ -11,6 +11,7 @@ publish = false
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 regex = "1.9"
+percent-encoding = "2.3"
 base64 = "0.22"
 libc = "0.2"
 unicode-normalization = "0.1"

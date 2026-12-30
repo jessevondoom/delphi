@@ -1,0 +1,25 @@
+{"type": "session.start", "data": {"selectedModel": "gpt-6.2-sol", "copilotVersion": "1.0.129"}}
+{"type": "assistant.turn_start", "data": {"turnId": "0"}}
+{"type": "model.call_start", "data": {"turnId": "0", "model": "gpt-6.2-sol"}}
+{"type": "model.call_finished", "data": {"turnId": "0", "outcome": "success"}}
+{"type": "assistant.message", "data": {"model": "gpt-6.2-sol", "providerId": "copilot", "content": "", "toolRequests": [{"name": "glob", "type": "function", "toolTitle": "Finding files"}, {"name": "view", "type": "function", "toolTitle": "Viewing file"}], "outputTokens": 91, "turnId": "0"}}
+{"type": "model.call_final_result", "data": {"model": "gpt-6.2-sol", "isByok": false, "result": "success"}}
+{"type": "tool.execution_complete", "data": {"success": true, "model": "gpt-6.2-sol", "result": {"content": "the text of a file"}}}
+{"type": "tool.execution_complete", "data": {"success": true, "model": "gpt-6.2-sol", "result": {"content": "the text of a file"}}}
+{"type": "assistant.turn_end", "data": {"turnId": "0"}}
+{"type": "assistant.turn_start", "data": {"turnId": "1"}}
+{"type": "model.call_start", "data": {"turnId": "1", "model": "gpt-6.2-sol"}}
+{"type": "model.call_finished", "data": {"turnId": "1", "outcome": "success"}}
+{"type": "assistant.message", "data": {"model": "gpt-6.2-sol", "providerId": "copilot", "content": "", "toolRequests": [{"name": "view", "type": "function", "toolTitle": "Viewing file"}], "outputTokens": 69, "turnId": "1"}}
+{"type": "model.call_final_result", "data": {"model": "gpt-6.2-sol", "isByok": false, "result": "success"}}
+{"type": "tool.execution_complete", "data": {"success": true, "model": "gpt-6.2-sol", "result": {"content": "the text of a file"}}}
+{"type": "assistant.turn_end", "data": {"turnId": "1"}}
+{"type": "assistant.turn_start", "data": {"turnId": "2"}}
+{"type": "model.call_start", "data": {"turnId": "2", "model": "gpt-6.2-sol"}}
+{"type": "model.call_finished", "data": {"turnId": "2", "outcome": "success"}}
+{"type": "assistant.message", "data": {"model": "gpt-6.2-sol", "providerId": "copilot", "content": "- **High-water timing (“High water at the quay comes on average 74 minutes after…”):** The report gives **47 minutes**, not 74. It gives an average lag, but no measure of how much it varies, so it does not establish that the Marrow Head tables alone are enough to set a timetable.\n- **Year-round service (“We advise the company to run the stop…”):** The report does not establish that year-round operation is safe. The gauge record runs from 3 March to 29 November, with 11 missing days in July, and the office did not measure currents. The **5.2-metre reading on 14 October** is supported as the highest recorded reading, not necessarily the highest water level reached that year.\n- **Cancellation rule (“…cancel it on any day when the forecast is above 4.6 metres”):** The office advises against **berthing when the quay reading is above 4.6 metres**. It does not assess forecast reliability or recommend cancelling service for an entire day.", "toolRequests": [], "phase": "final_answer", "outputTokens": 255, "turnId": "2"}}
+{"type": "model.call_final_result", "data": {"model": "gpt-6.2-sol", "isByok": false, "result": "success"}}
+{"type": "assistant.turn_end", "data": {"turnId": "2"}}
+{"type": "session.usage_checkpoint", "data": {"totalPremiumRequests": 1}}
+{"type": "assistant.idle", "data": {}}
+{"type": "result", "exitCode": 0, "usage": {"premiumRequests": 1, "totalApiDurationMs": 7129}}

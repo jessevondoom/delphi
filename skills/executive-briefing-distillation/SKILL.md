@@ -1,6 +1,6 @@
 ---
 name: executive-briefing-distillation
-description: "Distill complex operational context, incidents, and multi-channel communications into top-down BLUF briefings and binary decision cards. Use when packaging daily briefs or unblocking decisions."
+description: "Prepare a very short briefing for a busy leader, such as before a meeting: the bottom line first, three findings, and the decision to make with its options. Use for daily briefs and incidents."
 authorized_agents:
   - assistant
 input_schema:
@@ -19,16 +19,17 @@ output_schema:
       description: "Structured briefing adhering to BLUF and the Minto Pyramid Principle"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # Executive Briefing Distillation
 
 Synthesize complex context into high-signal executive briefings adhering to the BLUF (Bottom Line Up Front) doctrine and Minto Pyramid Principle.
 
 ## When to use
-- Preparing daily operational standup briefs or weekly mission summaries.
-- Packaging critical incidents or trade-offs for rapid operator decisions.
+- Preparing daily operational standup briefs or weekly summaries.
+- Packaging critical incidents or trade-offs for a quick decision by the operator.
 - Synthesizing sprawling cross-channel updates into minimal-friction actionable digests.
+- In everyday words: boss, CEO, board, one page only, two minutes, short version, boil it down.
 
 ## Steps
 1. **Extract the Core Insight:** Identify the single most important development or required decision.
@@ -38,8 +39,8 @@ Synthesize complex context into high-signal executive briefings adhering to the 
 
 ## Output format
 - **BLUF:** 1-sentence bottom line.
-- **Key Findings:** 3 structured bullet points.
-- **Action Required:** Concrete operator choice.
+- **Key Findings:** 3 structured bullet points, each with its source pointer in the material.
+- **Action Required:** Option A vs. Option B, each with its trade-off, as a single-word operator choice.
 
 ## Done when
 The first sentence is the bottom line, every finding points at where in the material it came from, and the choice offered is one the operator can answer with a single word.

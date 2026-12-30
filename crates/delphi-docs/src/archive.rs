@@ -71,7 +71,11 @@ pub fn human(n: u64) -> String {
         v /= 1024.0;
         i += 1;
     }
-    if i == 0 { format!("{} B", n) } else { format!("{:.1} {}", v, U[i]) }
+    if i == 0 {
+        format!("{} B", n)
+    } else {
+        format!("{:.1} {}", v, U[i])
+    }
 }
 
 /// Find a member: an exact name, or `#N`. The first exact match wins; `#N` reaches duplicates.

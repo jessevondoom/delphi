@@ -1,27 +1,24 @@
-# Handoff envelope (specs/001 §4). Check with: delphi check handoff <this file>
+# Handoff envelope.
 # Keep it under about 2,000 tokens. Point at files; never paste them.
 handoff_id: "ho_YYYYMMDD_0001"
-mission_id: "YYYY-MM-DD-short-name"
-parent_span_id: "sp_orchestrator_01"
 caller_agent: "orchestrator"
 target_agent: "builder"
 
 # What is wanted, and why, in a few sentences.
 objective: "Produce <artifact> so that <reason>."
-implements_spec: "specs/NNN-name.md"
+implements_spec: "path/to/the-spec.md"
 
-# Smallest line ranges that answer the need. blake3 is the hash of that slice.
+# Smallest line ranges that answer the need.
 context_pointers:
-  - uri: "specs/NNN-name.md#L10-L40"
+  - uri: "path/to/the-spec.md#L10-L40"
     heading: "2.1 The relevant section"
-    blake3: "<slice hash>"
     reason: "The invariant this task must preserve."
 
 constraints:
-  - "Rules that cannot be violated (cite the spec section or REVIEW.md rule)."
+  - "Rules that cannot be violated (cite the spec section or review rule)."
 
-# What finished looks like (specs/082 §5). One to eight checkable items; kind is
-# command | file_exists | artifact_field | operator_judgment. Nothing here is run by the check.
+# What finished looks like. One to eight checkable items; kind is
+# command | file_exists | artifact_field | operator_judgment.
 done_when:
   - kind: "file_exists"
     value: "path/of/the/artifact.md"
@@ -30,7 +27,7 @@ stop_when: "Stop and report what is blocking you; do not guess."
 
 expected_output:
   artifact_type: "git-branch-and-test-report"
-  required_fields: ["worktree_branch", "commit_sha", "test_summary", "spec_drift_detected"]
+  required_fields: ["worktree_branch", "commit_sha", "test_summary", "deviations"]
 
 # Class is fast | workhorse | frontier. Never write model IDs or endpoints here.
 routing_directive:

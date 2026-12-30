@@ -12,7 +12,7 @@ The reasons in order of importance. Each points at its evidence (`path#L10-L20`)
 - **Unknown:** open questions, and what would answer them.
 
 ## Caveats carried from the sources
-Warnings, Red-Team objections and Minority Report points, in their authors' words.
+Warnings, objections and dissent, in their authors' words.
 
 ## Next steps
 Who does what, and by when.

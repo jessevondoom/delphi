@@ -27,7 +27,11 @@ impl Say {
 impl AdminApprover for Say {
     fn decide(&mut self, p: &AdminPreview) -> AdminDecision {
         self.seen.push(p.clone());
-        if self.yes { AdminDecision::Approve(p.approve(self.ack)) } else { AdminDecision::Deny }
+        if self.yes {
+            AdminDecision::Approve(p.approve(self.ack))
+        } else {
+            AdminDecision::Deny
+        }
     }
 }
 
@@ -231,7 +235,9 @@ fn a_publish_that_lost_the_race_is_already_there_only_if_both_statement_files_ar
     // carol prepares and signs her publish, but bob's identical publish lands first.
     let carol = w.id("carol");
     let prepared = w.admin(&w.carol).prepare_rewrite_publish(&carol, &id).unwrap();
-    let AdminDecision::Approve(approval) = Say::yes().decide(prepared.preview()) else { panic!("denied") };
+    let AdminDecision::Approve(approval) = Say::yes().decide(prepared.preview()) else {
+        panic!("denied")
+    };
     let signed = prepared.sign(&approval, &carol).unwrap();
     w.admin(&w.bob).rewrite_publish(&w.id("bob"), &id, &mut Say::yes()).unwrap();
     // Control: both files are on the host exactly as carol meant them, so there is nothing left to do.

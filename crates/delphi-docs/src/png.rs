@@ -35,7 +35,19 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 
 fn text_chunk(out: &mut Vec<u8>, key: &str, value: &str) {
     // tEXt is Latin-1; anything else becomes `?`, and control characters become spaces
-    let latin = |s: &str| -> Vec<u8> { s.chars().map(|c| if c.is_control() { b' ' } else if (c as u32) < 256 { c as u8 } else { b'?' }).collect() };
+    let latin = |s: &str| -> Vec<u8> {
+        s.chars()
+            .map(|c| {
+                if c.is_control() {
+                    b' '
+                } else if (c as u32) < 256 {
+                    c as u8
+                } else {
+                    b'?'
+                }
+            })
+            .collect()
+    };
     let mut data = latin(key);
     data.push(0);
     data.extend(latin(value).into_iter().take(1000));
@@ -143,7 +155,7 @@ pub fn decode(b: &[u8]) -> Result<Image, DocError> {
     };
     let bits = channels * depth;
     let bpp = bits.div_ceil(8); // filter distance in bytes
-    // the passes: (x start, y start, x step, y step); a plain image is one pass over everything
+                                // the passes: (x start, y start, x step, y step); a plain image is one pass over everything
     const ADAM7: [(usize, usize, usize, usize); 7] = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
     let passes: &[(usize, usize, usize, usize)] = if interlaced { &ADAM7 } else { &[(0, 0, 1, 1)] };
     let dims: Vec<(usize, usize)> = passes.iter().map(|&(x0, y0, dx, dy)| (w.saturating_sub(x0).div_ceil(dx), h.saturating_sub(y0).div_ceil(dy))).collect();
@@ -164,7 +176,13 @@ pub fn decode(b: &[u8]) -> Result<Image, DocError> {
             }
         }
     };
-    let scale = |v: u16| -> u8 { if depth >= 8 { v as u8 } else { (v * 255 / ((1 << depth) - 1)) as u8 } };
+    let scale = |v: u16| -> u8 {
+        if depth >= 8 {
+            v as u8
+        } else {
+            (v * 255 / ((1 << depth) - 1)) as u8
+        }
+    };
     let mut rgba = vec![0u8; w * h * 4];
     let mut at = 0;
     for (pass, &(pw, ph)) in dims.iter().enumerate() {

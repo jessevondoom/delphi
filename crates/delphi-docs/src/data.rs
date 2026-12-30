@@ -194,12 +194,10 @@ fn at<'a>(root: &'a Node, path: &str) -> Result<&'a Node, DocError> {
                 let keys: Vec<&str> = m.iter().take(20).map(|(k, _)| k.as_str()).collect();
                 DocError(format!("no key `{}` at `{}`; keys here: {}", seg, walked, keys.join(", ")))
             })?,
-            Node::Arr(a) => seg
-                .parse::<usize>()
-                .ok()
-                .and_then(|i| a.get(i))
-                .ok_or_else(|| DocError(format!("`{}` is not an index into the {}-item array at `{}`", seg, a.len(), walked)))?,
-            other => return Err(DocError(format!("`{}` is a {}; it has nothing at `{}`", walked, kind(other), seg))),
+            Node::Arr(a) => seg.parse::<usize>().ok().and_then(|i| a.get(i)).ok_or_else(|| DocError(format!("`{}` is not an index into the {}-item array at `{}`", seg, a.len(), walked)))?,
+            other => {
+                return Err(DocError(format!("`{}` is a {}; it has nothing at `{}`", walked, kind(other), seg)));
+            }
         };
         walked.push_str(&format!(".{}", seg));
     }
@@ -240,6 +238,7 @@ pub fn extract(bytes: &[u8], format: Format, req: &Request, limits: &Limits) -> 
     let small = full.len() <= SMALL;
     let mut out;
     let mut loss = vec![];
+    let mut outlined = false;
     if small && (format == Format::Json || req.member.is_some()) {
         out = format!("{}{}, shown in full as JSON\n{}", name, label, full);
     } else if small {
@@ -252,6 +251,7 @@ pub fn extract(bytes: &[u8], format: Format, req: &Request, limits: &Limits) -> 
         let mut budget = limits.max_output / 60;
         outline(node, "", 0, &mut lines, &mut budget);
         out = format!("{}{}: {} bytes, {}. Outline (pass `member`, a path such as `users.0.name`, to read part of it):\n{}", name, label, bytes.len(), kind(node), lines.join("\n"));
+        outlined = true;
         loss.push("large file shown as an outline: strings cut at 80 characters, arrays show their first 2 items".to_string());
     }
     if format == Format::Json || format == Format::Toml {
@@ -268,7 +268,7 @@ pub fn extract(bytes: &[u8], format: Format, req: &Request, limits: &Limits) -> 
         }
         out.truncate(n);
     }
-    Ok(Extract { format, text: out, unit: Unit::Line, total_units: None, truncated, loss, supported: true })
+    Ok(Extract { format, text: out, unit: Unit::Line, total_units: None, truncated: truncated || outlined, loss, supported: true })
 }
 
 #[cfg(test)]

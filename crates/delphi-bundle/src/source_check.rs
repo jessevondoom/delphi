@@ -97,12 +97,18 @@ fn from_archive(file: &Path) -> Result<Seen, String> {
 /// store's last **verified** state is read from disk (the accepted head; no network, no sync), so a newer revision shows
 /// once a sync has brought it in, never before.
 pub fn check_in(home: &Path, source_kind: &str, source_path: &str, locked_hash: &str, pinned: &str) -> Check {
-    if source_kind == "xenia" { check_store(home, source_path, locked_hash, pinned) } else { check(source_kind, source_path, locked_hash, pinned) }
+    if source_kind == "xenia" {
+        check_store(home, source_path, locked_hash, pinned)
+    } else {
+        check(source_kind, source_path, locked_hash, pinned)
+    }
 }
 
 fn check_store(home: &Path, source_path: &str, locked_hash: &str, pinned: &str) -> Check {
     use delphi_core::xenia_bundle as xb;
-    let Some((org, store_name, id, rev)) = xb::parse_source_path(source_path) else { return Check::Unknown("the recorded store source is damaged".into()) };
+    let Some((org, store_name, id, rev)) = xb::parse_source_path(source_path) else {
+        return Check::Unknown("the recorded store source is damaged".into());
+    };
     if !home.join("xenia").join(&org).join(&store_name).join("state/pins.toml").is_file() {
         return Check::Unknown(format!("the store {}/{} is not joined on this install", org, store_name));
     }
@@ -113,9 +119,13 @@ fn check_store(home: &Path, source_path: &str, locked_hash: &str, pinned: &str) 
     let now = delphi_core::xenia_index::unix_of(&delphi_core::time::now_rfc3339()).unwrap_or(0);
     let set = match xb::BundleSet::offline(&store, &delphi_core::xenia_sync::VerifyConfig::at(now)) {
         Ok(s) => s,
-        Err(e) => return Check::Unknown(format!("the store's last verified state cannot be read ({})", e)),
+        Err(e) => {
+            return Check::Unknown(format!("the store's last verified state cannot be read ({})", e));
+        }
     };
-    let Some(b) = set.find(&id) else { return Check::Unknown("the store no longer has the record this bundle came from".into()) };
+    let Some(b) = set.find(&id) else {
+        return Check::Unknown("the store no longer has the record this bundle came from".into());
+    };
     if let Some(why) = b.hidden {
         return Check::Unknown(format!("the store withdrew the record this bundle came from ({})", why));
     }
@@ -142,18 +152,26 @@ pub fn check(source_kind: &str, source_path: &str, locked_hash: &str, pinned: &s
     let seen = match source_kind {
         "directory" => from_dir(path),
         "archive" => from_archive(path),
-        other => return Check::Unknown(format!("a {} source cannot be checked by this build", other)),
+        other => {
+            return Check::Unknown(format!("a {} source cannot be checked by this build", other));
+        }
     };
     let seen = match seen {
         Ok(s) => s,
-        Err(e) => return Check::Unknown(format!("the source {} cannot be read ({})", source_path, e)),
+        Err(e) => {
+            return Check::Unknown(format!("the source {} cannot be read ({})", source_path, e));
+        }
     };
     let hash = crate::bundle_hash(&seen.files_json);
     if hash == locked_hash {
         return Check::UpToDate;
     }
-    let Ok(text) = String::from_utf8(seen.manifest) else { return Check::Unknown("bundle.toml is not text".into()) };
-    let Ok(t) = text.parse::<toml::Table>() else { return Check::Unknown("bundle.toml does not parse".into()) };
+    let Ok(text) = String::from_utf8(seen.manifest) else {
+        return Check::Unknown("bundle.toml is not text".into());
+    };
+    let Ok(t) = text.parse::<toml::Table>() else {
+        return Check::Unknown("bundle.toml does not parse".into());
+    };
     let version = t.get("bundle").and_then(|b| b.get("version")).and_then(|v| v.as_str()).unwrap_or("?").to_string();
     let publisher = t.get("publisher").and_then(|p| p.as_table());
     let did = publisher.and_then(|p| p.get("did")).and_then(|d| d.as_str()).filter(|_| seen.signed);

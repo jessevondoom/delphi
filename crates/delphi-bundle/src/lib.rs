@@ -1,44 +1,58 @@
 //! The org bundle standard (`specs/023`): the directory layout, the `bundle.toml` manifest and `delphi bundle validate`.
 //!
-//! Everything here is a pure function of a directory tree. Nothing touches the network or a model, and nothing is
+//! Validation is a pure function of a directory tree. Nothing touches the network or a model, and nothing is
 //! executed. The checks that live in the engine (provenance frontmatter, the skill standard, the built-in role scopes)
 //! come in through [`Host`], so this crate does not depend on `delphi-engine` and can be fuzzed alone.
 //!
 //! [`validate`] runs the fifteen steps of `specs/023` §10 in order and fails closed: every finding names its step and
 //! the file it is about. The same function runs again at `add` (nothing trusts a publisher's "it passed").
 
-pub mod archive;
 mod agents;
+pub mod archive;
 mod behavior;
-pub mod extends;
+pub mod carry;
 pub mod changes;
 pub mod claude_plugin;
 pub mod export;
-pub mod import;
+
+#[cfg(test)]
+fn test_review<'a>(config: &'a std::path::Path, approval: &'a mut dyn delphi_core::share_check::Approval) -> delphi_core::share_check::Review<'a> {
+    delphi_core::share_check::Review { config, projects: &["fixture"], approval }
+}
+
+#[cfg(test)]
+fn approve_export(preview: &str) -> Result<(), String> {
+    assert!(preview.contains("Destination:") && preview.contains("Files (BLAKE3"));
+    Ok(())
+}
+
+pub mod extends;
 mod files;
 mod frontmatter;
 mod ids;
+pub mod import;
 pub mod load;
-pub mod mcp_decl;
 mod manifest;
+pub mod package;
 pub mod marketplace;
+pub mod mcp_decl;
+mod prereg;
 pub mod provenance;
-mod relax;
-pub mod registry;
 pub mod redaction;
+pub mod registry;
+mod relax;
 pub mod scan;
 mod skills;
-pub mod sources;
-mod prereg;
 pub mod source_check;
+pub mod sources;
 mod summary;
 mod tree;
 mod vectors;
 
-pub use files::{BUNDLE_HASH_PREFIX, build_files_json, bundle_hash};
-pub use manifest::{plugin_json, prereg_missing, Extension, Manifest, PREREG_HEADINGS};
+pub use files::{build_files_json, bundle_hash, BUNDLE_HASH_PREFIX};
+pub use manifest::{msg9_bad_char, parse_tools, plugin_json, prereg_missing, sha256_hex, today, valid_tool_entry, valid_tool_name, verified_tool_entries_from_files, Extension, Manifest, ToolDecl, PREREG_HEADINGS, REQUESTED_ACCESS_LABEL, TOOL_ACCESS_VALUES};
 pub use prereg::{digest as prereg_digest, pin as prereg_pin, section as prereg_section};
-pub use relax::{no_relaxation, no_relaxation_doc};
+pub use relax::{no_relaxation, no_relaxation_doc, relaxes_instruction};
 pub use summary::{inspect, Inspected, Summary};
 
 /// The structured ids a bundle directory promises to keep stable (knowledge, skills, agents, goals, perspectives),
@@ -52,22 +66,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 /// The roles a bundle may name (D-17), plus `librarian` for guidance once that role is built (`specs/023` §6.3).
-pub const ROLES: [&str; 14] = [
-    "orchestrator",
-    "builder",
-    "architect",
-    "investigator",
-    "scout",
-    "strategist",
-    "red-team",
-    "writer",
-    "messenger",
-    "librarian",
-    "validator",
-    "administrator",
-    "assistant",
-    "advocate",
-];
+pub const ROLES: [&str; 14] = ["orchestrator", "builder", "architect", "investigator", "scout", "strategist", "red-team", "writer", "messenger", "librarian", "validator", "administrator", "assistant", "advocate"];
 
 /// A role ID a past release shipped and a later one retired (`specs/158` §3.3 item 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

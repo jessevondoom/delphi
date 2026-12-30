@@ -11,9 +11,7 @@ pub const MAX_FILES: usize = 2000;
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
 pub const MAX_TREE_BYTES: u64 = 64 * 1024 * 1024;
 /// Entries the standard defines at the top level; anything else is ignored with a note (step 3).
-const KNOWN_TOP: [&str; 14] = [
-    "bundle.toml", "README.md", "LICENSE", "CHANGELOG.md", ".delphi-bundle", ".claude-plugin", "knowledge", "skills", "agents", "behavior", "evals", "vectors", ".mcp.json", "sources",
-];
+const KNOWN_TOP: [&str; 15] = ["bundle.toml", "README.md", "LICENSE", "CHANGELOG.md", ".delphi-bundle", ".claude-plugin", "knowledge", "skills", "agents", "behavior", "evals", "vectors", ".mcp.json", "sources", "tools"];
 /// What a Claude Code plugin brings that a bundle ignores (`specs/025` §2.3).
 const PLUGIN_IGNORED: [&str; 9] = ["commands", "hooks", "output-styles", "workflows", "monitors", "themes", ".lsp.json", "settings.json", "CLAUDE.md"];
 
@@ -115,9 +113,6 @@ pub fn scan(dir: &Path, r: &mut Report) -> Tree {
             r.fail(1, &e.path, format!("{} bytes (cap {} bytes for a source {})", e.bytes, cap, if cap == sources::MAX_ASSET_BYTES { "asset" } else { "text file" }));
         }
     }
-    if tree.get("README.md").is_none() {
-        r.fail(1, "README.md", "missing (it is what the operator agrees to when adding, specs/024 §4.2)");
-    }
     check_bytes(&tree, r);
     for t in &top {
         if PLUGIN_IGNORED.contains(&t.as_str()) {
@@ -211,8 +206,12 @@ fn binary_allowed(path: &str) -> bool {
 }
 
 fn check_bytes(tree: &Tree, r: &mut Report) {
+    let tool_exempt = crate::manifest::verified_tool_entries_from_tree(tree);
     for e in &tree.entries {
         if in_vectors(&e.path) {
+            continue;
+        }
+        if tool_exempt.contains(&e.path) {
             continue;
         }
         if sources::in_sources(&e.path) && sources::is_asset(&e.path) {
@@ -230,7 +229,9 @@ fn check_bytes(tree: &Tree, r: &mut Report) {
         if e.bytes > cap {
             continue; // already reported by step 1; do not read it
         }
-        let Ok(bytes) = fs::read(&e.abs) else { continue };
+        let Ok(bytes) = fs::read(&e.abs) else {
+            continue;
+        };
         let Ok(text) = String::from_utf8(bytes) else {
             r.fail(2, &e.path, "not UTF-8 text (binary files are allowed only as .png/.pdf in knowledge/ and skill templates/assets)");
             continue;

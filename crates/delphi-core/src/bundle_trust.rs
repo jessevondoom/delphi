@@ -188,7 +188,12 @@ pub fn apply(ws: &std::path::Path, req: &Req, by: &str) -> Result<String, String
                 }
             }
             lock.trusted_source.push(TrustedSource { origin: origin.clone(), kid, level: level.to_string(), granted_at: now.clone(), applied_to: applied.clone() });
-            Ok(format!("{} is a trusted source at {}{}; updates from it keep that tier without asking (every check still runs)", origin, if level == RATIFIED { "user_ratified" } else { "the default tier (validated bundle source)" }, if applied.is_empty() { String::new() } else { format!("; raised now: {}", applied.join(", ")) }))
+            Ok(format!(
+                "{} is a trusted source at {}{}; updates from it keep that tier without asking (every check still runs)",
+                origin,
+                if level == RATIFIED { "user_ratified" } else { "the default tier (validated bundle source)" },
+                if applied.is_empty() { String::new() } else { format!("; raised now: {}", applied.join(", ")) }
+            ))
         }
         Req::Revoke { target } => {
             let pairs = resolve_revoke(lock, target)?;

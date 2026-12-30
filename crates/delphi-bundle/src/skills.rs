@@ -51,7 +51,9 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
     let mut unknown_roles: BTreeSet<String> = BTreeSet::new();
     for name in skill_names(tree) {
         let path = format!("skills/{}/SKILL.md", name);
-        let Some(text) = tree.text(&path) else { continue };
+        let Some(text) = tree.text(&path) else {
+            continue;
+        };
         let Some(fm) = frontmatter_of(&text) else {
             r.fail(9, &path, "no frontmatter (a skill starts with `---`, then name and description)");
             continue;
@@ -64,7 +66,8 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
                 r.fail(9, &path, format!("description is {} characters; Delphi caps it at {}: shorten it (it is never cut for you)", d.chars().count(), DESCRIPTION_CHARS));
             }
         }
-        let lines = body_of(&text).lines().count();
+        let body = body_of(&text);
+        let lines = body.lines().count();
         if lines > SKILL_LINES {
             r.fail(9, &path, format!("{} body lines (cap {})", lines, SKILL_LINES));
         }

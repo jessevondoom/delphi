@@ -21,7 +21,7 @@ Adapt each item to the project, or reject it with a reason, and record the choic
 | 13 | Agents never merge; gate paths need a human | rule |
 | 14 | A local gate that matches CI, plus a load limit on parallel builds | recommended |
 
-"Measured" means one project measured it (numbers in `SKILL.md`, part B). Measure it again in the new project before you rely on it.
+"Measured" means one project measured it (numbers in `SKILL.md`). Measure it again in the new project before you rely on it.
 
 ## 1. The aggregate gate
 

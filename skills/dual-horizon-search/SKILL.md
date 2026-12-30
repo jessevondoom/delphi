@@ -1,6 +1,6 @@
 ---
 name: dual-horizon-search
-description: "Conduct dual-horizon exploration via local-out workspace expansion and outside-in industry trend mapping. Use when investigating unfamiliar technical terrain or mapping ecosystem dependencies."
+description: "Explore an unfamiliar technical field from both sides: what this project already does and assumes, and where the wider industry, standards and trends are going. Ends in blind spots and next steps."
 authorized_agents:
   - scout
 input_schema:
@@ -22,7 +22,7 @@ output_schema:
       description: "Integrated landscape map synthesizing internal ground truth with external ecosystem intelligence"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
   - network:gated
 ---
 # Dual-Horizon Search
@@ -33,6 +33,7 @@ Execute two-phase intelligence gathering that combines local-out repository grou
 - Entering new architectural domains where local codebase patterns must be evaluated against state-of-the-art industry practices.
 - Identifying technological blind spots, deprecation horizons, and emerging standard shifts before making architectural commitments.
 - Auditing internal designs against cutting-edge open-source implementations and RFC standards.
+- In everyday words: get up to speed, state of the art, where is the field heading, what are others doing.
 
 ## Steps
 1. **Define Dual Horizons:** Formulate internal core questions (what does our workspace assume?) and external frontier questions (what is the state of the art in the wider ecosystem?).

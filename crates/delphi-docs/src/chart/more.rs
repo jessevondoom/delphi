@@ -117,7 +117,23 @@ fn donut(spec: &ChartSpec, fmt: &Fmt, w: f64, top: f64, bottom: f64, ix: bool) -
             continue;
         }
         let d = if sweep >= std::f64::consts::TAU - 1e-6 {
-            format!("M{},{} A{r},{r} 0 1 1 {},{} A{r},{r} 0 1 1 {},{} M{},{} A{q},{q} 0 1 0 {},{} A{q},{q} 0 1 0 {},{} Z", f(cx - r_out), f(cy), f(cx + r_out), f(cy), f(cx - r_out), f(cy), f(cx - r_in), f(cy), f(cx + r_in), f(cy), f(cx - r_in), f(cy), r = f(r_out), q = f(r_in))
+            format!(
+                "M{},{} A{r},{r} 0 1 1 {},{} A{r},{r} 0 1 1 {},{} M{},{} A{q},{q} 0 1 0 {},{} A{q},{q} 0 1 0 {},{} Z",
+                f(cx - r_out),
+                f(cy),
+                f(cx + r_out),
+                f(cy),
+                f(cx - r_out),
+                f(cy),
+                f(cx - r_in),
+                f(cy),
+                f(cx + r_in),
+                f(cy),
+                f(cx - r_in),
+                f(cy),
+                r = f(r_out),
+                q = f(r_in)
+            )
         } else {
             let a1 = a0 + sweep;
             let (o0, o1, i1, i0) = (point(cx, cy, r_out, a0), point(cx, cy, r_out, a1), point(cx, cy, r_in, a1), point(cx, cy, r_in, a0));
@@ -217,7 +233,16 @@ fn boxes(spec: &ChartSpec, fmt: &Fmt, w: f64, top: f64, bottom: f64, ix: bool) -
         let whisker_hi = g.iter().rev().copied().find(|v| *v <= fence_hi).unwrap_or(q3);
         let cx = x0 + band * (i as f64 + 0.5);
         let bx = cx - bw / 2.0;
-        body.push_str(&format!("<path class=\"wh\" d=\"M{c},{a} L{c},{b} M{c},{d} L{c},{e} M{l},{b} L{r},{b} M{l},{e} L{r},{e}\"/>\n", c = f(cx), a = f(py(q3)), b = f(py(whisker_hi)), d = f(py(q1)), e = f(py(whisker_lo)), l = f(cx - bw / 4.0), r = f(cx + bw / 4.0)));
+        body.push_str(&format!(
+            "<path class=\"wh\" d=\"M{c},{a} L{c},{b} M{c},{d} L{c},{e} M{l},{b} L{r},{b} M{l},{e} L{r},{e}\"/>\n",
+            c = f(cx),
+            a = f(py(q3)),
+            b = f(py(whisker_hi)),
+            d = f(py(q1)),
+            e = f(py(whisker_lo)),
+            l = f(cx - bw / 4.0),
+            r = f(cx + bw / 4.0)
+        ));
         let what = tip(ix, 0, &format!("{}: median {}, middle half {} to {}, range {} to {} ({} values)", cats[i], fmt.val(med), fmt.val(q1), fmt.val(q3), fmt.val(g[0]), fmt.val(g[g.len() - 1]), g.len()));
         if ix {
             // the whole column of the group answers the pointer, not just the thin box
@@ -263,7 +288,13 @@ fn sparkline(spec: &ChartSpec, fmt: &Fmt, w: f64) -> Out {
     let (vlo, vhi) = (vals.iter().cloned().fold(f64::INFINITY, f64::min), vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
     let pad = if vhi > vlo { (vhi - vlo) * 0.08 } else { 1.0 };
     let (vlo, vhi) = (vlo - pad, vhi + pad);
-    let px = |x: f64| if xhi > xlo { x0 + (x - xlo) / (xhi - xlo) * (x1 - x0) } else { (x0 + x1) / 2.0 };
+    let px = |x: f64| {
+        if xhi > xlo {
+            x0 + (x - xlo) / (xhi - xlo) * (x1 - x0)
+        } else {
+            (x0 + x1) / 2.0
+        }
+    };
     let py = |v: f64| y_bot - (v - vlo) / (vhi - vlo) * (y_bot - y_top);
     let mut d = String::new();
     let mut pen_up = true;

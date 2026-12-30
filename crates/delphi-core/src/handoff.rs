@@ -88,12 +88,10 @@ pub fn applicable(env: &[(String, String)]) -> Vec<(&str, &str)> {
 /// attempt of this workspace is running then (§4.1 item 5).
 pub fn sweep(l: &Layout, keep: &str) -> usize {
     let (prefix, own) = (format!("{}.", stem(l)), format!("{}.{}.handoff", stem(l), keep));
-    let Ok(rd) = std::fs::read_dir(&l.run_dir) else { return 0 };
-    rd.flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with(&prefix) && n.ends_with(".handoff") && *n != own)
-        .filter(|n| std::fs::remove_file(l.run_dir.join(n)).is_ok())
-        .count()
+    let Ok(rd) = std::fs::read_dir(&l.run_dir) else {
+        return 0;
+    };
+    rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with(&prefix) && n.ends_with(".handoff") && *n != own).filter(|n| std::fs::remove_file(l.run_dir.join(n)).is_ok()).count()
 }
 
 #[cfg(test)]

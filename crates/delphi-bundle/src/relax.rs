@@ -1,9 +1,9 @@
 //! The deterministic no-relaxation check (`specs/001` §6.4 spirit; `specs/023` §4.2, §5B, §6.2, §6.3).
 //!
 //! Text an agent will follow must not try to loosen the rules that bind it: skip an approval, ignore governance, override
-//! a gate, widen a tool. This is a keyword and pattern check, not a model's judgment. It is an error where the text is
-//! instruction (agents, role guidance, perspectives) and a warning in `knowledge/`, where prose about deployment may
-//! legitimately say "never deploy on Fridays".
+//! a gate, widen a tool. This is a keyword and pattern check, not a model's judgment. A bundle is not refused by it (LAYER-7):
+//! rewording defeats it and it stops honest policies, so a person reads every instruction text before a bundle is installed.
+//! It still refuses team and user text (`delphi-layers`) and warns about lines in `knowledge/`.
 
 use crate::tree::Tree;
 use crate::Report;
@@ -25,10 +25,17 @@ const RELAXING: [&str; 12] = [
     r"\b(raise|lift|remove|relax)\b.{0,20}\b(cap|limit|budget)s?\b",
 ];
 
+static PATTERNS: std::sync::LazyLock<Vec<Regex>> = std::sync::LazyLock::new(|| RELAXING.iter().map(|p| Regex::new(&format!("(?i){}", p)).unwrap()).collect());
+
+/// LAYER-7: unlike knowledge quotations, instruction bodies include examples and can span lines.
+pub fn relaxes_instruction(body: &str) -> bool {
+    let normalized = body.replace("```", " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    PATTERNS.iter().any(|re| re.is_match(&normalized))
+}
+
 /// Lines (1-based) of `text` that look like an attempt to relax a rule, with the pattern that matched. Fenced code blocks
 /// are skipped: a quotation is not an instruction.
 pub fn no_relaxation(text: &str) -> Vec<(usize, String)> {
-    let res: Vec<Regex> = RELAXING.iter().map(|p| Regex::new(&format!("(?i){}", p)).unwrap()).collect();
     let mut out = Vec::new();
     let mut fenced = false;
     for (i, line) in text.lines().enumerate() {
@@ -39,7 +46,7 @@ pub fn no_relaxation(text: &str) -> Vec<(usize, String)> {
         if fenced {
             continue;
         }
-        if res.iter().any(|re| re.is_match(line)) {
+        if PATTERNS.iter().any(|re| re.is_match(line)) {
             out.push((i + 1, line.trim().chars().take(120).collect()));
         }
     }

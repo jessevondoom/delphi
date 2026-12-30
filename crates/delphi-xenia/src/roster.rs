@@ -47,36 +47,74 @@ pub enum RosterError {
     BadPins(&'static str),
     BadRequest(&'static str),
     /// The file names another org or store than the one this chain is for.
-    WrongScope { epoch: u64 },
+    WrongScope {
+        epoch: u64,
+    },
     /// The list skips a number: `expected` was next, `found` was claimed.
-    Gap { expected: u64, found: u64 },
+    Gap {
+        expected: u64,
+        found: u64,
+    },
     /// A second file for an epoch number already seen, with different bytes (equivocation).
-    Fork { epoch: u64 },
+    Fork {
+        epoch: u64,
+    },
     /// A second file for an epoch number already seen, with the same bytes (a replay of an old epoch).
-    Replay { epoch: u64 },
-    PrevHashMismatch { epoch: u64 },
+    Replay {
+        epoch: u64,
+    },
+    PrevHashMismatch {
+        epoch: u64,
+    },
     GenesisPrevHash,
-    SigsEpochMismatch { epoch: u64 },
+    SigsEpochMismatch {
+        epoch: u64,
+    },
     /// Genesis must be signed by every founding admin.
-    GenesisNotFullySigned { epoch: u64 },
-    QuorumNotMet { epoch: u64, have: usize, need: usize },
+    GenesisNotFullySigned {
+        epoch: u64,
+    },
+    QuorumNotMet {
+        epoch: u64,
+        have: usize,
+        need: usize,
+    },
     /// An entry present in the previous epoch is missing (entries are never dropped).
-    Dropped { epoch: u64 },
+    Dropped {
+        epoch: u64,
+    },
     /// A DID's `person` changed, or a successor does not carry its predecessor's person.
-    PersonChanged { epoch: u64 },
+    PersonChanged {
+        epoch: u64,
+    },
     /// A retired or removed DID came back, or `removed` became `retired`.
-    StatusRegression { epoch: u64 },
+    StatusRegression {
+        epoch: u64,
+    },
     /// A field that must not change between epochs did (`added_at`, or anything of a non-active entry).
-    ImmutableChanged { epoch: u64, field: &'static str },
+    ImmutableChanged {
+        epoch: u64,
+        field: &'static str,
+    },
     /// A new entry that is not `active`, or carries a successor, removal or voiding flag.
-    BadNewEntry { epoch: u64 },
-    BadSuccessor { epoch: u64 },
+    BadNewEntry {
+        epoch: u64,
+    },
+    BadSuccessor {
+        epoch: u64,
+    },
     /// An epoch with no active admin would deadlock the roster.
-    NoActiveAdmin { epoch: u64 },
+    NoActiveAdmin {
+        epoch: u64,
+    },
     /// A file under a pinned epoch number has other bytes than the pin (equivocation, spec 011 §3.2).
-    PinMismatch { epoch: u64 },
+    PinMismatch {
+        epoch: u64,
+    },
     /// The chain ends before an epoch the anchor pins: a stale or truncated view.
-    PinnedEpochMissing { epoch: u64 },
+    PinnedEpochMissing {
+        epoch: u64,
+    },
     /// `join`: the admin the operator named is not an active admin of the pinned epoch.
     AdminNotActive,
     AlreadyPinned,
@@ -126,9 +164,13 @@ impl fmt::Display for RosterError {
         match self {
             RosterError::Oversize(w) | RosterError::BadEpoch(w) | RosterError::BadSigs(w) | RosterError::BadPins(w) | RosterError::BadRequest(w) => write!(f, "{slug}: {w}"),
             RosterError::Io(w) => write!(f, "{slug}: {w}"),
-            RosterError::Gap { expected, found } => write!(f, "{slug}: expected epoch {expected}, found {found}"),
+            RosterError::Gap { expected, found } => {
+                write!(f, "{slug}: expected epoch {expected}, found {found}")
+            }
             RosterError::QuorumNotMet { epoch, have, need } => write!(f, "{slug}: epoch {epoch} has {have} of {need} required people"),
-            RosterError::ImmutableChanged { epoch, field } => write!(f, "{slug}: epoch {epoch} changed {field}"),
+            RosterError::ImmutableChanged { epoch, field } => {
+                write!(f, "{slug}: epoch {epoch} changed {field}")
+            }
             RosterError::WrongScope { epoch }
             | RosterError::Fork { epoch }
             | RosterError::Replay { epoch }
@@ -334,7 +376,9 @@ impl RawEpoch {
             (None, 1) => {}
             (Some(_), 1) => return Err(RosterError::GenesisPrevHash),
             (None, _) => return Err(RosterError::BadEpoch("prev_hash is required after genesis")),
-            (Some(h), _) if !hash::is_valid(h) => return Err(RosterError::BadEpoch("prev_hash is not a blake3 hash")),
+            (Some(h), _) if !hash::is_valid(h) => {
+                return Err(RosterError::BadEpoch("prev_hash is not a blake3 hash"));
+            }
             _ => {}
         }
         if self.members.is_empty() || self.members.len() > MAX_MEMBERS {
@@ -400,8 +444,12 @@ impl RawMember {
         }
         match (status, self.removed_at_epoch) {
             (Status::Removed, Some(n)) if (1..=epoch).contains(&n) => {}
-            (Status::Removed, _) => return Err(RosterError::BadEpoch("a removed entry needs removed_at_epoch within the chain so far")),
-            (_, Some(_)) => return Err(RosterError::BadEpoch("removed_at_epoch on an entry that is not removed")),
+            (Status::Removed, _) => {
+                return Err(RosterError::BadEpoch("a removed entry needs removed_at_epoch within the chain so far"));
+            }
+            (_, Some(_)) => {
+                return Err(RosterError::BadEpoch("removed_at_epoch on an entry that is not removed"));
+            }
             (_, None) => {}
         }
         let voids = self.voids_tombstones.unwrap_or(false);
@@ -409,18 +457,7 @@ impl RawMember {
             return Err(RosterError::BadEpoch("voids_tombstones on an active entry"));
         }
         // `voids_tombstones: false` is the same fact as absent; accept it but keep one in-memory form.
-        Ok(Member {
-            did: self.did,
-            person: self.person,
-            handle: self.handle,
-            roles,
-            steward_areas,
-            added_at: self.added_at,
-            status,
-            successor: self.successor,
-            removed_at_epoch: self.removed_at_epoch,
-            voids_tombstones: voids,
-        })
+        Ok(Member { did: self.did, person: self.person, handle: self.handle, roles, steward_areas, added_at: self.added_at, status, successor: self.successor, removed_at_epoch: self.removed_at_epoch, voids_tombstones: voids })
     }
 }
 
@@ -457,7 +494,9 @@ fn check_successors(e: &Epoch) -> RResult<()> {
         for _ in 0..=e.members.len() {
             match &cur.successor {
                 None => break,
-                Some(next) if next == &m.did => return Err(RosterError::BadSuccessor { epoch: e.epoch }),
+                Some(next) if next == &m.did => {
+                    return Err(RosterError::BadSuccessor { epoch: e.epoch });
+                }
                 Some(next) => cur = by_did.get(next.as_str()).ok_or(RosterError::BadSuccessor { epoch: e.epoch })?,
             }
         }
@@ -669,7 +708,9 @@ fn check_signatures(org: &str, store: &str, file_hash: &str, epoch: &Epoch, prev
     for (kid, signature) in &sigs.signatures {
         // A signature by anyone who is not an approver (a member, a retired or removed key, a stranger) is
         // ignored; so is one that does not verify over exactly these bytes. Duplicates count once.
-        let Some(person) = approvers.get(kid.as_str()) else { continue };
+        let Some(person) = approvers.get(kid.as_str()) else {
+            continue;
+        };
         if sig::verify(kid, &domain, signature).is_ok() {
             signed_dids.insert(kid.as_str());
             signed_people.insert(*person);

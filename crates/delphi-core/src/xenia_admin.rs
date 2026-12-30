@@ -30,7 +30,7 @@
 //! * **A refresh never signs over unverified history.** See [`Admin::prepare_refresh`].
 
 use crate::xenia_publish::{NoIndex, Publisher};
-use crate::xenia_store::{git_command, run, short, Fetch, RunFail, Store};
+use crate::xenia_store::{git_command, run, short, Fetch, ReviewRefusal, RunFail, Store};
 use crate::xenia_sync::{epoch_files, statement_files, GitSource, VerifyConfig};
 use delphi_xenia::admin::{self, Change, Flag, NewMember, Operation, Policy, ProposalSig, Proposed, Refusal, Reminder};
 use delphi_xenia::freshness;
@@ -64,12 +64,19 @@ pub enum AdminError {
     ProposalNotFound(u64),
     ProposalExists(u64),
     /// The proposal's base is no longer the head (or its number is already taken).
-    StaleProposal { head_epoch: u64 },
+    StaleProposal {
+        head_epoch: u64,
+    },
     /// The proposal branch changed under us between preview and delivery.
     ProposalChanged,
-    QuorumNotMet { have: usize, need: usize },
+    QuorumNotMet {
+        have: usize,
+        need: usize,
+    },
     FlagsNotAcknowledged,
     Denied,
+    /// The share check refused the push, with its reason (SHARE-7).
+    Rule(String),
     ApprovalMismatch,
     WrongKey,
     /// The history walk found something; nothing was signed.
@@ -109,6 +116,7 @@ impl AdminError {
             AdminError::QuorumNotMet { .. } => "quorum-not-met",
             AdminError::FlagsNotAcknowledged => "flags-not-acknowledged",
             AdminError::Denied => "denied",
+            AdminError::Rule(_) => "rule",
             AdminError::ApprovalMismatch => "approval-mismatch",
             AdminError::WrongKey => "wrong-key",
             AdminError::HistoryFailed(_) => "history-failed",
@@ -134,11 +142,16 @@ impl std::fmt::Display for AdminError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AdminError::Refused(r) => write!(f, "refused: {r}"),
+            AdminError::Rule(w) => write!(f, "refused: {w}"),
             AdminError::StoreNotUsable(w) => write!(f, "refused: the store cannot be trusted right now ({w}); nothing was signed or sent"),
             AdminError::StaleProposal { head_epoch } => write!(f, "refused: the roster is already at epoch {head_epoch}; this proposal is stale"),
-            AdminError::QuorumNotMet { have, need } => write!(f, "refused: {have} of {need} required admins have signed"),
+            AdminError::QuorumNotMet { have, need } => {
+                write!(f, "refused: {have} of {need} required admins have signed")
+            }
             AdminError::HistoryFailed(w) | AdminError::VerifyFailed(w) => write!(f, "refused: {} ({}); nothing was signed or sent", self.reason(), w.join(", ")),
-            AdminError::MissingFounderSignatures(w) => write!(f, "refused: {} founder(s) have not signed", w.len()),
+            AdminError::MissingFounderSignatures(w) => {
+                write!(f, "refused: {} founder(s) have not signed", w.len())
+            }
             AdminError::PushRejected(w) => write!(f, "the store refused the push: {w}"),
             AdminError::Unavailable(w) | AdminError::Io(w) => write!(f, "{}: {w}", self.reason()),
             AdminError::RewriteNotApplicable(w) => write!(f, "refused: there is no rewrite to author ({w}); nothing was signed or sent"),
@@ -538,7 +551,7 @@ static INDEX_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// The push command. An explicit `<commit>:refs/heads/<branch>` refspec, no `+`, no `--force`, no lease: the
 /// remote accepts it only as a fast-forward. Built in one place so a test can pin that.
-pub fn push_command(store: &Store, commit: &str, branch: &str) -> Command {
+pub(crate) fn push_command(store: &Store, commit: &str, branch: &str) -> Command {
     let mut c = git_command(&store.paths, Some(store.url.scheme), Some(&store.paths.clone));
     c.args(["push", "--quiet", "--no-verify", "--no-recurse-submodules"]).arg(&store.url.url).arg(format!("{commit}:refs/heads/{branch}"));
     c
@@ -636,6 +649,11 @@ impl<'a> Admin<'a> {
     }
 
     fn push(&self, commit: &str, branch: &str) -> Result<Pushed, AdminError> {
+        self.store.review_push(commit, branch).map_err(|r| match r {
+            ReviewRefusal::Io(w) => AdminError::Io(w),
+            ReviewRefusal::Rule(w) => AdminError::Rule(w),
+            ReviewRefusal::Denied => AdminError::Denied,
+        })?;
         let cmd = push_command(self.store, commit, branch);
         let out = run(cmd, None, 64 * 1024, Duration::from_secs(self.store.caps.fetch_timeout_secs.max(10)), None).map_err(|f| match f {
             RunFail::Timeout => AdminError::Unavailable("the push timed out".into()),
@@ -690,8 +708,12 @@ impl<'a> Admin<'a> {
         cmd.arg(&self.store.url.url).arg(format!("+refs/heads/{branch}:{name}"));
         let staged = Staged { store: self.store, name: name.clone() };
         match run(cmd, None, 64 * 1024, Duration::from_secs(self.store.caps.fetch_timeout_secs), Some((&objects, self.store.caps.max_total_bytes))) {
-            Err(RunFail::DiskCap) | Err(RunFail::TooMuchOutput) => return Err(AdminError::StoreNotUsable("the proposal branch is too large".into())),
-            Err(RunFail::Timeout) => return Err(AdminError::Unavailable("the fetch timed out".into())),
+            Err(RunFail::DiskCap) | Err(RunFail::TooMuchOutput) => {
+                return Err(AdminError::StoreNotUsable("the proposal branch is too large".into()));
+            }
+            Err(RunFail::Timeout) => {
+                return Err(AdminError::Unavailable("the fetch timed out".into()));
+            }
             Err(RunFail::Spawn(e)) => return Err(AdminError::Io(format!("cannot run git: {e}"))),
             Ok(out) if out.code != 0 => {
                 if out.stderr.contains("couldn't find remote ref") {
@@ -729,8 +751,12 @@ impl<'a> Admin<'a> {
         let listing = self.store.git_ok(&["ls-tree", "-z", "--name-only", tip, "--", dir], 64 * 1024).map_err(xe)?;
         let mut paths = Vec::new();
         for name in listing.split(|b| *b == 0).filter(|t| !t.is_empty()) {
-            let Ok(name) = std::str::from_utf8(name) else { continue };
-            let Some(file) = name.strip_prefix(dir) else { continue };
+            let Ok(name) = std::str::from_utf8(name) else {
+                continue;
+            };
+            let Some(file) = name.strip_prefix(dir) else {
+                continue;
+            };
             let stem = file.strip_suffix(".json").unwrap_or("");
             if stem.len() == 64 && stem.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) && paths.len() < MAX_SIG_FILES {
                 paths.push(name.to_string());
@@ -742,7 +768,9 @@ impl<'a> Admin<'a> {
             let out = self.git(&["cat-file", "--batch"], &[], Some(stdin.into_bytes()), paths.len() * (admin::MAX_SIG_FILE_BYTES + 200) + 1024)?;
             let mut pos = 0usize;
             for p in &paths {
-                let Some(nl) = out[pos..].iter().position(|b| *b == b'\n') else { break };
+                let Some(nl) = out[pos..].iter().position(|b| *b == b'\n') else {
+                    break;
+                };
                 let header = String::from_utf8_lossy(&out[pos..pos + nl]).into_owned();
                 pos += nl + 1;
                 let f: Vec<&str> = header.split(' ').collect();
@@ -914,7 +942,9 @@ impl<'a> Admin<'a> {
             }
             let commit = self.commit_on(Some(&tip), &[(path.clone(), body.clone())], &format!("xenia: signature for roster proposal {}", p.n))?;
             match self.push(&commit, &admin::proposal_branch(p.n))? {
-                Pushed::Yes => return Ok(SigDelivered { commit, already_there: false }),
+                Pushed::Yes => {
+                    return Ok(SigDelivered { commit, already_there: false });
+                }
                 Pushed::NotFastForward => continue,
             }
         }
@@ -972,11 +1002,7 @@ impl<'a> Admin<'a> {
             store: self.store.store.clone(),
             epoch: n,
             signer: me,
-            files: vec![
-                PreviewFile { path: epoch_path.clone(), bytes: l.bytes.clone() },
-                PreviewFile { path: sigs_path.clone(), bytes: sigs_file.clone() },
-                PreviewFile { path: stmt_path.clone(), bytes: statement.clone() },
-            ],
+            files: vec![PreviewFile { path: epoch_path.clone(), bytes: l.bytes.clone() }, PreviewFile { path: sigs_path.clone(), bytes: sigs_file.clone() }, PreviewFile { path: stmt_path.clone(), bytes: statement.clone() }],
             domains: vec![admin::statement_domain(&self.store.org, &self.store.store, &statement)?],
             store_head: Some(head.clone()),
             expires_at: Some(st.expires_at),
@@ -1080,10 +1106,7 @@ impl<'a> Admin<'a> {
 
     pub fn deliver_refresh(&self, signed: &Signed<RefreshPayload>) -> Result<Delivered, AdminError> {
         let p = &signed.payload;
-        let files = vec![
-            (layout::FRESHNESS.to_string(), p.statement.clone()),
-            (layout::FRESHNESS_SIGS.to_string(), admin::statement_sigs_file(&signed.signer, &signed.sigs[0])),
-        ];
+        let files = vec![(layout::FRESHNESS.to_string(), p.statement.clone()), (layout::FRESHNESS_SIGS.to_string(), admin::statement_sigs_file(&signed.signer, &signed.sigs[0]))];
         self.deliver_main(&files, Goal::Refresh { epoch: p.epoch, epoch_hash: &p.epoch_hash }, "xenia: freshness statement")
     }
 
@@ -1114,7 +1137,9 @@ impl<'a> Admin<'a> {
             let candidate = self.commit_on(Some(&head), files, msg)?;
             self.verify_candidate(&head, &snap.files, &candidate, files, &goal)?;
             match self.push(&candidate, &self.store.branch)? {
-                Pushed::Yes => return Ok(Delivered { commit: candidate, parent: head, paths: files.iter().map(|f| f.0.clone()).collect(), attempts: attempt, already_there: false }),
+                Pushed::Yes => {
+                    return Ok(Delivered { commit: candidate, parent: head, paths: files.iter().map(|f| f.0.clone()).collect(), attempts: attempt, already_there: false });
+                }
                 Pushed::NotFastForward => continue,
             }
         }
@@ -1174,7 +1199,11 @@ impl<'a> Admin<'a> {
                 }
             }
         }
-        if problems.is_empty() { Ok(()) } else { Err(AdminError::VerifyFailed(problems)) }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(AdminError::VerifyFailed(problems))
+        }
     }
 
     // -----------------------------------------------------------------------------------------------------
@@ -1209,12 +1238,8 @@ impl<'a> Admin<'a> {
             _ => return Err(AdminError::StoreNotEmpty),
         }
         let org_toml = format!("org = \"{}\"\nstore = \"{}\"\n", draft.org, draft.store).into_bytes();
-        let first_files = vec![
-            (".gitattributes".to_string(), GITATTRIBUTES.as_bytes().to_vec()),
-            ("org.toml".to_string(), org_toml),
-            (layout::roster_epoch(1), epoch_file.epoch_json.clone()),
-            (layout::roster_epoch_sigs(1), epoch_file.sigs_json.clone()),
-        ];
+        let first_files =
+            vec![(".gitattributes".to_string(), GITATTRIBUTES.as_bytes().to_vec()), ("org.toml".to_string(), org_toml), (layout::roster_epoch(1), epoch_file.epoch_json.clone()), (layout::roster_epoch_sigs(1), epoch_file.sigs_json.clone())];
         let first = self.commit_on(None, &first_files, "xenia: genesis roster")?;
         let statement = admin::build_statement(&draft.org, &draft.store, 1, &draft.proposed.hash, &first, self.cfg.now, validity_secs, &self.cfg.policy)?;
         let st = freshness::Statement::parse(&statement).map_err(|e| AdminError::Io(e.to_string()))?;
@@ -1276,7 +1301,11 @@ impl<'a> Admin<'a> {
                 }
             }
         }
-        if problems.is_empty() { Ok(()) } else { Err(AdminError::VerifyFailed(problems)) }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(AdminError::VerifyFailed(problems))
+        }
     }
 }
 

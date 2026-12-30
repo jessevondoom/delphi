@@ -45,10 +45,8 @@ impl<'a> Zip<'a> {
         }
         // End-of-central-directory record: scan back over a possible comment of up to 64 KB.
         let lo = bytes.len().saturating_sub(22 + 65_535);
-        let eocd = (lo..=bytes.len() - 22)
-            .rev()
-            .find(|&i| le32(bytes, i) == Some(EOCD) && le16(bytes, i + 20).is_some_and(|c| i + 22 + c as usize <= bytes.len()))
-            .ok_or_else(|| bad("no end-of-directory record; the file may be cut off"))?;
+        let eocd =
+            (lo..=bytes.len() - 22).rev().find(|&i| le32(bytes, i) == Some(EOCD) && le16(bytes, i + 20).is_some_and(|c| i + 22 + c as usize <= bytes.len())).ok_or_else(|| bad("no end-of-directory record; the file may be cut off"))?;
         let mut total = le16(bytes, eocd + 10).unwrap_or(0) as u64;
         let mut cd_size = le32(bytes, eocd + 12).unwrap_or(0) as u64;
         let mut cd_off = le32(bytes, eocd + 16).unwrap_or(0) as u64;
@@ -154,11 +152,7 @@ fn read_entry(b: &[u8], p: usize) -> Option<Parsed> {
     } else {
         Kind::File
     };
-    Some(Parsed {
-        item: Item { name: display, size: usize_, compressed: Some(csize), kind, unsafe_name, encrypted: flags & 1 != 0 },
-        raw: Raw { method, crc, csize, usize_, offset },
-        next,
-    })
+    Some(Parsed { item: Item { name: display, size: usize_, compressed: Some(csize), kind, unsafe_name, encrypted: flags & 1 != 0 }, raw: Raw { method, crc, csize, usize_, offset }, next })
 }
 
 impl Archive for Zip<'_> {
@@ -184,7 +178,9 @@ impl Archive for Zip<'_> {
         }
         match it.kind {
             Kind::Dir => return Err(DocError(format!("`{}` is a directory", it.name))),
-            Kind::Symlink(_) => return Err(DocError(format!("`{}` is a symbolic link; links are never followed", it.name))),
+            Kind::Symlink(_) => {
+                return Err(DocError(format!("`{}` is a symbolic link; links are never followed", it.name)));
+            }
             _ => {}
         }
         let cap = crate::archive::member_cap(r.csize, limits);
@@ -211,7 +207,9 @@ impl Archive for Zip<'_> {
                 }
                 out
             }
-            m => return Err(DocError(format!("member `{}` uses compression method {}, which is not supported", it.name, m))),
+            m => {
+                return Err(DocError(format!("member `{}` uses compression method {}, which is not supported", it.name, m)));
+            }
         };
         if out.len() as u64 != r.usize_ {
             return Err(corrupt("size does not match the directory"));

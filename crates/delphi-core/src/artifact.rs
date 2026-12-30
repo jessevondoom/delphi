@@ -26,9 +26,7 @@ pub enum Class {
 const GOVERNED_PREFIXES: [&str; 6] = ["specs/", "memory/", "agents/", "skills/", "themes/", "context/heuristics"];
 const GOVERNED_FILES: [&str; 8] = ["governance.md", "spec.md", "review.md", "agents.md", "claude.md", "gemini.md", ".github/copilot-instructions.md", "heuristics.md"];
 /// Plain types that cannot run and need no content check.
-const ARTIFACT_PLAIN: [&str; 24] = [
-    "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "avif", "mp3", "wav", "m4a", "flac", "ogg", "mp4", "mov", "webm", "mkv", "csv", "tsv", "odt", "rtf", "epub", "heic",
-];
+const ARTIFACT_PLAIN: [&str; 24] = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "avif", "mp3", "wav", "m4a", "flac", "ogg", "mp4", "mov", "webm", "mkv", "csv", "tsv", "odt", "rtf", "epub", "heic"];
 /// Types that can carry script or macros: an artifact only when the content is readable and clean.
 const ARTIFACT_CHECKED: [&str; 9] = ["svg", "html", "htm", "docx", "xlsx", "pptx", "odp", "ods", "key"];
 const SYSTEM_TEXT: [&str; 3] = ["md", "markdown", "txt"];
@@ -47,7 +45,11 @@ fn normalize(path: &str) -> Option<String> {
             s => segs.push(s),
         }
     }
-    if segs.is_empty() { None } else { Some(segs.join("/")) }
+    if segs.is_empty() {
+        None
+    } else {
+        Some(segs.join("/"))
+    }
 }
 
 /// PDF names that run script or act on open (070 §2.1 item 3: only non-scripted PDFs are artifacts).
@@ -75,18 +77,16 @@ fn has_event_handler(text: &str) -> bool {
 
 /// A PDF action name: the name itself, ended by a delimiter or the end (so `/JSON` is not `/JS`).
 fn has_pdf_action(bytes: &[u8]) -> bool {
-    PDF_ACTIONS.iter().any(|name| {
-        bytes.windows(name.len()).enumerate().any(|(i, w)| {
-            w == *name && bytes.get(i + name.len()).is_none_or(|c| !c.is_ascii_alphanumeric())
-        })
-    })
+    PDF_ACTIONS.iter().any(|name| bytes.windows(name.len()).enumerate().any(|(i, w)| w == *name && bytes.get(i + name.len()).is_none_or(|c| !c.is_ascii_alphanumeric())))
 }
 
 /// Class of a write to `path` (a logical path, relative to its root). `content` is the bytes about to
 /// be written, when known; a type that can carry script is an artifact only when its content is given
 /// and holds none. The class comes from the path and content, never from an agent's claim.
 pub fn classify(path: &str, content: Option<&[u8]>) -> Class {
-    let Some(key) = normalize(path) else { return Class::Software };
+    let Some(key) = normalize(path) else {
+        return Class::Software;
+    };
     if GOVERNED_FILES.contains(&key.as_str()) || GOVERNED_PREFIXES.iter().any(|p| key.starts_with(p)) {
         return Class::Governed;
     }
@@ -185,16 +185,7 @@ impl PromptLog {
             return Err("no operator prompt: system-started work is recorded in the daemon audit log, not the prompt log".into());
         }
         let prev = self.read_entries()?.last().map(|e| e.hash.clone()).unwrap_or_else(|| GENESIS.into());
-        let mut e = Entry {
-            ts: crate::time::now_rfc3339(),
-            task_id: task_id.into(),
-            artifact: artifact.into(),
-            op,
-            prompt: redactor.redact_str(operator_prompt).0,
-            artifact_hash: artifact_hash.map(String::from),
-            prev,
-            hash: String::new(),
-        };
+        let mut e = Entry { ts: crate::time::now_rfc3339(), task_id: task_id.into(), artifact: artifact.into(), op, prompt: redactor.redact_str(operator_prompt).0, artifact_hash: artifact_hash.map(String::from), prev, hash: String::new() };
         e.hash = entry_hash(&e);
         let mut opts = OpenOptions::new();
         opts.create(true).append(true);
@@ -275,12 +266,7 @@ mod tests {
 
     #[test]
     fn ordinary_words_ending_in_on_are_not_handlers() {
-        for c in [
-            &b"<p>configuration= on the server; a reason=x</p>"[..],
-            b"<p style=\"font-family: serif; font-weight: bold\">text</p>",
-            b"<svg><text>the button=on</text><rect width=\"1\"/></svg>",
-            b"<p>turn on = off</p>",
-        ] {
+        for c in [&b"<p>configuration= on the server; a reason=x</p>"[..], b"<p style=\"font-family: serif; font-weight: bold\">text</p>", b"<svg><text>the button=on</text><rect width=\"1\"/></svg>", b"<p>turn on = off</p>"] {
             assert_eq!(classify("a.html", Some(c)), Class::Artifact, "{}", String::from_utf8_lossy(c));
         }
     }

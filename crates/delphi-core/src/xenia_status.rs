@@ -41,19 +41,25 @@ impl StoreRef {
 /// pins do not parse is left out here (and found by `status` when asked for by name).
 pub fn list_stores(home: &Path) -> Vec<StoreRef> {
     let mut out = Vec::new();
-    let Ok(orgs) = std::fs::read_dir(home.join("xenia")) else { return out };
+    let Ok(orgs) = std::fs::read_dir(home.join("xenia")) else {
+        return out;
+    };
     for o in orgs.flatten().filter(|e| e.path().is_dir()) {
         let org = o.file_name().to_string_lossy().into_owned();
         if !is_slug(&org, 32) {
             continue;
         }
-        let Ok(stores) = std::fs::read_dir(o.path()) else { continue };
+        let Ok(stores) = std::fs::read_dir(o.path()) else {
+            continue;
+        };
         for s in stores.flatten().filter(|e| e.path().is_dir()) {
             let store = s.file_name().to_string_lossy().into_owned();
             if !is_slug(&store, 32) {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(s.path().join("state").join("pins.toml")) else { continue };
+            let Ok(text) = std::fs::read_to_string(s.path().join("state").join("pins.toml")) else {
+                continue;
+            };
             if let Ok(p) = Pins::parse(&text) {
                 if p.org() == org && p.store() == store {
                     out.push(StoreRef { org: org.clone(), store, url: p.url().to_string() });
@@ -280,7 +286,9 @@ fn roster_view(store: &Store) -> Option<RosterView> {
 
 fn freshness_view(d: &Derived) -> FreshnessView {
     match &d.freshness {
-        FreshnessState::Fresh { issued_at, expires_at, age_secs, life_used_pct } => FreshnessView { state: "fresh".into(), age_secs: Some(*age_secs), life_used_pct: Some(*life_used_pct), issued_at: Some(issued_at.clone()), expires_at: Some(expires_at.clone()) },
+        FreshnessState::Fresh { issued_at, expires_at, age_secs, life_used_pct } => {
+            FreshnessView { state: "fresh".into(), age_secs: Some(*age_secs), life_used_pct: Some(*life_used_pct), issued_at: Some(issued_at.clone()), expires_at: Some(expires_at.clone()) }
+        }
         FreshnessState::Stale { reason } => FreshnessView { state: (*reason).into(), age_secs: None, life_used_pct: None, issued_at: None, expires_at: None },
     }
 }
@@ -338,7 +346,11 @@ fn file_warnings(store: &Store) -> Vec<Warning> {
 /// Store-controlled text for a terminal: sanitized, one line, short.
 fn shown(s: &str) -> String {
     let t = crate::xenia_ingress::one_line(s);
-    if t.chars().count() > 120 { format!("{}…", t.chars().take(119).collect::<String>()) } else { t }
+    if t.chars().count() > 120 {
+        format!("{}…", t.chars().take(119).collect::<String>())
+    } else {
+        t
+    }
 }
 
 /// The warnings of spec 011 §4.1 (statement past half its life, stale), §3.2 (fewer than three admins), §4.2/§5.3
@@ -356,7 +368,11 @@ pub fn warnings(st: &Status) -> Vec<Warning> {
     }
     if let Some(f) = &st.freshness {
         if f.state != "fresh" {
-            w.push(Warning { id: "stale", severity: Severity::Warn, text: format!("the freshness statement is not current ({}): no endorsement counts, so every record reads at most L1 until an admin runs `delphi xenia admin refresh`", f.state) });
+            w.push(Warning {
+                id: "stale",
+                severity: Severity::Warn,
+                text: format!("the freshness statement is not current ({}): no endorsement counts, so every record reads at most L1 until an admin runs `delphi xenia admin refresh`", f.state),
+            });
         } else if f.life_used_pct.is_some_and(|p| p >= AGING_PCT) {
             w.push(Warning {
                 id: "statement-aging",
@@ -493,10 +509,14 @@ pub fn all(home: &Path, cfg: &VerifyConfig) -> Vec<(StoreRef, Result<Status, Str
 pub fn damaged_stores(home: &Path) -> Vec<StoreRef> {
     let good: Vec<String> = list_stores(home).iter().map(|r| r.id()).collect();
     let mut out = Vec::new();
-    let Ok(orgs) = std::fs::read_dir(home.join("xenia")) else { return out };
+    let Ok(orgs) = std::fs::read_dir(home.join("xenia")) else {
+        return out;
+    };
     for o in orgs.flatten().filter(|e| e.path().is_dir()) {
         let org = o.file_name().to_string_lossy().into_owned();
-        let Ok(stores) = std::fs::read_dir(o.path()) else { continue };
+        let Ok(stores) = std::fs::read_dir(o.path()) else {
+            continue;
+        };
         for s in stores.flatten().filter(|e| e.path().is_dir()) {
             let r = StoreRef { org: org.clone(), store: s.file_name().to_string_lossy().into_owned(), url: String::new() };
             if is_slug(&r.org, 32) && is_slug(&r.store, 32) && s.path().join("state").join("pins.toml").exists() && !good.contains(&r.id()) {
@@ -509,8 +529,8 @@ pub fn damaged_stores(home: &Path) -> Vec<StoreRef> {
 }
 
 #[cfg(test)]
-#[path = "xenia_status_tests.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "xenia_status_hardening_tests.rs"]
 mod hardening_tests;
+#[cfg(test)]
+#[path = "xenia_status_tests.rs"]
+mod tests;

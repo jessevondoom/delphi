@@ -53,7 +53,9 @@ pub(super) fn parse(v: &Value) -> Result<Tree, DocError> {
     let right = match v.get("direction").and_then(|d| d.as_str()).unwrap_or("down") {
         "down" | "top-down" => false,
         "right" | "left-right" => true,
-        other => return Err(bad(format!("`direction` is down or right, not `{}`", other))),
+        other => {
+            return Err(bad(format!("`direction` is down or right, not `{}`", other)));
+        }
     };
     Ok(Tree { nodes, right })
 }
@@ -151,6 +153,14 @@ pub(super) fn layout(t: &Tree, top: f64) -> Scene {
         (PAD * 2.0 + leaves * unit, top + rows.iter().sum::<f64>() + 42.0 * depth_max as f64 + PAD)
     };
     let names: Vec<String> = t.nodes[0].children.iter().map(|c| t.nodes[*c].label.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
-    let desc = format!("Tree diagram: {} has {} branch{}: {}. {} nodes in all, {} levels.", t.nodes[0].label.split_whitespace().collect::<Vec<_>>().join(" "), names.len(), if names.len() == 1 { "" } else { "es" }, names.join(", "), n, depth_max + 1);
+    let desc = format!(
+        "Tree diagram: {} has {} branch{}: {}. {} nodes in all, {} levels.",
+        t.nodes[0].label.split_whitespace().collect::<Vec<_>>().join(" "),
+        names.len(),
+        if names.len() == 1 { "" } else { "es" },
+        names.join(", "),
+        n,
+        depth_max + 1
+    );
     Scene { w, h, body, desc }
 }

@@ -29,7 +29,7 @@ use serde_json::Value;
 pub const SCHEMA: u32 = 1;
 
 /// The JSON Schema the envelope satisfies.
-pub const SCHEMA_TEXT: &str = include_str!("../../../schemas/messenger-envelope.schema.json");
+pub const SCHEMA_TEXT: &str = include_str!("../copied-root/schemas/messenger-envelope.schema.json");
 
 /// What the wrapped message is (closed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,9 +156,7 @@ impl Provenance {
     /// §6E.2 item 3: `operator` only for words the daemon recorded on an operator surface; everything else `agent`.
     pub fn decide(origin: &Origin) -> Provenance {
         match origin {
-            Origin::Operator(w) if !w.record.trim().is_empty() => {
-                Provenance { source: Source::Operator, record: Some(w.record.clone()) }
-            }
+            Origin::Operator(w) if !w.record.trim().is_empty() => Provenance { source: Source::Operator, record: Some(w.record.clone()) },
             _ => Provenance { source: Source::Agent, record: None },
         }
     }
@@ -282,21 +280,13 @@ pub fn wrap(w: &Wrap) -> Result<MessengerEnvelope, Refused> {
         kind: w.kind,
         route: classify(&w.facts),
         xenia_tier: XeniaTier::Local,
-        from: Sender {
-            role: w.from_role.to_string(),
-            agent_id: w.from_agent_id.map(str::to_string),
-            session: w.facts.sender.session.to_string(),
-        },
+        from: Sender { role: w.from_role.to_string(), agent_id: w.from_agent_id.map(str::to_string), session: w.facts.sender.session.to_string() },
         to: Receiver { role: w.to_role.map(str::to_string), session: w.facts.receiver.session.to_string() },
         mission: w.facts.sender.mission.map(str::to_string),
         provenance: Provenance::decide(&w.origin),
         payload_ref: w.payload_ref.to_string(),
         content_blake3: payload_blake3(w.payload),
-        scope: Scope {
-            workspace: w.facts.sender.workspace.to_string(),
-            project: w.project.map(str::to_string),
-            private: w.private,
-        },
+        scope: Scope { workspace: w.facts.sender.workspace.to_string(), project: w.project.map(str::to_string), private: w.private },
         sent_ms: w.sent_ms,
     };
     env.check()?;
@@ -305,10 +295,7 @@ pub fn wrap(w: &Wrap) -> Result<MessengerEnvelope, Refused> {
 
 fn role_ok(role: &str, themes: &ThemeResolver) -> Result<(), Refused> {
     let b = role.as_bytes();
-    let shaped = !b.is_empty()
-        && b.len() <= 64
-        && b[0].is_ascii_lowercase()
-        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-');
+    let shaped = !b.is_empty() && b.len() <= 64 && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-');
     if !shaped {
         return Err(Refused(format!("`{role}` is not a role ID")));
     }
@@ -350,8 +337,12 @@ impl MessengerEnvelope {
         }
         match (self.provenance.source, &self.provenance.record) {
             (Source::Operator, Some(r)) => bounded("provenance.record", r, 256)?,
-            (Source::Operator, None) => return Err(Refused("`source: operator` needs a `record`".into())),
-            (Source::Agent, Some(_)) => return Err(Refused("`source: agent` carries no `record`".into())),
+            (Source::Operator, None) => {
+                return Err(Refused("`source: operator` needs a `record`".into()));
+            }
+            (Source::Agent, Some(_)) => {
+                return Err(Refused("`source: agent` carries no `record`".into()));
+            }
             (Source::Agent, None) => {}
         }
         bounded("payload_ref", &self.payload_ref, 256)?;
@@ -445,10 +436,7 @@ fn has_absolute_path(s: &str) -> bool {
 
 /// The roles with a badge of their own (`specs/087` §3). Any other `from.role` (a host session's agent, [`HOST_ROLE`]) is
 /// written without one, so it never wears the operator's fallback badge.
-const BADGED: [&str; 13] = [
-    "orchestrator", "builder", "architect", "red-team", "strategist", "scout", "administrator", "assistant", "advocate", "messenger", "validator", "writer",
-    "investigator",
-];
+const BADGED: [&str; 13] = ["orchestrator", "builder", "architect", "red-team", "strategist", "scout", "administrator", "assistant", "advocate", "messenger", "validator", "writer", "investigator"];
 
 /// The relay line (`specs/001` §6E.4 item 1, with 001-A7's `· local`, §6F.1 item 4), or `None` for an `internal` envelope,
 /// which shows no messenger (§6E.4 item 2):
@@ -531,14 +519,7 @@ mod tests {
     }
 
     fn internal_facts(ancestry: &[String]) -> RouteFacts<'_> {
-        RouteFacts {
-            sender: place("s1", Some("m1")),
-            receiver: place("s1", Some("m1")),
-            sender_ancestry: ancestry,
-            receiver_task: Some("sp_root"),
-            receiver_ancestry: &[],
-            sender_task: None,
-        }
+        RouteFacts { sender: place("s1", Some("m1")), receiver: place("s1", Some("m1")), sender_ancestry: ancestry, receiver_task: Some("sp_root"), receiver_ancestry: &[], sender_task: None }
     }
 
     fn validator() -> jsonschema::Validator {

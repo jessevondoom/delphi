@@ -4,10 +4,9 @@ title: "NNN: Short Name"
 author: architect
 timestamp: "2026-01-01T00:00:00Z"   # replace with the current UTC time
 status: draft
-reviewed_by: []   # placeholder (the lint does not require it): cite [council:<id>, panel:<id>] and commit each record under missions/*/councils/; check no committed record has the same id (specs/104 §13 G5, specs/133)
+reviewed_by: []   # who read it, and where their findings are
 source_type: internal_generated
 confidence: medium
-source_mission: mission-id
 tags: [spec]
 ---
 
@@ -53,7 +52,7 @@ S0 is the spec itself, or a spike with its kill criterion written here before it
 2. **AC-2:** another one.
 
 ## 6. Verification Plan
-How each criterion is proven, by number: the test (named with `specs/NNN AC-n`), check or manual step.
+How each criterion is proven, by number: the test (named with the criterion's number), check or manual step.
 
 | Criterion | How it is verified |
 | :-- | :-- |
@@ -70,7 +69,6 @@ The architect proposes whether a decision is reversible; the operator decides. O
 | OD-1 | the question | the recommendation and its alternative | proposed: yes or no | none, or S-n |
 
 <!--
-Check with: delphi check spec <this file>
 An agent never sets `status: approved`; approval comes from the operator.
 A tiny change (about 100 lines or fewer, 3 criteria or fewer) may delete section 4, and section 8 only when no open item touches authority, an interface or something irreversible; say so in one line.
 -->

@@ -237,10 +237,13 @@ fn a_proposal_for_the_wrong_epoch_scope_or_base_is_refused() {
     let t = TestOrg::three_admins();
     assert_eq!(judge(&t, &hostile(&t, |s| s.epoch = 3)).unwrap_err(), Refusal::NotNextEpoch { expected: 2, found: 3 });
     assert_eq!(
-        judge(&t, &hostile(&t, |s| {
-            s.epoch = 1;
-            s.prev_hash = None;
-        }))
+        judge(
+            &t,
+            &hostile(&t, |s| {
+                s.epoch = 1;
+                s.prev_hash = None;
+            })
+        )
         .unwrap_err(),
         Refusal::NotNextEpoch { expected: 2, found: 1 }
     );
@@ -327,13 +330,13 @@ fn only_valid_signatures_by_active_admins_over_these_bytes_are_assembled() {
     let good = sign_epoch(&t.key("alice"), ORG, STORE, 2, &p.bytes).unwrap();
     let candidates = vec![
         good.clone(),
-        good.clone(),                                                       // a duplicate
+        good.clone(),                                                      // a duplicate
         sign_epoch(&t.key("bob"), ORG, STORE, 2, &other.bytes).unwrap(),   // over different bytes
         sign_epoch(&t.key("erin"), ORG, STORE, 2, &p.bytes).unwrap(),      // a member, not an admin
         sign_epoch(&key(90), ORG, STORE, 2, &p.bytes).unwrap(),            // a stranger
         sign_epoch(&t.key("carol"), ORG, STORE, 3, &p.bytes).unwrap(),     // wrong epoch number in the domain
         sign_epoch(&t.key("carol"), "other", STORE, 2, &p.bytes).unwrap(), // wrong org
-        ProposalSig { kid: t.did("carol"), sig: good.sig.clone() },         // someone else's signature under carol's name
+        ProposalSig { kid: t.did("carol"), sig: good.sig.clone() },        // someone else's signature under carol's name
     ];
     let file = assemble_sigs(ORG, STORE, 2, &p.bytes, &head, &candidates);
     let parsed = roster::EpochSigs::parse(&file).unwrap();

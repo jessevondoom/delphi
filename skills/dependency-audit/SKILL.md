@@ -1,6 +1,6 @@
 ---
 name: dependency-audit
-description: "Audit libraries for maintenance health, licence fit, size, and known advisories, and recommend keep, replace or drop. Use before adding or upgrading a dependency."
+description: "Audit the third-party libraries and packages a project uses for maintenance, license, size and known vulnerabilities, and recommend keep, upgrade, replace or drop."
 authorized_agents:
   - scout
 input_schema:
@@ -22,7 +22,7 @@ output_schema:
       description: "Path of the audit with a recommendation per dependency"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
   - network:gated
 ---
 # Dependency Audit
@@ -31,6 +31,7 @@ Every dependency is code you run but did not write. Check it earns its place.
 
 ## When to use
 - Adding a dependency, preparing a release, or after an advisory.
+- In everyday words: old or risky packages, outdated, unmaintained, upgrade, security advisory, licence.
 
 ## Steps
 1. List direct dependencies from the manifest and note what each is used for. A dependency used in one place is a candidate to remove.

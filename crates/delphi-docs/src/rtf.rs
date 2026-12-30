@@ -6,8 +6,36 @@ use crate::sniff::Format;
 use crate::{DocError, Extract, Limits, Unit};
 
 const SKIP: [&str; 30] = [
-    "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl", "headerr", "headerf", "footerl", "footerr", "footerf", "footnote", "fldinst", "listtable", "listoverridetable", "rsidtbl",
-    "generator", "xmlnstbl", "themedata", "colorschememapping", "latentstyles", "datastore", "operator", "author", "panose", "nonshppict", "pgdsctbl",
+    "fonttbl",
+    "colortbl",
+    "stylesheet",
+    "info",
+    "pict",
+    "object",
+    "header",
+    "footer",
+    "headerl",
+    "headerr",
+    "headerf",
+    "footerl",
+    "footerr",
+    "footerf",
+    "footnote",
+    "fldinst",
+    "listtable",
+    "listoverridetable",
+    "rsidtbl",
+    "generator",
+    "xmlnstbl",
+    "themedata",
+    "colorschememapping",
+    "latentstyles",
+    "datastore",
+    "operator",
+    "author",
+    "panose",
+    "nonshppict",
+    "pgdsctbl",
 ];
 
 fn cp1252(b: u8) -> char {

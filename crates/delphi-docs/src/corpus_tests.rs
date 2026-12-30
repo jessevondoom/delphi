@@ -44,7 +44,9 @@ fn real_world_corpus() {
     // per format: files, read, refused or failed, with losses, milliseconds, characters
     let mut by_format: std::collections::BTreeMap<String, [u64; 6]> = std::collections::BTreeMap::new();
     for f in &files {
-        let Ok(bytes) = std::fs::read(f) else { continue };
+        let Ok(bytes) = std::fs::read(f) else {
+            continue;
+        };
         let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let t = Instant::now();
         let r = extract(&bytes, &name, &Request::default(), &Limits::default());

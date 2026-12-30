@@ -12,9 +12,45 @@ pub const PUBLIC_SUFFIXES: [&str; 17] = ["co.uk", "org.uk", "ac.uk", "gov.uk", "
 /// Hosts whose subdomains belong to unrelated tenants: trusted only as a named sub-host (`alice.github.io`), never as the suffix.
 /// It is also where [`site_of`] stops, so a fetch card names the tenant (`alice.workers.dev`), not the platform.
 pub const SHARED_SUBDOMAIN_HOSTS: [&str; 38] = [
-    "github.io", "gitlab.io", "blogspot.com", "herokuapp.com", "pages.dev", "netlify.app", "vercel.app", "wordpress.com", "web.app", "firebaseapp.com", "s3.amazonaws.com", "substack.com", "medium.com", "tumblr.com", "notion.site",
+    "github.io",
+    "gitlab.io",
+    "blogspot.com",
+    "herokuapp.com",
+    "pages.dev",
+    "netlify.app",
+    "vercel.app",
+    "wordpress.com",
+    "web.app",
+    "firebaseapp.com",
+    "s3.amazonaws.com",
+    "substack.com",
+    "medium.com",
+    "tumblr.com",
+    "notion.site",
     // Added by 098-A1-F3: shared hosting and serverless platforms whose free subdomains anyone can take.
-    "workers.dev", "fly.dev", "onrender.com", "appspot.com", "azurewebsites.net", "azurestaticapps.net", "cloudfront.net", "cloudfunctions.net", "a.run.app", "amplifyapp.com", "glitch.me", "replit.app", "repl.co", "railway.app", "surge.sh", "deno.dev", "readthedocs.io", "gitbook.io", "ngrok.io", "ngrok-free.app", "webflow.io", "wixsite.com", "neocities.org",
+    "workers.dev",
+    "fly.dev",
+    "onrender.com",
+    "appspot.com",
+    "azurewebsites.net",
+    "azurestaticapps.net",
+    "cloudfront.net",
+    "cloudfunctions.net",
+    "a.run.app",
+    "amplifyapp.com",
+    "glitch.me",
+    "replit.app",
+    "repl.co",
+    "railway.app",
+    "surge.sh",
+    "deno.dev",
+    "readthedocs.io",
+    "gitbook.io",
+    "ngrok.io",
+    "ngrok-free.app",
+    "webflow.io",
+    "wixsite.com",
+    "neocities.org",
 ];
 
 /// The site a host belongs to, as a fetch card shows it (`specs/098` §20.10 D1b: "the registrable domain prominent").
@@ -32,19 +68,30 @@ pub fn site_of(host: &str) -> String {
     if labels.len() <= 2 || PUBLIC_SUFFIXES.contains(&h.as_str()) || SHARED_SUBDOMAIN_HOSTS.contains(&h.as_str()) {
         return h;
     }
-    let suffix = PUBLIC_SUFFIXES
-        .iter()
-        .chain(SHARED_SUBDOMAIN_HOSTS.iter())
-        .filter(|s| h.ends_with(&format!(".{s}")))
-        .map(|s| s.split('.').count())
-        .max()
-        .unwrap_or(1);
+    let suffix = PUBLIC_SUFFIXES.iter().chain(SHARED_SUBDOMAIN_HOSTS.iter()).filter(|s| h.ends_with(&format!(".{s}"))).map(|s| s.split('.').count()).max().unwrap_or(1);
     labels[labels.len() - (suffix + 1).min(labels.len())..].join(".")
 }
 
 /// Hosts that serve many tenants by path (`medium.com/@x`, `github.com/x`): never trusted host-wide (`specs/098` §20.9 P1 4).
 pub const PATH_TENANT_HOSTS: [&str; 18] = [
-    "medium.com", "substack.com", "github.com", "gitlab.com", "bitbucket.org", "sites.google.com", "docs.google.com", "drive.google.com", "dropbox.com", "linkedin.com", "x.com", "twitter.com", "facebook.com", "reddit.com", "youtube.com", "scribd.com", "academia.edu", "researchgate.net",
+    "medium.com",
+    "substack.com",
+    "github.com",
+    "gitlab.com",
+    "bitbucket.org",
+    "sites.google.com",
+    "docs.google.com",
+    "drive.google.com",
+    "dropbox.com",
+    "linkedin.com",
+    "x.com",
+    "twitter.com",
+    "facebook.com",
+    "reddit.com",
+    "youtube.com",
+    "scribd.com",
+    "academia.edu",
+    "researchgate.net",
 ];
 
 /// Why `host` (ASCII, lower case) may not be written to a trusted list by a triage answer, `delphi sources trust|reject` or an org
@@ -75,10 +122,7 @@ pub fn entry_refusal(host: &str, trust: bool) -> Option<&'static str> {
 /// A host the job may never fetch whatever the lists say: addresses, single-label names and local-network suffixes.
 pub fn is_internal_host(host: &str) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
-    h.parse::<std::net::IpAddr>().is_ok()
-        || h.starts_with('[')
-        || !h.contains('.')
-        || ["localhost", "local", "internal", "lan", "home", "corp", "intranet", "localdomain"].iter().any(|s| h == *s || h.ends_with(&format!(".{}", s)))
+    h.parse::<std::net::IpAddr>().is_ok() || h.starts_with('[') || !h.contains('.') || ["localhost", "local", "internal", "lan", "home", "corp", "intranet", "localdomain"].iter().any(|s| h == *s || h.ends_with(&format!(".{}", s)))
 }
 
 /// Where an org bundle ships its hosts, relative to the bundle root (`specs/098` §20.10 D2).
@@ -186,10 +230,7 @@ mod tests {
     #[test]
     fn a_good_file_parses_and_every_bad_entry_is_named() {
         let good = "[[host]]\nhost = \"journal.example.org\"\nkind = \"journal\"\n\n[[host]]\nhost = \"spam.example\"\nblock = true\n";
-        assert_eq!(
-            parse_org_hosts(good).unwrap(),
-            vec![OrgHost { host: "journal.example.org".into(), kind: Some("journal".into()), block: false }, OrgHost { host: "spam.example".into(), kind: None, block: true }]
-        );
+        assert_eq!(parse_org_hosts(good).unwrap(), vec![OrgHost { host: "journal.example.org".into(), kind: Some("journal".into()), block: false }, OrgHost { host: "spam.example".into(), kind: None, block: true }]);
         assert_eq!(parse_org_hosts("").unwrap(), vec![]);
         for (text, word) in [
             ("[[host]]\nhost = \"*.example.org\"\nkind = \"news\"\n", "not an exact host name"),

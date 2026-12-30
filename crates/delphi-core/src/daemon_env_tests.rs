@@ -193,7 +193,9 @@ fn specs_137_ac7_a_handed_over_value_is_held_and_a_reserved_name_refused() {
 /// The env: names of every credential reference in the trusted blocks, with where each is named.
 #[test]
 fn credential_names_are_found_in_every_ratified_table() {
-    let v: toml::Value = toml::from_str("[[endpoints]]\nid = \"a\"\ncredential = \"env:A_KEY\"\n[[endpoints]]\nid = \"b\"\ncredential = \"keychain:b\"\n[search.brave]\ncredential = \"env:BRAVE_API_KEY\"\n[auth.corp]\nclient_secret = \"env:CORP\"\n").unwrap();
+    let v: toml::Value =
+        toml::from_str("[[endpoints]]\nid = \"a\"\ncredential = \"env:A_KEY\"\n[[endpoints]]\nid = \"b\"\ncredential = \"keychain:b\"\n[search.brave]\ncredential = \"env:BRAVE_API_KEY\"\n[auth.corp]\nclient_secret = \"env:CORP\"\n")
+            .unwrap();
     assert_eq!(credential_names(&v), vec![("CORP".into(), "[auth.corp]".into()), ("A_KEY".into(), "endpoint a".into()), ("BRAVE_API_KEY".into(), "[search.brave]".into())]);
 }
 

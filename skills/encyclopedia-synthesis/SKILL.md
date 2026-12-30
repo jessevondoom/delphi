@@ -1,6 +1,6 @@
 ---
 name: encyclopedia-synthesis
-description: "Write a library or KB page from records: lead, citations, caveats. Proposed through `propose_kb_page`, never written into the library by hand."
+description: "Write an encyclopedia-style page about a subject from sources and claims already in the library: a lead that stands alone, sections, a citation on every sentence. Use when a topic needs a reference page."
 authorized_agents:
   - writer
 input_schema:
@@ -17,7 +17,7 @@ input_schema:
     records:
       type: array
       items: {type: string}
-      description: "Claims, source excerpts and image assets the daemon gathered, each with its id"
+      description: "Claims, source excerpts and images from the library, each with its id"
 output_schema:
   type: object
   required: ["page"]
@@ -33,8 +33,9 @@ required_permissions:
 A reader should know what the subject is after the first sentence, and be able to check every fact after the last.
 
 ## When to use
-- A search needs a page that answers the query from the library's claims, sources and images.
+- A question should be answered by a page built from the library's claims and sources.
 - An existing page is being refreshed or expanded with new records.
+- In everyday words: wiki article, reference page, overview of a subject, background page.
 
 ## Prose
 1. Plain, direct words. Short sentences. Say a thing once, in the order a curious stranger would ask about it.
@@ -50,48 +51,28 @@ A reader should know what the subject is after the first sentence, and be able t
    where `slug` is the lowercase hyphenated query for the other topic.
 2. **Title**: `# Title`.
 3. **Lead**: one to three paragraphs before the first `##`. It stands alone as a summary.
-4. **Infobox** (search pages only; a topic page has none, `specs/144` A2): a two-column table, `| Attribute | Summary |`, three to six rows of key facts. A table needs a caption line with a citation next to it, and on any page each row carries its own citation.
+4. **Infobox**: a two-column table, `| Attribute | Summary |`, three to six rows of key facts. A table needs a caption line with a citation next to it, and on any page each row carries its own citation.
 5. **Contents**: `## Contents` as a numbered list of anchor links, only when there are two or more `##` sections. The slug is the heading in lowercase with spaces as hyphens:
    ```markdown
    1. [Section](#section-slug)
    ```
 6. **Sections**: `##` and `###` headings. Put a figure where it helps:
-   - From ASSETS in the records, put the image on its own line:
-     ```markdown
-     ![what it shows](lib:<source-id>/<file>)
-     *Figure 1: what to notice [s-id].*
-     ```
-     Use only assets listed in the records, and cite the source the asset belongs to.
-   - Or ask Delphi to render a chart or diagram from cited records with a fenced ` ```figure ` block holding one JSON object with `"type"` (`bar`, `line`, `pie`, `flow`, `tree`, `sequence`, `timeline`, `matrix`, etc.), `"title"`, inline `"data"` (charts) or `"nodes"`/`"edges"` (diagrams), and `"from": ["c-...", "s-..."]`. Every number in a chart's data must appear in a record named in `"from"`, and every diagram node label must appear in your page text. Never write `Figure made by ...` or picture credits; the daemon writes those lines.
-7. **Citations**: `[c-id]` for a claim and `[s-id]` for a source, using only ids you were given. On a topic page every sentence, list item and table row carries its own, after it (`specs/144` §2.2), and a sentence no record states is left out. On a search page a citation may follow the sentence or paragraph it supports.
-8. Do not write the banner or a bibliography table. The daemon adds them; its table is the page's References.
+   ```markdown
+   ![what it shows](<path of the image>)
+   *Figure 1: what to notice [s-<source-id>].*
+   ```
+   Use only images the records hold, and cite the source each belongs to. Every number in a chart must appear in a record you cite.
+7. **Citations**: `[c-id]` for a claim and `[s-id]` for a source, using only ids you were given. Every sentence, list item and table row carries its own, after it, and a sentence no record states is left out.
 
 ## Disambiguation page
 When the records split evenly across unrelated meanings and none dominates, write a disambiguation page instead: a one-sentence lead (`**Query** may refer to:`), then a bulleted list, one line per meaning, each linking with a cited one-line description:
 ```markdown
 * [Meaning](page:slug) - short summary [s-id].
 ```
-End with `kind=disambiguation` on the closing line.
 
-## Cache lifetime
-End the page with one line the daemon reads and removes:
+## Done when
+`delphi check <page>` reports nothing left to fix, or what it still reports is shown to the reader as unsupported, and the first paragraph answers the question on its own.
 
-`<!-- page: kind=article; volatility=low; days=90; reason=one short reason -->`
-
-Pick the volatility from how fast the subject changes:
-- `high`, 1 to 7 days: live incidents, current work, fast-moving numbers, pages that lean on unconfirmed notes.
-- `medium`, 14 to 30 days: evolving software, active specs, tool documentation.
-- `low`, 60 to 180 days: ratified specifications, stable interfaces, settled procedure.
-- `timeless`, 180 to 365 days: history, mathematics, science, archived records.
-
-The daemon clamps `days` to its configured bounds and writes the expiry. If you leave the line out, the page is treated as `medium`, 30 days.
-
-## Expanded depth
-When `depth` is `expanded`, the records include material fetched from reputable outside sources. Add sections for context, history or open questions, place the new figures, and keep every added statement cited. Do not drop what a summary page already said unless a newer record contradicts it.
-
-## Long depth (topic pages)
-When `depth` is `long`, the page is a topic's, and the brief gives you a DRAFT TO EXPAND after the records: an outline code made from the topic's research.
-- Follow the outline's structure and order. Its markers name the records each block rests on; a block with no marker supports nothing.
-- Write from the records' passages, not from the outline's words. Every sentence, list item, table row and caption ends with its own marker.
-- A lead of up to four paragraphs, then `##` sections, as long as the records support and no longer. Do not pad a thin topic.
-- The daemon writes the hatnote, `## Contents` and the navigation; leave them out. No infobox.
+## Pitfalls
+- Padding a thin subject. Two paragraphs that answer the question beat six of filler.
+- Smoothing over two sources that disagree.

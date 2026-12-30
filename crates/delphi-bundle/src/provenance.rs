@@ -100,7 +100,9 @@ pub fn describe(level: Level, publisher: &str, signer: Option<&str>, previous: O
         Level::KnownPublisher => format!("signed by {}, same publisher as {}", publisher, previous.unwrap_or("the version before")),
         // A store bundle is described by `describe_store`, which has the store and the stewards; this is the fallback.
         Level::Endorsed => format!("endorsed, added from {}", source),
-        Level::MemberSigned => format!("signed by {}, member of the store, not endorsed", publisher),
+        Level::MemberSigned => {
+            format!("signed by {}, member of the store, not endorsed", publisher)
+        }
     }
 }
 

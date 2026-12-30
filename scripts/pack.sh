@@ -1,0 +1,108 @@
+#!/bin/bash
+# Make one release folder: the program and every file a person who uses Delphi needs, listed with their hashes in RELEASE.json.
+#   scripts/pack.sh [--dirty] [<out folder>]      default: target/pack/delphi-<version>-<build>
+# It refuses a tree with uncommitted changes unless told --dirty, and replaces a folder only when that folder is an intact release.
+# It installs and publishes nothing. Its last step tries the packed program itself.
+set -eu
+say() { echo "pack: $*"; }
+die() { echo "pack: $*" >&2; exit 1; }
+
+dirty="" out=""
+for a in "$@"; do
+  case $a in
+    --dirty) dirty=1 ;;
+    -*) echo "usage: scripts/pack.sh [--dirty] [<out folder>]" >&2; exit 2 ;;
+    *) [ -z "$out" ] || die "name one out folder only"; out=$a ;;
+  esac
+done
+case $out in "" | /*) ;; *) out=$PWD/$out ;; esac
+out=${out%/}
+t0=$(date +%s)
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+cd "$root"
+command -v cargo >/dev/null 2>&1 || PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+export PATH
+command -v cargo >/dev/null 2>&1 || die "cargo not found, on PATH or in ~/.cargo/bin"
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/delphi-next/Cargo.toml | head -1)
+grep -q "^## $version\$" CHANGES.md || die "CHANGES.md has no part headed '## $version'"
+build=$(git rev-parse --short=12 HEAD)
+if [ -n "$(git status --porcelain)" ]; then
+  [ -n "$dirty" ] || die "there are uncommitted changes. Commit them, or pass --dirty for a folder marked as such"
+  build=$build-dirty
+fi
+[ -n "$out" ] || out=$root/target/pack/delphi-$version-$build
+if [ -L "$out" ]; then die "$out is a link; name a real folder"; fi
+if [ -e "$out" ] && [ ! -f "$out/RELEASE.json" ]; then die "$out exists and was not made by this script; name another folder"; fi
+
+say "building the program, version $version, build $build (some minutes the first time)"
+# The compiler writes source paths into a program. These replace the ones of this computer; the last match wins.
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+sep=$(printf '\037')
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=home${sep}--remap-path-prefix=$cargo_home=cargo${sep}--remap-path-prefix=$root=delphi"
+export CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_INCREMENTAL=0
+cargo build --release --locked --offline -q -p delphi-next --bin delphi --example release_folder
+built=${CARGO_TARGET_DIR:-$root/target}/release
+tool=$built/examples/release_folder
+if [ -e "$out" ]; then "$tool" check "$out" >/dev/null || die "$out is not an intact release folder, so it was left alone; name another folder"; fi
+
+say "copying the files"
+mkdir -p "$(dirname "$out")"
+stage=$(mktemp -d "$out.partial.XXXXXX")
+try=$(mktemp -d)
+trap 'rm -rf "$stage" "$try"' EXIT
+chmod 755 "$stage"
+cp "$built/delphi" "$stage/delphi"
+# Only files git knows (with --dirty, new ones too). Left out: the plugins' READMEs, which are notes for people who work on Delphi, and
+# plugins/ENTRY.txt, which the program already holds. Of charter/ only the text the roles carry.
+git ls-files -z --cached --others --exclude-standard -- roles skills dashboard plugins charter/CHARTER.md charter/CHARTER-EXCERPT.md .claude-plugin/marketplace.json .github/plugin/marketplace.json CHANGES.md RELIED-ON.md |
+  while IFS= read -r -d '' f; do
+    case $f in plugins/*/README.md | plugins/ENTRY.txt) continue ;; esac
+    [ -e "$f" ] || continue
+    mkdir -p "$stage/$(dirname "$f")"
+    cp -P "$f" "$stage/$f"
+  done
+# A host shows the version its plugin file names.
+for f in plugins/claude-code/.claude-plugin/plugin.json plugins/copilot/.claude-plugin/plugin.json plugins/antigravity/plugin.json; do
+  sed "s/^\( *\"version\": \)\"[^\"]*\"/\1\"$version\"/" "$f" > "$stage/$f"
+  grep -q "\"version\": \"$version\"" "$stage/$f" || die "could not put the version into $f"
+done
+
+say "looking for anything private"
+private=""
+look() { # <what it is> <text> [grep options]
+  what=$1 text=$2; shift 2
+  [ -n "$text" ] || return 0
+  hits=$(cd "$stage" && LC_ALL=C grep -rlaF "$@" -e "$text" .) || [ $? -eq 1 ] || die "the search for $what failed"
+  [ -z "$hits" ] || { private=1; echo "pack: $what is in:" >&2; echo "$hits" | sed 's/^/  /' >&2; }
+}
+look "the home folder's path" "$HOME"
+look "the path of this source tree" "$root"
+look "the account name" "$(id -un)" -iw
+look "the person's name (git)" "$(git config user.name || true)" -iw
+look "the person's name (account)" "$(id -F 2>/dev/null || true)" -iw
+look "the person's email" "$(git config user.email || true)" -i
+[ -z "$private" ] || die "stopped: nothing was made"
+
+"$tool" write "$stage" "$version" "$build" "$(date -u +%Y-%m-%d)"
+
+say "trying the packed program through two links"
+"$tool" check "$stage" | sed 's/^/pack: /'
+mkdir "$try/bin" "$try/home"
+ln -s "$stage" "$try/current"
+ln -s ../current/delphi "$try/bin/delphi"
+packed() { (cd "$try" && env -i HOME="$try/home" PATH=/usr/bin:/bin ./bin/delphi --home "$try/home" --library "$try/home/library" "$@"); }
+says=$(packed --version)
+case $says in *"$version, build $build, "*) say "$says" ;; *) die "--version says: $says" ;; esac
+packed role list | grep -q '^verdict: ok: 12 roles served' || die "the packed program does not list twelve roles"
+packed role show builder >/dev/null 2>&1 || die "the packed program does not print a role"
+packed skill table >/dev/null || die "the packed program's skill table does not hold"
+# Its operator dashboard: a page of a small document, made and listed.
+printf '# One\n\nWords.\n' > "$try/doc.md"
+printf '{"read_by": "nobody", "items": {"One": {"name": "One", "plain": "It is new."}}}' > "$try/notes.json"
+packed spec review doc.md --notes notes.json >/dev/null && [ -f "$try/home/library/projects/unfiled/reviews/index.html" ] || die "the packed program does not make a spec review"
+"$tool" check "$stage" >/dev/null || die "running the program changed its folder"
+
+if [ -e "$out" ]; then rm -rf "$out"; fi
+mv "$stage" "$out"
+say "done in $(($(date +%s) - t0)) s: $out ($(du -sh "$out" | cut -f1 | tr -d ' '), $(find "$out" -type f | wc -l | tr -d ' ') files)"

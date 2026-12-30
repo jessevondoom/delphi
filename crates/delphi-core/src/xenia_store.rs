@@ -146,7 +146,9 @@ fn dir_size(p: &Path) -> u64 {
     let mut total = 0;
     let Ok(rd) = fs::read_dir(p) else { return 0 };
     for e in rd.flatten() {
-        let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+        let Ok(m) = fs::symlink_metadata(e.path()) else {
+            continue;
+        };
         if m.is_dir() {
             total += dir_size(&e.path());
         } else {
@@ -262,7 +264,10 @@ pub enum Refused {
     /// The root `.gitattributes` is missing or not the byte-exact one (spec 012 §7, test 16).
     Gitattributes(AttrsRefusal),
     /// A new git object over the per-object cap.
-    ObjectTooLarge { sha: String, size: u64 },
+    ObjectTooLarge {
+        sha: String,
+        size: u64,
+    },
     TooManyObjects,
     TooManyCommits,
     /// The fetch grew the clone past the byte cap, or the new objects sum past it.
@@ -307,9 +312,15 @@ pub struct NonFastForward {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fetch {
-    UpToDate { head: String },
+    UpToDate {
+        head: String,
+    },
     /// A fast-forward (or the first fetch) that passed every cap and tree check. `entries` is the tip tree.
-    Advanced { head: String, from: Option<String>, entries: Vec<TreeEntry> },
+    Advanced {
+        head: String,
+        from: Option<String>,
+        entries: Vec<TreeEntry>,
+    },
     NonFastForward(NonFastForward),
     Refused(Refused),
     /// The host could not be reached or has no such branch; offline sync keeps working from what is accepted.
@@ -326,11 +337,24 @@ pub struct Snapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncReport {
     /// The host serves the head already accepted. Nothing was read or written.
-    UpToDate { head: String },
-    Accepted { head: String, from: Option<String>, snapshot: Snapshot, quarantined: Vec<(String, &'static str)>, added: usize, superseded: usize, unchanged: usize },
+    UpToDate {
+        head: String,
+    },
+    Accepted {
+        head: String,
+        from: Option<String>,
+        snapshot: Snapshot,
+        quarantined: Vec<(String, &'static str)>,
+        added: usize,
+        superseded: usize,
+        unchanged: usize,
+    },
     /// The sticky rules found tampering. Nothing was applied: the accepted head and the stored state are
     /// exactly as before, so every stored version keeps its effect (spec 011 §3.5, §4.3).
-    Tampering { head: String, refusals: Vec<Refusal> },
+    Tampering {
+        head: String,
+        refusals: Vec<Refusal>,
+    },
     NonFastForward(NonFastForward),
     Refused(Refused),
     Unavailable(String),
@@ -351,6 +375,9 @@ pub fn classify_by_layout(path: &str, bytes: &[u8], rev_of: &dyn Fn(&[u8]) -> st
 // The store.
 
 pub struct Store {
+    /// The settings file the share check reads (ARCH-8): the same one as every other command, never one under the store's home.
+    pub(crate) config: Option<std::path::PathBuf>,
+    pub(crate) share_approval: fn(&str) -> std::result::Result<(), String>,
     pub(crate) org: String,
     pub(crate) store: String,
     pub paths: StorePaths,
@@ -372,12 +399,25 @@ fn valid_branch(b: &str) -> bool {
 
 pub(crate) fn private_dir(p: &Path) -> Result<()> {
     match fs::symlink_metadata(p) {
-        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => return Err(Error::Key("a store directory is a symlink or not a directory")),
+        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+            return Err(Error::Key("a store directory is a symlink or not a directory"));
+        }
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(p).map_err(io)?,
         Err(e) => return Err(io(e)),
     }
     fs::set_permissions(p, fs::Permissions::from_mode(0o700)).map_err(io)
+}
+
+/// Why a push was stopped before git ran (SHARE-7).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ReviewRefusal {
+    /// The files could not be read.
+    Io(String),
+    /// The share check refused, with its reason, or there was no terminal to ask at.
+    Rule(String),
+    /// The person asked did not confirm.
+    Denied,
 }
 
 impl Store {
@@ -390,7 +430,11 @@ impl Store {
         for d in [home.join("xenia"), home.join("xenia").join(org), paths.root.clone(), paths.state.clone(), paths.empty_hooks.clone(), paths.empty_home.clone()] {
             private_dir(&d)?;
         }
-        let s = Store { org: org.to_string(), store: store.to_string(), paths, url, branch: "main".into(), caps: Caps::default() };
+        let s = Store {
+            config: crate::share_check::config_path(None),
+            share_approval: |preview| crate::share_check::Approval::approve(&mut crate::share_check::TerminalApproval, preview),
+            org: org.to_string(), store: store.to_string(), paths, url, branch: "main".into(), caps: Caps::default()
+        };
         s.init_clone()?;
         Ok(s)
     }
@@ -398,6 +442,46 @@ impl Store {
     pub fn with_caps(mut self, caps: Caps) -> Store {
         self.caps = caps;
         self
+    }
+
+    /// Use the settings file a caller resolved itself (`--home`).
+    pub fn with_config(mut self, config: std::path::PathBuf) -> Store {
+        self.config = Some(config);
+        self
+    }
+
+    /// Also points the check away from the developer's own settings file.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_test_share_approval(mut self) -> Store {
+        self.config = Some(self.paths.root.join("test-config.toml"));
+        self.share_approval = |preview| {
+            assert!(preview.contains("Destination:") && preview.contains("Files (BLAKE3"));
+            Ok(())
+        };
+        self
+    }
+
+    pub(crate) fn review_push(&self, commit: &str, branch: &str) -> std::result::Result<(), ReviewRefusal> {
+        // A sync snapshot filters down to records/ and roster/. Git also sends the other blobs.
+        let io = |e: Error| ReviewRefusal::Io(e.to_string());
+        let rule = |w: &str| ReviewRefusal::Rule(w.into());
+        let entries = self.list_tree(commit).map_err(io)?.map_err(|e| rule(e.reason()))?;
+        let mut remaining = self.caps.max_total_bytes;
+        for entry in &entries {
+            let size = entry.size.ok_or_else(|| rule("cannot review a gitlink"))?;
+            remaining = remaining.checked_sub(size).ok_or_else(|| rule("share exceeds the store byte limit"))?;
+        }
+        let blobs = self.read_blobs(&entries).map_err(io)?;
+        let mut files = crate::share_check::Files::new();
+        for (entry, bytes) in entries.into_iter().zip(blobs) {
+            files.insert(String::from_utf8(entry.path).map_err(|_| rule("non-UTF-8 share path"))?, bytes);
+        }
+        let config = self.config.as_deref().ok_or_else(|| rule("no configuration directory for the share check"))?;
+        let mut declined = false;
+        let mut approval = |preview: &str| (self.share_approval)(preview).inspect_err(|e| declined = e != crate::share_check::NO_TERMINAL);
+        let mut review = crate::share_check::Review { config, projects: &[&self.store], approval: &mut approval };
+        let checked = review.check(&format!("Publish Xenia snapshot {commit}"), &format!("{} refs/heads/{branch}", self.url.url), &files);
+        checked.map_err(|w| if declined { ReviewRefusal::Denied } else { ReviewRefusal::Rule(w) })
     }
 
     pub fn with_branch(mut self, branch: &str) -> Result<Store> {
@@ -411,7 +495,9 @@ impl Store {
     fn init_clone(&self) -> Result<()> {
         let c = &self.paths.clone;
         match fs::symlink_metadata(c) {
-            Ok(m) if m.file_type().is_symlink() || !m.is_dir() => return Err(Error::Key("the clone path is a symlink or not a directory")),
+            Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+                return Err(Error::Key("the clone path is a symlink or not a directory"));
+            }
             Ok(_) => {
                 if !c.join("HEAD").is_file() || !c.join("objects").is_dir() {
                     return Err(Error::Key("the clone directory is not a git repository"));
@@ -584,7 +670,9 @@ impl Store {
         let out = match run(c, None, cap, Duration::from_secs(self.caps.fetch_timeout_secs), None) {
             Ok(o) => o,
             Err(RunFail::TooMuchOutput) => return Ok(Some(Refused::TooManyObjects)),
-            Err(RunFail::Timeout) => return Ok(Some(Refused::Malformed("listing new objects timed out"))),
+            Err(RunFail::Timeout) => {
+                return Ok(Some(Refused::Malformed("listing new objects timed out")));
+            }
             Err(_) => return Err(Error::Io("git rev-list failed".into())),
         };
         if out.code != 0 {
@@ -604,7 +692,9 @@ impl Store {
         let out = match run(c, Some(stdin), shas.len() * 160 + 1024, Duration::from_secs(self.caps.fetch_timeout_secs), None) {
             Ok(o) if o.code == 0 => o,
             Ok(_) => return Ok(Some(Refused::Malformed("objects are missing or corrupt"))),
-            Err(RunFail::TooMuchOutput) | Err(RunFail::Timeout) => return Ok(Some(Refused::Malformed("measuring objects failed"))),
+            Err(RunFail::TooMuchOutput) | Err(RunFail::Timeout) => {
+                return Ok(Some(Refused::Malformed("measuring objects failed")));
+            }
             Err(_) => return Err(Error::Io("git cat-file failed".into())),
         };
         let (mut total, mut commits) = (0u64, 0u64);
@@ -641,7 +731,9 @@ impl Store {
             Ok(o) if o.code == 0 => o,
             Ok(_) => return Ok(Err(Refused::Malformed("the tree cannot be listed"))),
             Err(RunFail::TooMuchOutput) => return Ok(Err(Refused::TreeTooLarge)),
-            Err(RunFail::Timeout) => return Ok(Err(Refused::Malformed("listing the tree timed out"))),
+            Err(RunFail::Timeout) => {
+                return Ok(Err(Refused::Malformed("listing the tree timed out")));
+            }
             Err(_) => return Err(Error::Io("git ls-tree failed".into())),
         };
         match store::parse_ls_tree(&out.stdout, &self.caps) {
@@ -703,7 +795,9 @@ impl Store {
         let p = &self.paths.sticky;
         let m = match fs::symlink_metadata(p) {
             Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(StickyState::new(&self.org, &self.store)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(StickyState::new(&self.org, &self.store));
+            }
             Err(e) => return Err(io(e)),
         };
         if !m.file_type().is_file() {

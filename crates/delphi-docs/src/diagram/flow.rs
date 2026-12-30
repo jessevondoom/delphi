@@ -63,7 +63,9 @@ pub(super) fn parse(v: &Value) -> Result<Flow, DocError> {
             "start" => NodeKind::Start,
             "end" => NodeKind::End,
             "decision" => NodeKind::Decision,
-            other => return Err(bad(format!("node `{}` has kind `{}`; use step, start, end or decision", id, other))),
+            other => {
+                return Err(bad(format!("node `{}` has kind `{}`; use step, start, end or decision", id, other)));
+            }
         };
         let group = match short(n, "group", 40, "a group name")? {
             Some(g) => Some(match groups.iter().position(|x| *x == g) {
@@ -105,7 +107,9 @@ pub(super) fn parse(v: &Value) -> Result<Flow, DocError> {
     let right = match v.get("direction").and_then(|d| d.as_str()).unwrap_or("down") {
         "down" | "top-down" => false,
         "right" | "left-right" => true,
-        other => return Err(bad(format!("`direction` is down or right, not `{}`", other))),
+        other => {
+            return Err(bad(format!("`direction` is down or right, not `{}`", other)));
+        }
     };
     Ok(Flow { nodes, edges, right, groups })
 }
@@ -344,7 +348,13 @@ pub(super) fn layout(fl: &Flow, top: f64) -> Scene {
             s
         }
     };
-    let across = |p: (f64, f64), off: f64| if dir_down { (p.0 + off, p.1) } else { (p.0, p.1 + off) };
+    let across = |p: (f64, f64), off: f64| {
+        if dir_down {
+            (p.0 + off, p.1)
+        } else {
+            (p.0, p.1 + off)
+        }
+    };
 
     // --- draw: edges first, so the nodes sit over them
     let mut body = String::new();
@@ -409,7 +419,15 @@ pub(super) fn layout(fl: &Flow, top: f64) -> Scene {
     // --- size and description
     let (cw, ch) = if dir_down { (span, along_total) } else { (along_total, span) };
     let steps = fl.nodes.iter().filter(|n| n.kind != NodeKind::Decision).count();
-    let mut desc = format!("Flow diagram with {} step{}{} and {} connection{}, running {}. ", steps, if steps == 1 { "" } else { "s" }, if steps == n { String::new() } else { format!(" and {} decision{}", n - steps, if n - steps == 1 { "" } else { "s" }) }, fl.edges.len(), if fl.edges.len() == 1 { "" } else { "s" }, if dir_down { "top to bottom" } else { "left to right" });
+    let mut desc = format!(
+        "Flow diagram with {} step{}{} and {} connection{}, running {}. ",
+        steps,
+        if steps == 1 { "" } else { "s" },
+        if steps == n { String::new() } else { format!(" and {} decision{}", n - steps, if n - steps == 1 { "" } else { "s" }) },
+        fl.edges.len(),
+        if fl.edges.len() == 1 { "" } else { "s" },
+        if dir_down { "top to bottom" } else { "left to right" }
+    );
     let names = |i: usize| escape_text(&fl.nodes[i].label);
     let parts: Vec<String> = fl.edges.iter().take(60).map(|e| format!("{} to {}{}", names(e.from), names(e.to), e.label.as_ref().map(|l| format!(" ({})", escape_text(l))).unwrap_or_default())).collect();
     desc.push_str(&parts.join("; "));

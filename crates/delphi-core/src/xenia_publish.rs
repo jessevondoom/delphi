@@ -49,7 +49,7 @@
 //! operator is shown ([`Preview`]) and what comes back ([`Decision`]). CLI wiring is X9.
 
 use crate::xenia_scan::{self, Block, Flag, ScanContext};
-use crate::xenia_store::{git_command, run, short, RunFail, Store};
+use crate::xenia_store::{git_command, run, short, ReviewRefusal, RunFail, Store};
 use crate::xenia_sync::{GitSource, VerifiedSync, VerifyConfig};
 use delphi_xenia::freshness::FreshnessState;
 use delphi_xenia::identity::Identity;
@@ -96,7 +96,11 @@ pub enum PublishError {
     WrongKey,
     SignerNotActive,
     /// A new revision must be higher than the one in the store.
-    RevRegression { id: String, have: u64, want: u64 },
+    RevRegression {
+        id: String,
+        have: u64,
+        want: u64,
+    },
     /// An id that exists is not ours (or is of another kind).
     IdTaken(String),
     NotOwner(String),
@@ -169,7 +173,9 @@ impl std::fmt::Display for PublishError {
             PublishError::Denied => write!(f, "not published: the operator declined"),
             PublishError::ApprovalMismatch => write!(f, "refused: the approval is not for the bytes held; nothing was signed"),
             PublishError::SourceChanged(p) => write!(f, "refused: {p} changed after the preview; nothing was signed (preview again)"),
-            PublishError::WrongKey => write!(f, "refused: this is not the key the batch was prepared for"),
+            PublishError::WrongKey => {
+                write!(f, "refused: this is not the key the batch was prepared for")
+            }
             PublishError::SignerNotActive => write!(f, "refused: this install's key is not an active member of the roster, so nothing it signs would count"),
             PublishError::RevRegression { id, have, want } => write!(f, "refused: {id} is at revision {have} in the store; revision {want} would not advance it"),
             PublishError::IdTaken(id) => write!(f, "refused: {id} already exists in the store as something else"),
@@ -347,7 +353,9 @@ pub struct StoreView {
 fn epoch_files(files: &BTreeMap<String, Vec<u8>>) -> Vec<EpochFile> {
     let mut v = Vec::new();
     for n in 1..=delphi_xenia::roster::MAX_EPOCHS as u64 {
-        let (Some(j), Some(s)) = (files.get(&delphi_xenia::layout::roster_epoch(n)), files.get(&delphi_xenia::layout::roster_epoch_sigs(n))) else { break };
+        let (Some(j), Some(s)) = (files.get(&delphi_xenia::layout::roster_epoch(n)), files.get(&delphi_xenia::layout::roster_epoch_sigs(n))) else {
+            break;
+        };
         v.push(EpochFile { epoch_json: j.clone(), sigs_json: s.clone() });
     }
     v
@@ -363,7 +371,9 @@ impl StoreView {
         let pinned = Pinned { org: &store.org, store: &store.store };
         let (mut records, mut quarantined) = (Vec::new(), Vec::new());
         for (path, md) in &snap.files {
-            let Some(PathClass::Record(rp)) = classify_path(path) else { continue };
+            let Some(PathClass::Record(rp)) = classify_path(path) else {
+                continue;
+            };
             let Some(car) = snap.files.get(&rp.sidecar()) else {
                 quarantined.push((path.clone(), "no-sidecar"));
                 continue;
@@ -717,17 +727,7 @@ impl<'a> Publisher<'a> {
             }
             let kind = sealed.kind();
             let path = serialize::path_of(&sealed);
-            let item = PreviewItem {
-                path,
-                kind,
-                id: sealed.id.clone(),
-                rev: sealed.rev,
-                hash: hash::of(&bytes),
-                bytes,
-                signer: me.clone(),
-                roster_epoch: view.roster.head_epoch(),
-                signed_at: now.clone(),
-            };
+            let item = PreviewItem { path, kind, id: sealed.id.clone(), rev: sealed.rev, hash: hash::of(&bytes), bytes, signer: me.clone(), roster_epoch: view.roster.head_epoch(), signed_at: now.clone() };
             files.push(PreparedFile { record: sealed, item, watch });
         }
         if !blocks.is_empty() {
@@ -874,7 +874,13 @@ impl<'a> Publisher<'a> {
                 problems.push("a file in the commit is not the signed bytes".into());
                 continue;
             }
-            let active = |c: &Sidecar| if view.roster.is_active(&c.kid) { Ok(()) } else { Err("signer-not-active") };
+            let active = |c: &Sidecar| {
+                if view.roster.is_active(&c.kid) {
+                    Ok(())
+                } else {
+                    Err("signer-not-active")
+                }
+            };
             let v: Result<Validated, _> = validate_record(pinned, &f.path, md, car, &active);
             if let Err(e) = v {
                 problems.push(format!("{}: {}", f.path, e.reason()));
@@ -887,10 +893,19 @@ impl<'a> Publisher<'a> {
                 problems.push(format!("{}: {}", f.path, f.reason));
             }
         }
-        if problems.is_empty() { Ok(()) } else { Err(PublishError::VerifyFailed(problems)) }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(PublishError::VerifyFailed(problems))
+        }
     }
 
     fn push(&self, commit: &str) -> Result<PushOutcome, PublishError> {
+        self.store.review_push(commit, &self.store.branch).map_err(|r| match r {
+            ReviewRefusal::Io(w) => PublishError::Io(w),
+            ReviewRefusal::Rule(w) => PublishError::Rule(w),
+            ReviewRefusal::Denied => PublishError::Denied,
+        })?;
         let cmd = push_command(self.store, commit);
         let out = run(cmd, None, 64 * 1024, Duration::from_secs(self.store.caps.fetch_timeout_secs.max(10)), None).map_err(|f| match f {
             RunFail::Timeout => PublishError::Unavailable("the push timed out".into()),
@@ -914,7 +929,7 @@ enum PushOutcome {
 
 /// The push command. An explicit `<commit>:refs/heads/<branch>` refspec, no `+`, no `--force`, no lease: the remote
 /// accepts it only as a fast-forward. Built in one place so a test can pin that.
-pub fn push_command(store: &Store, commit: &str) -> Command {
+pub(crate) fn push_command(store: &Store, commit: &str) -> Command {
     let mut c = git_command(&store.paths, Some(store.url.scheme), Some(&store.paths.clone));
     c.args(["push", "--quiet", "--no-verify", "--no-recurse-submodules"]).arg(&store.url.url).arg(format!("{commit}:refs/heads/{}", store.branch));
     c

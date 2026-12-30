@@ -1,6 +1,6 @@
 ---
 name: benchmark-profiling
-description: "Measure performance with warmups, repeated runs and a significance test before claiming a change helps. Use when comparing speed, memory or tokens."
+description: "Measure speed, memory or token use with warmups, repeated runs and a significance test. Use to compare performance, or before claiming that a change makes something faster or cheaper."
 authorized_agents:
   - investigator
 input_schema:
@@ -30,6 +30,7 @@ One timing is an anecdote. Measure enough to tell signal from noise, and say wha
 
 ## When to use
 - A claim about speed, memory, token use or cost needs evidence.
+- In everyday words: slow, sluggish, takes forever, where does the time go, which is quicker, bottleneck, optimize.
 
 ## Steps
 1. State the question and the metric (latency percentiles, peak memory, tokens per task).

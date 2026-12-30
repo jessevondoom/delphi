@@ -105,18 +105,7 @@ impl Statement {
         let (Some(issued), Some(expires)) = (parse_utc(&raw.issued_at), parse_utc(&raw.expires_at)) else {
             return Err("malformed");
         };
-        Ok(Statement {
-            org: raw.org,
-            store: raw.store,
-            epoch: raw.epoch,
-            epoch_hash: raw.epoch_hash,
-            store_head: raw.store_head,
-            issued_at: raw.issued_at,
-            expires_at: raw.expires_at,
-            rewrite_of: raw.rewrite_of,
-            issued,
-            expires,
-        })
+        Ok(Statement { org: raw.org, store: raw.store, epoch: raw.epoch, epoch_hash: raw.epoch_hash, store_head: raw.store_head, issued_at: raw.issued_at, expires_at: raw.expires_at, rewrite_of: raw.rewrite_of, issued, expires })
     }
 }
 
@@ -212,7 +201,9 @@ pub fn authenticate(org: &str, store: &str, statement_bytes: &[u8], sigs_bytes: 
     for (kid, signature) in &sigs {
         // Only an `active` admin of the named epoch counts; a member, a retired or removed key, or a stranger
         // is ignored, as is a signature over any other bytes.
-        let Some(person) = admins.get(kid.as_str()) else { continue };
+        let Some(person) = admins.get(kid.as_str()) else {
+            continue;
+        };
         if sig::verify(kid, &domain, signature).is_ok() {
             people.insert(*person);
         }
@@ -250,9 +241,16 @@ pub fn currency(st: &Statement, now: i64, policy: &Policy) -> Result<(), &'stati
 /// What `status` shows and what the tier code reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FreshnessState {
-    Fresh { issued_at: String, expires_at: String, age_secs: i64, life_used_pct: u8 },
+    Fresh {
+        issued_at: String,
+        expires_at: String,
+        age_secs: i64,
+        life_used_pct: u8,
+    },
     /// No endorsement counts (spec 011 §4.3). `reason` is a fixed slug, never store text.
-    Stale { reason: &'static str },
+    Stale {
+        reason: &'static str,
+    },
 }
 
 impl FreshnessState {
@@ -291,7 +289,9 @@ pub fn assess_after(org: &str, store: &str, files: Option<(&[u8], &[u8])>, roste
     };
     let auth = match authenticate(org, store, stmt, sigs, roster) {
         Ok(a) => a,
-        Err(reason) => return Assessment { state: FreshnessState::Stale { reason }, authentic: None },
+        Err(reason) => {
+            return Assessment { state: FreshnessState::Stale { reason }, authentic: None };
+        }
     };
     let st = &auth.statement;
     let state = match auth.check_replay(last).and_then(|()| currency(st, now, policy)) {

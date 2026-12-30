@@ -262,13 +262,7 @@ fn the_org_and_store_come_from_a_chain_the_hash_pin_covers() {
     let mut elsewhere = TestOrg::empty();
     elsewhere.store = "elsewhere".into();
     let (a, b, c) = (elsewhere.who("alice"), elsewhere.who("bob"), elsewhere.who("carol"));
-    let g = testkit::EpochSpec {
-        org: ORG.into(),
-        store: "elsewhere".into(),
-        epoch: 1,
-        prev_hash: None,
-        members: vec![MemberSpec::new(&a, "alice").admin(), MemberSpec::new(&b, "bob").admin(), MemberSpec::new(&c, "carol").admin()],
-    };
+    let g = testkit::EpochSpec { org: ORG.into(), store: "elsewhere".into(), epoch: 1, prev_hash: None, members: vec![MemberSpec::new(&a, "alice").admin(), MemberSpec::new(&b, "bob").admin(), MemberSpec::new(&c, "carol").admin()] };
     elsewhere.push_signed(g, &["alice", "bob", "carol"]);
     let req = request(&t, "bob");
     assert!(join_verify(&req, &elsewhere.files).is_err());

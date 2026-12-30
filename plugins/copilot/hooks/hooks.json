@@ -1,0 +1,60 @@
+{
+  "hooks": {
+    "sessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "delphi status --hook session-start --host copilot" },
+          { "type": "command", "command": "delphi message hook session-start --host copilot" }
+        ]
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "hooks": [
+          { "type": "command", "command": "delphi message hook prompt --host copilot" }
+        ]
+      }
+    ],
+    "sessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "delphi message hook session-end --host copilot" }
+        ]
+      }
+    ],
+    "postToolUse": [
+      {
+        "matcher": "view|web_fetch|create|edit",
+        "hooks": [
+          { "type": "command", "command": "delphi capture --hook post-tool --host copilot" }
+        ]
+      },
+      {
+        "matcher": "bash|task",
+        "hooks": [
+          { "type": "command", "command": "delphi skill --hook post-tool --host copilot" }
+        ]
+      },
+      {
+        "matcher": ".*",
+        "hooks": [
+          { "type": "command", "command": "delphi message hook messages --host copilot" }
+        ]
+      }
+    ],
+    "preToolUse": [
+      {
+        "matcher": "bash",
+        "hooks": [
+          { "type": "command", "command": "delphi skill --hook pre-tool --host copilot" }
+        ]
+      },
+      {
+        "matcher": "bash",
+        "hooks": [
+          { "type": "command", "command": "delphi message hook inbox-guard --host copilot" }
+        ]
+      }
+    ]
+  }
+}

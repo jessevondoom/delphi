@@ -1,0 +1,26 @@
+{
+  "artifactDirectoryPath": "/Users/operator/.gemini/antigravity-cli/brain/<conversation>",
+  "conversationId": "<conversation>",
+  "cwd": "/private/tmp/scratch/project",
+  "error": "",
+  "hookEventName": "PostToolUse",
+  "lastUserInput": "Two steps, one tool call each. (1) Run the shell command delphi check /private/tmp/scratch/library/pages/harbour.md with BypassSandbox true. (2) Search the web once with exactly this query: https://example.com/ . Then quote word for word everything that followed the normal output of each tool, starting at a line that begins 'Skill' or 'delphi'; say NOTHING for a step that had no such line.",
+  "modelName": "gemini-4-neon-high",
+  "result": "Command exited with code 1.\n\nCommand output:\npages/harbour.md:3: CHK-5 failed: a statement with no citation: The harbour wall was finished in 1911.\r\nverdict: failed: 1 failed, 0 noted, 0 checked\r\nnext: fix each failed or noted line, then run `delphi check /private/tmp/scratch/library/pages/harbour.md`\r\n",
+  "rootConversationId": "<conversation>",
+  "stepIdx": 3,
+  "toolCall": {
+    "args": {
+      "BypassSandbox": true,
+      "CommandLine": "delphi check /private/tmp/scratch/library/pages/harbour.md",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Check harbour.md with delphi"
+    },
+    "id": "<tool-call>",
+    "name": "run_command"
+  },
+  "transcriptPath": "/Users/operator/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/private/tmp/scratch/project"
+  ]
+}

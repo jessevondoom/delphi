@@ -1,0 +1,5073 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>delphi — an interactive field guide</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3CclipPath id='t'%3E%3Ccircle cx='18' cy='12' r='9.5'/%3E%3C/clipPath%3E%3CclipPath id='b'%3E%3Ccircle cx='12.5' cy='22' r='9.5'/%3E%3C/clipPath%3E%3C/defs%3E%3Ccircle cx='18' cy='12' r='9.5' fill='%2300AEEF'/%3E%3Ccircle cx='12.5' cy='22' r='9.5' fill='%23EC008C'/%3E%3Ccircle cx='23.5' cy='22' r='9.5' fill='%23FFF200'/%3E%3Cg clip-path='url(%23t)'%3E%3Ccircle cx='12.5' cy='22' r='9.5' fill='%235B3EFF'/%3E%3Ccircle cx='23.5' cy='22' r='9.5' fill='%2300C853'/%3E%3C/g%3E%3Cg clip-path='url(%23b)'%3E%3Ccircle cx='23.5' cy='22' r='9.5' fill='%23FF5C1A'/%3E%3C/g%3E%3Cg clip-path='url(%23t)'%3E%3Cg clip-path='url(%23b)'%3E%3Ccircle cx='23.5' cy='22' r='9.5' fill='%236D28D9'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
+<meta name="description" content="An interactive, self-contained field guide to Delphi's 12 specialist roles, 81 skills, orchestration flow, local library, and 216 plain-language rules.">
+<meta property="og:title" content="delphi — an interactive field guide">
+<meta property="og:description" content="An interactive, self-contained field guide to Delphi's 12 specialist roles, 81 skills, orchestration flow, local library, and 216 plain-language rules.">
+<meta property="og:type" content="website">
+<script>
+(function () {
+  var theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', theme);
+  document.documentElement.setAttribute('data-theme-mode', 'auto');
+})();
+</script>
+<style>
+/* ==========================================================================
+   Delphi Field Guide — Brand Tokens & Polarity
+   Zero external requests. Exact Trefoil Triad Light CMYK / Dark RGB hexes.
+   ========================================================================== */
+:root {
+  --bg: #FFFFFF;
+  --band-soft: #F4F5F7;
+  --band-bold: #111315;
+  --band-bold-text: #FFFFFF;
+  --band-bold-muted: #A3AAB5;
+  --band-bold-hairline: rgba(255, 255, 255, 0.16);
+  --text: #111315;
+  --muted: #5C6370;
+  --hairline: rgba(17, 19, 21, 0.08);
+  --hairline-strong: rgba(17, 19, 21, 0.16);
+  --surface-elevated: #FFFFFF;
+  --focus-ring: #008FD5;
+  --shadow-float: 0 12px 32px rgba(17, 19, 21, 0.14);
+
+  /* Trefoil Triad — Light Mode (CMYK base + hue-shifted opaque overlaps) */
+  --triad-top: #00AEEF;
+  --triad-bl: #EC008C;
+  --triad-br: #FFF200;
+  --triad-tm: #5B3EFF;
+  --triad-ty: #00C853;
+  --triad-my: #FF5C1A;
+  --triad-center: #6D28D9;
+
+  /* Concentric layer rings — Light CMYK (Trefoil Triad) */
+  --ring-core: #6D28D9;
+  --ring-core-ink: #FFFFFF;
+  --ring-org: #5B3EFF;
+  --ring-org-ink: #FFFFFF;
+  --ring-team: #00AEEF;
+  --ring-team-ink: #111315;
+  --ring-project: #00C853;
+  --ring-project-ink: #111315;
+  --ring-user: #FFF200;
+  --ring-user-ink: #111315;
+  --ring-session: #EC008C;
+  --ring-session-ink: #FFFFFF;
+
+  /* Typography — local installed brand fonts with crisp system fallbacks */
+  --font-display: "Space Grotesk", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-body: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Chart polarity helpers */
+  --chart-grid: rgba(17, 19, 21, 0.10);
+  --chart-axis: rgba(17, 19, 21, 0.24);
+  --chart-solid: #111315;
+  --chart-gemini: #0077B6;
+  --chart-claude: #D9531E;
+  --chart-estimate: #0F766E;
+  --nav-bg: rgba(255, 255, 255, 0.86);
+  --cell-off: rgba(17, 19, 21, 0.045);
+
+  /* Layout */
+  --max-w: 1180px;
+  --gutter: clamp(1.25rem, 4vw, 2.5rem);
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+}
+
+[data-theme="dark"] {
+  --bg: #111315;
+  --band-soft: #1A1D22;
+  --band-bold: #FFFFFF;
+  --band-bold-text: #111315;
+  --band-bold-muted: #5C6370;
+  --band-bold-hairline: rgba(17, 19, 21, 0.14);
+  --text: #F3F4F6;
+  --muted: #9AA1AC;
+  --hairline: rgba(243, 244, 246, 0.10);
+  --hairline-strong: rgba(243, 244, 246, 0.20);
+  --surface-elevated: #22262D;
+  --focus-ring: #00D8FF;
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.55);
+
+  /* Trefoil Triad — Dark Mode (RGB base + hue-shifted opaque overlaps) */
+  --triad-top: #0099FF;
+  --triad-bl: #FF1A53;
+  --triad-br: #00E676;
+  --triad-tm: #9B3BFF;
+  --triad-ty: #00D8FF;
+  --triad-my: #FFB000;
+  --triad-center: #C084FC;
+
+  /* Concentric layer rings — Dark RGB hue-shifted (Trefoil Triad) */
+  --ring-core: #C084FC;
+  --ring-core-ink: #111315;
+  --ring-org: #9B3BFF;
+  --ring-org-ink: #FFFFFF;
+  --ring-team: #0099FF;
+  --ring-team-ink: #111315;
+  --ring-project: #00E676;
+  --ring-project-ink: #111315;
+  --ring-user: #FFB000;
+  --ring-user-ink: #111315;
+  --ring-session: #FF1A53;
+  --ring-session-ink: #FFFFFF;
+
+  --chart-grid: rgba(243, 244, 246, 0.11);
+  --chart-axis: rgba(243, 244, 246, 0.26);
+  --chart-solid: #F3F4F6;
+  --chart-gemini: #38BDF8;
+  --chart-claude: #FB923C;
+  --chart-estimate: #2DD4BF;
+  --nav-bg: rgba(17, 19, 21, 0.86);
+  --cell-off: rgba(243, 244, 246, 0.055);
+}
+
+/* ==========================================================================
+   Reset & Base
+   ========================================================================== */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 72px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.65;
+  overflow-x: hidden;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  margin: 0;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button, input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Plain colored kaomoji role badges (no pill boxes per BRAND.md) */
+.role-badge {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 0.92em;
+  letter-spacing: -0.02em;
+  color: var(--role-ink, var(--text));
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   Layout & Tonal Bands
+   ========================================================================== */
+.container {
+  width: 100%;
+  max-width: var(--max-w);
+  margin: 0 auto;
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+}
+
+.band {
+  padding-top: clamp(3.75rem, 7vw, 6.25rem);
+  padding-bottom: clamp(3.75rem, 7vw, 6.25rem);
+  position: relative;
+}
+
+.band-bg { background: var(--bg); }
+.band-soft { background: var(--band-soft); }
+.band-bold {
+  background: var(--band-bold);
+  color: var(--band-bold-text);
+}
+.band-bold .muted {
+  color: var(--band-bold-muted);
+}
+
+.section-header {
+  max-width: 720px;
+  margin-bottom: clamp(2rem, 4vw, 3rem);
+}
+
+.section-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.65rem;
+}
+
+.section-title {
+  font-size: clamp(1.85rem, 4vw, 2.75rem);
+  margin-bottom: 0.85rem;
+}
+
+.section-lead {
+  font-size: clamp(1rem, 1.4vw, 1.1rem);
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+/* ==========================================================================
+   Sticky Navigation
+   ========================================================================== */
+.site-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--nav-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.nav-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 60px;
+}
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.brand-lockup svg {
+  width: 26px;
+  height: 26px;
+  display: block;
+}
+
+.wordmark {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 0.9rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 1.05rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex-wrap: nowrap;
+}
+
+.nav-links a {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--muted);
+  transition: color 140ms ease;
+  white-space: nowrap;
+}
+
+.nav-links a:hover,
+.nav-links a.is-active {
+  color: var(--text);
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  color: var(--muted);
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  flex-shrink: 0;
+}
+
+.theme-toggle svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.theme-toggle:hover {
+  background: var(--band-soft);
+  border-color: var(--hairline-strong);
+  color: var(--text);
+}
+
+/* ==========================================================================
+   Hero + Interactive Trefoil Triad
+   ========================================================================== */
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding-top: clamp(3.5rem, 7vw, 6.5rem);
+  padding-bottom: clamp(3.5rem, 7vw, 5.5rem);
+}
+
+.hero-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: center;
+}
+
+.hero-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 1rem;
+}
+
+.hero-title {
+  font-size: clamp(2.5rem, 6vw, 4.5rem);
+  line-height: 1.03;
+  letter-spacing: -0.04em;
+  margin-bottom: 1.25rem;
+}
+
+.hero-copy {
+  font-size: clamp(1.02rem, 1.5vw, 1.18rem);
+  color: var(--muted);
+  max-width: 540px;
+  margin-bottom: 2rem;
+}
+
+.stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(1.5rem, 4vw, 2.75rem);
+  padding-top: 1.5rem;
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.stat-value {
+  font-family: var(--font-display);
+  font-size: clamp(1.65rem, 3vw, 2.25rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.stat-label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.triad-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.triad-interactive {
+  width: min(100%, 340px);
+  height: auto;
+  overflow: visible;
+}
+
+.triad-hit {
+  cursor: pointer;
+  transition: opacity 180ms ease, transform 180ms ease;
+  transform-origin: 18px 18px;
+}
+
+.triad-hit:hover,
+.triad-hit:focus-visible {
+  opacity: 0.92;
+}
+
+.pillar-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--band-soft);
+  border-radius: var(--radius-md);
+  padding: 1.1rem 1.25rem;
+  min-height: 176px;
+}
+
+.pillar-kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+}
+
+.pillar-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.pillar-title {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 0.3rem;
+}
+
+.pillar-desc {
+  font-size: 0.92rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.pillar-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.pillar-tab {
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.pillar-tab:hover {
+  color: var(--text);
+}
+
+.pillar-tab.is-active {
+  background: var(--band-bold);
+  color: var(--band-bold-text);
+}
+
+/* ==========================================================================
+   Section 1: 12-Role Constellation + Linked Detail Panel
+   ========================================================================== */
+.roles-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(290px, 0.75fr);
+  gap: clamp(1.75rem, 4vw, 3rem);
+  align-items: start;
+}
+
+.constellation-wrap {
+  background: var(--bg);
+  border-radius: var(--radius-lg);
+  padding: clamp(0.75rem, 2vw, 1.5rem);
+}
+
+.constellation-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.role-node {
+  cursor: pointer;
+  transition: opacity 180ms ease;
+}
+
+.role-node.is-dim {
+  opacity: 0.28;
+}
+
+.role-node:hover,
+.role-node:focus-visible {
+  opacity: 1;
+}
+
+.constellation-spoke,
+.constellation-peer {
+  transition: opacity 180ms ease, stroke 180ms ease, stroke-width 180ms ease;
+}
+
+.constellation-spoke.is-dim,
+.constellation-peer.is-dim {
+  opacity: 0.14;
+}
+
+.constellation-spoke.is-active,
+.constellation-peer.is-active {
+  opacity: 1;
+}
+
+.legend-line-spoke {
+  width: 18px;
+  height: 0;
+  border-top: 1.5px solid var(--muted);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.legend-line-peer {
+  width: 18px;
+  height: 0;
+  border-top: 2px dashed var(--text);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.constellation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem 1.4rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--hairline);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.legend-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.legend-dot-filled {
+  background: var(--text);
+}
+
+.legend-dot-hollow {
+  border: 2px solid var(--text);
+  background: transparent;
+}
+
+.legend-dot-dashed {
+  border: 1.5px dashed var(--muted);
+  background: transparent;
+  width: 14px;
+  height: 14px;
+}
+
+.role-detail {
+  background: var(--bg);
+  border-radius: var(--radius-lg);
+  padding: clamp(1.35rem, 2.5vw, 1.85rem);
+  position: sticky;
+  top: 78px;
+}
+
+.role-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.role-detail-name {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.role-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-bottom: 1rem;
+}
+
+.mode-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.role-detail-summary {
+  font-size: 1rem;
+  line-height: 1.6;
+  margin-bottom: 1.25rem;
+}
+
+.role-mini-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 1.25rem;
+}
+
+.mini-stat-val {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.mini-stat-lbl {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+
+.role-detail-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+}
+
+.skill-jump {
+  background: var(--band-soft);
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0.28rem 0.56rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text);
+  transition: background-color 140ms ease;
+}
+
+.skill-jump:hover {
+  background: var(--hairline-strong);
+}
+
+.role-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.52rem 1.05rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  transition: opacity 150ms ease, background-color 150ms ease, transform 120ms ease;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn-primary {
+  background: var(--band-bold);
+  color: var(--band-bold-text);
+}
+
+.btn-primary:hover {
+  opacity: 0.88;
+}
+
+.btn-soft {
+  background: var(--band-soft);
+  color: var(--text);
+}
+
+.btn-soft:hover {
+  background: var(--hairline-strong);
+}
+
+.btn-soft[aria-pressed="true"],
+.btn-soft.is-active {
+  background: var(--band-bold);
+  color: var(--band-bold-text);
+}
+
+.provisional-note {
+  margin-top: 0.9rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.role-roster-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.85rem;
+  margin-top: 1.5rem;
+}
+
+.roster-btn {
+  background: transparent;
+  border: 0;
+  padding: 0.25rem 0.35rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text);
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.roster-btn:hover {
+  background: var(--bg);
+}
+
+.roster-btn.is-selected {
+  background: var(--bg);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Section 2: Role x Skill Overlap Matrix
+   ========================================================================== */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.segmented {
+  display: inline-flex;
+  background: var(--band-soft);
+  padding: 4px;
+  border-radius: 999px;
+  gap: 2px;
+}
+
+.seg-btn {
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.4rem 0.95rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--muted);
+  transition: background-color 150ms ease, color 150ms ease;
+  white-space: nowrap;
+}
+
+.seg-btn.is-active,
+.seg-btn[aria-pressed="true"] {
+  background: var(--band-bold);
+  color: var(--band-bold-text);
+}
+
+.matrix-scroll {
+  width: 100%;
+  overflow-x: auto;
+  padding-bottom: 0.75rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+.matrix-svg {
+  display: block;
+  min-width: 720px;
+  width: 100%;
+  height: auto;
+}
+
+.matrix-svg.is-all {
+  min-width: 980px;
+}
+
+.matrix-cell {
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.matrix-cell:hover,
+.matrix-cell:focus-visible {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+.matrix-row-label {
+  cursor: pointer;
+}
+
+/* Floating bottom inspector bar */
+.inspector-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translate(-50%, 16px);
+  z-index: 50;
+  width: min(calc(100vw - 2rem), 760px);
+  background: var(--band-bold);
+  color: var(--band-bold-text);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 1.15rem;
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1.25rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.inspector-bar.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+
+.inspector-title {
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.inspector-sub {
+  font-size: 0.82rem;
+  color: var(--band-bold-muted);
+  margin-top: 0.1rem;
+}
+
+.inspector-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.inspector-close {
+  background: transparent;
+  border: 0;
+  color: var(--band-bold-muted);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  padding: 0.2rem 0.4rem;
+}
+
+/* ==========================================================================
+   Section 3: Interactive Orchestration Walkthrough
+   ========================================================================== */
+.flow-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  margin-bottom: 0.6rem;
+}
+
+.flow-scenario {
+  background: var(--bg);
+  border-radius: var(--radius-lg);
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+
+.flow-scenario-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.flow-ask {
+  font-family: var(--font-display);
+  font-size: clamp(1.1rem, 2vw, 1.35rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.flow-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.flow-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.flow-svg {
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+  display: block;
+}
+
+.flow-step-group {
+  cursor: pointer;
+}
+
+.flow-dots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 1rem 0 1.25rem;
+}
+
+.flow-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: var(--hairline-strong);
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+
+.flow-dot.is-active {
+  transform: scale(1.3);
+  background: var(--dot-color, var(--text));
+}
+
+.stream-voice {
+  background: var(--band-soft);
+  border-radius: var(--radius-md);
+  padding: 1.15rem 1.35rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.35rem 1.15rem;
+  align-items: start;
+}
+
+.stream-badge-col {
+  padding-top: 0.15rem;
+}
+
+.stream-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.7rem;
+  margin-bottom: 0.3rem;
+}
+
+.stream-speaker {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.stream-role-meta {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.stream-line {
+  font-size: 0.96rem;
+  line-height: 1.6;
+}
+
+.stream-note {
+  margin-top: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   Section 4: Benchmarks & Rules (#evidence)
+   ========================================================================== */
+.evidence-block + .evidence-block {
+  margin-top: clamp(3.5rem, 6vw, 5.25rem);
+  padding-top: clamp(2.5rem, 5vw, 3.75rem);
+  border-top: 1px solid var(--hairline);
+}
+
+.evidence-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-bottom: 1.75rem;
+}
+
+.evidence-header .section-header {
+  margin-bottom: 0;
+}
+
+.chart-card {
+  background: var(--band-soft);
+  border-radius: var(--radius-lg);
+  padding: clamp(1.1rem, 2.5vw, 1.85rem);
+}
+
+.chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.4rem;
+  margin-top: 1rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+  align-items: center;
+}
+
+.chart-footnote {
+  margin-top: 0.85rem;
+  font-size: 0.84rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.outcome-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.5rem;
+  margin-bottom: 1.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.outcome-strip strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Spec Rule Architecture */
+.stacked-bar-wrap {
+  margin-bottom: 1.5rem;
+}
+
+.stacked-bar-svg {
+  width: 100%;
+  height: 44px;
+  display: block;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.prefix-readout {
+  margin-top: 0.75rem;
+  min-height: 28px;
+  font-size: 0.9rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem 0.9rem;
+}
+
+.prefix-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.65rem 1.15rem;
+  margin-top: 1.25rem;
+}
+
+.prefix-row {
+  background: transparent;
+  border: 0;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.prefix-row:hover,
+.prefix-row.is-active {
+  background: var(--bg);
+}
+
+.prefix-row.is-dim {
+  opacity: 0.38;
+}
+
+.prefix-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.28rem;
+}
+
+.prefix-label {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.prefix-gloss {
+  font-size: 0.78rem;
+  color: var(--muted);
+  display: block;
+  margin-bottom: 0.3rem;
+}
+
+.prefix-count {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.prefix-track {
+  width: 100%;
+  height: 7px;
+  background: var(--hairline);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.prefix-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+/* ==========================================================================
+   v3 Additions: Host Comparison, Library, Learning Loops, Concentric Bundles
+   ========================================================================== */
+
+.host-matrix {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.host-row {
+  background: var(--bg);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.2rem;
+  display: grid;
+  grid-template-columns: minmax(190px, 0.9fr) minmax(0, 1.35fr) minmax(110px, 0.45fr);
+  gap: 0.65rem 1.25rem;
+  align-items: center;
+}
+
+.host-row.is-tbd {
+  background: transparent;
+  border: 1px dashed var(--hairline-strong);
+}
+
+.host-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.host-meta {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+
+.host-track-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.host-bar-track {
+  position: relative;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+
+.host-bar-track.is-tbd {
+  background: transparent;
+  border: 1.5px dashed var(--hairline-strong);
+}
+
+.host-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 999px;
+}
+
+.host-bar-fill.is-base {
+  background: var(--muted);
+  opacity: 0.42;
+}
+
+.host-bar-fill.is-with {
+  background: var(--chart-claude);
+  opacity: 0.92;
+}
+
+.host-bar-label {
+  font-size: 0.79rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.host-delta {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.host-delta.is-tbd {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Library dual-audience strip */
+.library-audience-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.95rem;
+  margin-bottom: 1.35rem;
+}
+
+.library-audience-card {
+  background: var(--band-soft);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.2rem;
+}
+
+.library-audience-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  margin-bottom: 0.3rem;
+}
+
+.library-audience-card p {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+/* Library pipeline */
+.pipeline-card {
+  background: var(--bg);
+  border-radius: var(--radius-lg);
+  padding: clamp(1.1rem, 2.5vw, 1.85rem);
+}
+
+.pipeline-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pipeline-svg {
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+  display: block;
+}
+
+.pipeline-stage-node {
+  cursor: pointer;
+}
+
+.stage-detail-panel {
+  margin-top: 1.15rem;
+  background: var(--band-soft);
+  border-radius: var(--radius-md);
+  padding: 1.15rem 1.35rem;
+}
+
+.stage-detail-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+}
+
+.stage-detail-title {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+
+.stage-detail-body {
+  font-size: 0.94rem;
+  line-height: 1.6;
+  max-width: 78ch;
+}
+
+.honest-callout {
+  margin-top: 1rem;
+  padding: 0.9rem 1.1rem;
+  border-left: 3px solid var(--chart-estimate);
+  background: var(--band-soft);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.honest-callout strong {
+  color: var(--text);
+}
+
+/* Learning loops grid */
+.loops-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.loop-card {
+  background: var(--band-soft);
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 1.15rem 1.2rem;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.loop-card:hover {
+  border-color: var(--hairline-strong);
+}
+
+.loop-card.is-active {
+  background: var(--bg);
+  border-color: var(--text);
+}
+
+.loop-num {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.loop-title {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.loop-summary {
+  font-size: 0.84rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.loop-detail-panel {
+  margin-top: 1.75rem;
+  background: var(--band-bold);
+  color: var(--band-bold-text);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem 1.75rem 1.65rem;
+  min-height: 215px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 1.15rem;
+}
+
+.loop-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--band-bold-hairline);
+}
+
+.loop-detail-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--band-bold-muted);
+}
+
+.loop-detail-heading {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--band-bold-text);
+}
+
+.loop-detail-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem 1.75rem;
+}
+
+.loop-detail-col {
+  padding-left: 1rem;
+  border-left: 1px solid var(--band-bold-hairline);
+}
+
+.loop-detail-col:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.loop-detail-col-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--band-bold-muted);
+  margin-bottom: 0.35rem;
+}
+
+.loop-detail-col-text {
+  font-size: 0.92rem;
+  line-height: 1.58;
+  color: var(--band-bold-text);
+}
+
+/* Org Bundles concentric rings */
+.bundles-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr);
+  gap: clamp(1.5rem, 3.5vw, 2.75rem);
+  align-items: stretch;
+}
+
+.bundles-svg-card {
+  background: var(--band-soft);
+  border-radius: var(--radius-lg);
+  padding: clamp(1rem, 2.5vw, 1.75rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.bundles-svg {
+  width: min(100%, 440px);
+  height: auto;
+  display: block;
+}
+
+.bundle-layer-node {
+  cursor: pointer;
+  transition: opacity 180ms ease;
+}
+
+.bundle-layer-node.is-dim {
+  opacity: 0.42;
+}
+
+.bundle-layer-node:hover,
+.bundle-layer-node:focus-visible {
+  opacity: 1;
+}
+
+.bundle-ring-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.bundle-ring-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--bg);
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  padding: 0.32rem 0.72rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--muted);
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.bundle-ring-btn:hover {
+  color: var(--text);
+}
+
+.bundle-ring-btn.is-active {
+  color: var(--text);
+  border-color: var(--text);
+  font-weight: 600;
+}
+
+.bundle-ring-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.bundles-info-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.bundle-info-card {
+  background: var(--band-soft);
+  border-radius: var(--radius-md);
+  padding: 1.5rem 1.6rem;
+  min-height: 560px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.bundle-info-title {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 700;
+  margin-bottom: 0.55rem;
+}
+
+.bundle-detail-section {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--hairline);
+}
+
+.bundle-detail-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+}
+
+.bundle-list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.15rem;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.bundle-list strong {
+  color: var(--text);
+}
+
+.bundle-spec-note {
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.95rem;
+  border-left: 3px solid var(--muted);
+  background: var(--bg);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.bundle-spec-note strong {
+  color: var(--text);
+}
+
+.ship-tag {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  margin-bottom: 0.5rem;
+}
+
+.ship-tag.is-planned {
+  border: 1px dashed var(--muted);
+  color: var(--muted);
+  background: transparent;
+}
+
+/* ==========================================================================
+   Footer
+   ========================================================================== */
+.site-footer {
+  padding-top: 3.5rem;
+  padding-bottom: 4.5rem;
+}
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 2rem 3.5rem;
+  align-items: start;
+}
+
+.footer-colophon {
+  font-family: var(--font-display);
+  font-size: clamp(1.2rem, 2.2vw, 1.55rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  margin-bottom: 0.85rem;
+}
+
+.footer-notes {
+  font-size: 0.86rem;
+  color: var(--band-bold-muted);
+  line-height: 1.65;
+}
+
+.footer-notes p + p {
+  margin-top: 0.65rem;
+}
+
+.footer-notes a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.footer-notes a:hover {
+  color: var(--band-bold-text);
+}
+
+/* ==========================================================================
+   Responsive
+   ========================================================================== */
+@media (max-width: 960px) {
+  .hero-grid,
+  .roles-layout,
+  .bundles-layout,
+  .library-audience-grid,
+  .loop-detail-cols,
+  .footer-grid {
+    grid-template-columns: 1fr;
+  }
+  .loop-detail-col {
+    padding-left: 0;
+    border-left: 0;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--band-bold-hairline);
+  }
+  .loop-detail-col:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .loop-detail-panel {
+    min-height: 0;
+  }
+  .bundle-info-card {
+    min-height: 0;
+    height: auto;
+  }
+  .loops-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nav-links {
+    gap: 0.72rem;
+  }
+  .nav-links a {
+    font-size: 0.79rem;
+  }
+  .role-detail {
+    position: static;
+  }
+  .triad-stage {
+    align-items: flex-start;
+  }
+  .pillar-card {
+    max-width: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .nav-links {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .host-row {
+    grid-template-columns: 1fr;
+  }
+  .host-delta {
+    text-align: left;
+  }
+  .loops-grid {
+    grid-template-columns: 1fr;
+  }
+  .stream-voice {
+    grid-template-columns: 1fr;
+  }
+  .inspector-bar {
+    bottom: 10px;
+    padding: 0.75rem 0.9rem;
+  }
+}
+
+@media (max-width: 440px) {
+  .wordmark {
+    letter-spacing: 0.16em;
+    font-size: 0.82rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+  }
+}
+</style>
+</head>
+<body>
+<a class="sr-only" href="#main">Skip to main content</a>
+
+<!-- Shared SVG Definitions (Trefoil Triad exact clipPaths + hatch pattern) -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+  <defs>
+    <!-- Trefoil Triad circles: r=9.5 on 36x36 viewBox, centered at (18,12), (12.5,22), (23.5,22) -->
+    <clipPath id="triad-clip-top">
+      <circle cx="18" cy="12" r="9.5"></circle>
+    </clipPath>
+    <clipPath id="triad-clip-bl">
+      <circle cx="12.5" cy="22" r="9.5"></circle>
+    </clipPath>
+    <clipPath id="triad-clip-br">
+      <circle cx="23.5" cy="22" r="9.5"></circle>
+    </clipPath>
+  </defs>
+</svg>
+
+<!-- Sticky Top Navigation -->
+<header class="site-nav">
+  <div class="container nav-inner">
+    <a class="brand-lockup" href="#hero" aria-label="Delphi home">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <circle cx="18" cy="12" r="9.5" fill="var(--triad-top)"></circle>
+        <circle cx="12.5" cy="22" r="9.5" fill="var(--triad-bl)"></circle>
+        <circle cx="23.5" cy="22" r="9.5" fill="var(--triad-br)"></circle>
+        <g clip-path="url(#triad-clip-top)">
+          <circle cx="12.5" cy="22" r="9.5" fill="var(--triad-tm)"></circle>
+          <circle cx="23.5" cy="22" r="9.5" fill="var(--triad-ty)"></circle>
+        </g>
+        <g clip-path="url(#triad-clip-bl)">
+          <circle cx="23.5" cy="22" r="9.5" fill="var(--triad-my)"></circle>
+        </g>
+        <g clip-path="url(#triad-clip-top)">
+          <g clip-path="url(#triad-clip-bl)">
+            <circle cx="23.5" cy="22" r="9.5" fill="var(--triad-center)"></circle>
+          </g>
+        </g>
+      </svg>
+      <span class="wordmark">DELPHI</span>
+    </a>
+
+    <nav aria-label="Sections">
+      <ul class="nav-links">
+        <li><a href="#roles">Roles</a></li>
+        <li><a href="#flow">Flow</a></li>
+        <li><a href="#learning">Learning</a></li>
+        <li><a href="#rules">Rules</a></li>
+        <li><a href="#overlap">Overlap</a></li>
+        <li><a href="#bundles">Bundles</a></li>
+        <li><a href="#library">Library</a></li>
+        <li><a href="#hosts">Hosts</a></li>
+      </ul>
+    </nav>
+
+    <div class="nav-actions">
+      <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Theme: Auto (follows system). Click to switch to Light." title="Theme: Auto (follows system)">
+        <svg id="theme-toggle-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none"></path>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <!-- HERO -->
+  <section id="hero" class="hero band-bg">
+    <div class="container hero-grid">
+      <div>
+        <p class="hero-eyebrow">An interactive field guide to Delphi</p>
+        <h1 class="hero-title">Meet the team inside your AI tools.</h1>
+        <p class="hero-copy">
+          Delphi works as a plugin with Claude, Copilot, and Antigravity, helping people make
+          better decisions by remembering what was agreed, separating who builds from who checks,
+          and keeping every claim honest to its source.
+        </p>
+        <p style="margin-top:1.1rem;margin-bottom:0.25rem;">
+          <a href="https://github.com/jessevondoom/delphi" target="_blank" rel="noopener noreferrer"
+             style="display:inline-flex;align-items:center;gap:0.45rem;font-family:var(--font-mono);font-size:0.8rem;color:var(--text);padding:0.42rem 0.78rem;border-radius:999px;background:var(--band-soft);transition:opacity 140ms ease;"
+             aria-label="Delphi on GitHub">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"></path>
+            </svg>
+            <span>github.com/jessevondoom/delphi</span>
+          </a>
+        </p>
+        <div class="stat-strip" aria-label="Snapshot summary">
+          <div class="stat-item">
+            <span class="stat-value" id="stat-roles">12 roles</span>
+            <span class="stat-label">7 strictly read-only</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-value" id="stat-skills">81 skills</span>
+            <span class="stat-label">14 shared · 9 templated</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-value" id="stat-rules">216 rules</span>
+            <span class="stat-label">17 plain chapters</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="triad-stage">
+        <svg id="hero-triad" class="triad-interactive" viewBox="0 0 36 36" role="img" aria-label="Interactive Trefoil Triad representing Clear Roles, Shared Memory, and Honest Checks">
+          <!-- Opaque base circles -->
+          <circle class="triad-hit" data-pillar="roles" cx="18" cy="12" r="9.5" fill="var(--triad-top)"
+                  role="button" tabindex="0" aria-label="Top circle: Clear Roles"></circle>
+          <circle class="triad-hit" data-pillar="memory" cx="12.5" cy="22" r="9.5" fill="var(--triad-bl)"
+                  role="button" tabindex="0" aria-label="Bottom-left circle: Shared Memory"></circle>
+          <circle class="triad-hit" data-pillar="checks" cx="23.5" cy="22" r="9.5" fill="var(--triad-br)"
+                  role="button" tabindex="0" aria-label="Bottom-right circle: Honest Checks"></circle>
+          <!-- Hue-shifted pairwise overlaps -->
+          <g clip-path="url(#triad-clip-top)" pointer-events="none">
+            <circle cx="12.5" cy="22" r="9.5" fill="var(--triad-tm)"></circle>
+            <circle cx="23.5" cy="22" r="9.5" fill="var(--triad-ty)"></circle>
+          </g>
+          <g clip-path="url(#triad-clip-bl)" pointer-events="none">
+            <circle cx="23.5" cy="22" r="9.5" fill="var(--triad-my)"></circle>
+          </g>
+          <!-- Hue-shifted center intersection (clickable) -->
+          <g clip-path="url(#triad-clip-top)">
+            <g clip-path="url(#triad-clip-bl)">
+              <circle class="triad-hit" data-pillar="center" cx="23.5" cy="22" r="9.5" fill="var(--triad-center)"
+                      role="button" tabindex="0" aria-label="Center overlap: Where all three channels converge"></circle>
+            </g>
+          </g>
+        </svg>
+
+        <div class="pillar-tabs" role="tablist" aria-label="Delphi pillars">
+          <button type="button" class="pillar-tab is-active" data-pillar="roles">Clear Roles</button>
+          <button type="button" class="pillar-tab" data-pillar="memory">Shared Memory</button>
+          <button type="button" class="pillar-tab" data-pillar="checks">Honest Checks</button>
+          <button type="button" class="pillar-tab" data-pillar="center">Overlap</button>
+        </div>
+
+        <div class="pillar-card" id="pillar-card" aria-live="polite">
+          <div class="pillar-kicker">
+            <span class="pillar-swatch" id="pillar-swatch" style="background:var(--triad-top)"></span>
+            <span id="pillar-kicker-text">Channel 1 · Click the triad</span>
+          </div>
+          <div class="pillar-title" id="pillar-title">Clear Roles</div>
+          <p class="pillar-desc" id="pillar-desc">
+            Twelve named specialists with distinct jobs and permissions. Five can write or direct work; seven can only read, challenge, and verify.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 01: THE 12-ROLE TEAM -->
+  <section id="roles" class="band band-soft">
+    <div class="container">
+      <div class="section-header">
+        <p class="section-eyebrow">01 · The 12-Role Team</p>
+        <h2 class="section-title">Twelve specialists, seven read-only</h2>
+        <p class="section-lead">
+          Athena coordinates from the center. Four roles that write files orbit the inner ring; seven read-only reviewers,
+          strategists, and helpers orbit the outer ring with a dashed halo. Hover or click any role to trace its routing spoke and common peer handoffs across this page.
+        </p>
+      </div>
+
+      <div class="roles-layout">
+        <div class="constellation-wrap">
+          <svg id="constellation-svg" class="constellation-svg" viewBox="0 0 680 540" role="img" aria-label="Interactive 12-role constellation diagram with routing spokes and peer collaboration arcs"></svg>
+          <div class="constellation-legend" aria-label="Constellation key">
+            <span class="legend-item"><span class="legend-dot legend-dot-filled"></span> Write / direct (filled, inner ring + center)</span>
+            <span class="legend-item"><span class="legend-dot legend-dot-hollow"></span> Read-only (outlined, outer ring)</span>
+            <span class="legend-item"><span class="legend-dot legend-dot-dashed"></span> Outer safety halo</span>
+            <span class="legend-item"><span class="legend-line-spoke"></span> Routing spoke (Athena)</span>
+            <span class="legend-item"><span class="legend-line-peer"></span> Common peer handoff</span>
+            <span class="legend-item"><span class="mono">*</span> Provisional color swatch</span>
+          </div>
+          <div id="role-roster-strip" class="role-roster-strip" aria-label="Quick role selector"></div>
+        </div>
+
+        <aside id="role-detail" class="role-detail" aria-live="polite" aria-label="Selected role details"></aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 02: HOW A REQUEST MOVES THROUGH DELPHI -->
+  <section id="flow" class="band band-bg">
+    <div class="container">
+      <div class="section-header">
+        <p class="flow-badge">02 · How a Request Moves Through Delphi</p>
+        <h2 class="section-title">From plain request to finishing landing</h2>
+        <p class="section-lead">
+          Follow a single everyday request through six hands. Notice how every specialist speaks in its own voice—and
+          nobody merges the work without a person's word.
+        </p>
+      </div>
+
+      <div class="flow-scenario">
+        <div class="flow-scenario-top">
+          <div>
+            <div class="mono muted" style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:0.2rem">Illustrative scenario</div>
+            <div class="flow-ask">“Ship a change to how a dashboard highlights edits.”</div>
+          </div>
+          <div class="flow-controls" aria-label="Walkthrough playback controls">
+            <button type="button" id="flow-prev" class="btn btn-soft">Prev</button>
+            <button type="button" id="flow-play" class="btn btn-primary" aria-pressed="false">Play</button>
+            <button type="button" id="flow-next" class="btn btn-soft">Next</button>
+          </div>
+        </div>
+
+        <div class="flow-svg-wrap">
+          <svg id="flow-svg" class="flow-svg" viewBox="0 0 920 270" role="img" aria-label="Six-step animated orchestration swimlane"></svg>
+        </div>
+
+        <div id="flow-dots" class="flow-dots" role="tablist" aria-label="Walkthrough steps"></div>
+
+        <div id="stream-voice" class="stream-voice" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 03: LEARNING & ADAPTATION RULES -->
+  <section id="learning" class="band band-soft">
+    <div class="container">
+      <div class="section-header">
+        <p class="section-eyebrow">03 · Learning &amp; Adaptation Rules</p>
+        <h2 class="section-title">Six real feedback loops</h2>
+        <p class="section-lead">
+          Delphi does not learn silently in the background. Six explicit rules turn repeated failures,
+          flat checks, and recurring decisions into concrete proposals a person can keep or cut.
+          Select any loop to inspect its trigger, rule, and kill-switch.
+        </p>
+      </div>
+
+      <div id="loops-grid" class="loops-grid" role="tablist" aria-label="Six feedback loops"></div>
+      <div id="loop-detail-panel" class="loop-detail-panel" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- SECTION 04: THE 216 RULES UNDERNEATH -->
+  <section id="rules" class="band band-bg">
+    <div class="container">
+      <div class="section-header">
+        <p class="section-eyebrow">04 · The 216 Rules Underneath</p>
+        <h2 class="section-title">Rules you can read in plain chapters</h2>
+        <p class="section-lead">
+          All 216 rules live in 17 plain-language chapters. Hover or click any band or chapter row to see its exact share of the whole spec.
+        </p>
+      </div>
+
+      <div class="chart-card">
+        <div class="stacked-bar-wrap">
+          <svg id="spec-strip-svg" class="stacked-bar-svg" viewBox="0 0 1000 44" preserveAspectRatio="none" role="img" aria-label="Proportional stacked bar of all 17 rule chapters summing to 216"></svg>
+          <div id="prefix-readout" class="prefix-readout" aria-live="polite"></div>
+        </div>
+        <div id="prefix-grid" class="prefix-grid" aria-label="Ranked rule chapters"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 05: WHERE ROLES & SKILLS OVERLAP -->
+  <section id="overlap" class="band band-soft">
+    <div class="container">
+      <div class="toolbar">
+        <div class="section-header" style="margin-bottom:0">
+          <p class="section-eyebrow">05 · Where Roles &amp; Skills Overlap</p>
+          <h2 class="section-title">Shared craft, clear ownership</h2>
+          <p class="section-lead">
+            Instead of a tangled web of lines, every skill is aligned against all twelve roles.
+            Most skills belong to one specialist; fourteen bridge multiple roles so handoffs stay sharp.
+          </p>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Matrix scope">
+          <button type="button" class="seg-btn is-active" data-matrix-mode="multi" aria-pressed="true">Multi-role (14)</button>
+          <button type="button" class="seg-btn" data-matrix-mode="all" aria-pressed="false">All 81 skills</button>
+        </div>
+      </div>
+
+      <div class="matrix-scroll">
+        <svg id="matrix-svg" class="matrix-svg" role="img" aria-label="Sorted binary matrix of roles by skills"></svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 06: ORG BUNDLES & LAYERING -->
+  <section id="bundles" class="band band-bg">
+    <div class="container">
+      <div class="section-header">
+        <p class="section-eyebrow">06 · Org Bundles &amp; Layering</p>
+        <h2 class="section-title">Built outward from one sturdy Core</h2>
+        <p class="section-lead">
+          Core sits at the center as the foundation everything stands on. Each outer ring adds context or tailors behavior
+          for a narrower circle of people—without erasing the foundation beneath. Click any ring to explore what lives there.
+        </p>
+      </div>
+
+      <div class="bundles-layout">
+        <div class="bundles-svg-card">
+          <svg id="bundles-stack-svg" class="bundles-svg" viewBox="0 0 480 480" role="img" aria-label="Interactive concentric rings radiating outward from Core foundation through Org, Team, Project, User, and In-session"></svg>
+          <div id="bundle-ring-strip" class="bundle-ring-strip" role="tablist" aria-label="Select a layer ring"></div>
+        </div>
+
+        <div class="bundles-info-col">
+          <div id="bundle-layer-detail" class="bundle-info-card" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 07: A LOCAL LIBRARY FOR AGENTS & OPERATORS -->
+  <section id="library" class="band band-soft">
+    <div class="container">
+      <div class="section-header">
+        <p class="section-eyebrow">07 · A Local Library for Agents &amp; Operators</p>
+        <h2 class="section-title">Plain markdown library built for people and agents</h2>
+        <p class="section-lead">
+          Delphi's library lives in plain Markdown files on your own machine—no database, no background daemon.
+          It gives operators readable notes that survive past any chat window, and gives agents verifiable quotes, exact read-tracking, and deterministic search.
+        </p>
+      </div>
+
+      <div class="pipeline-card">
+        <div class="library-audience-grid">
+          <div class="library-audience-card">
+            <div class="library-audience-kicker">For operators</div>
+            <p>Readable, browsable notes, decisions, and captured sources in plain files that stay on your machine and never vanish when a chat closes.</p>
+          </div>
+          <div class="library-audience-card">
+            <div class="library-audience-kicker">For agents</div>
+            <p>Verifiable quotes tied to exact file hashes, honest read-tracking, deterministic exact-word search, and a clear line between your own memos and outside evidence.</p>
+          </div>
+        </div>
+
+        <div class="pipeline-svg-wrap">
+          <svg id="library-pipeline-svg" class="pipeline-svg" viewBox="0 0 920 156" role="img" aria-label="Five-stage interactive library pipeline: Capture, Read-Track, Search, Verify, Keep Honest"></svg>
+        </div>
+        <div id="library-stage-detail" class="stage-detail-panel" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 08: DELPHI VS. VANILLA HOSTS -->
+  <section id="hosts" class="band band-bg">
+    <div class="container">
+      <div class="section-header">
+        <p class="section-eyebrow">08 · Delphi vs. Vanilla Hosts</p>
+        <h2 class="section-title">Delphi vs. vanilla hosts</h2>
+        <p class="section-lead">
+          Where we have measured deltas against a plain host baseline, we show them with their caveats.
+          Where end-to-end comparisons have not been run yet, the track stays honestly dashed and marked <code>TBD</code>.
+        </p>
+      </div>
+
+      <div class="chart-card">
+        <div id="host-matrix" class="host-matrix" aria-label="Delphi vs vanilla host comparison matrix"></div>
+        <div class="chart-legend">
+          <span class="legend-item">
+            <svg width="22" height="10" aria-hidden="true"><rect x="0" y="1" width="22" height="8" rx="4" fill="var(--muted)" opacity="0.45"></rect></svg>
+            Baseline / without (measured)
+          </span>
+          <span class="legend-item">
+            <svg width="22" height="10" aria-hidden="true"><rect x="0" y="1" width="22" height="8" rx="4" fill="var(--chart-claude)"></rect></svg>
+            With Delphi piece (measured)
+          </span>
+          <span class="legend-item">
+            <svg width="22" height="10" aria-hidden="true"><rect x="1" y="1" width="20" height="8" rx="4" fill="none" stroke="var(--hairline-strong)" stroke-width="1.5" stroke-dasharray="3 2"></rect></svg>
+            Not yet measured (TBD)
+          </span>
+        </div>
+        <p class="chart-footnote">
+          Role-prompt blind tests (pre- vs post-tune) exist separately across Gemini and Claude — kept out of the headline comparison so newcomers see host baselines first.
+        </p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Footer -->
+<footer class="band-bold site-footer">
+  <div class="container footer-grid">
+    <div>
+      <p class="footer-colophon">Built to be read by people, questioned by specialists, and remembered honestly.</p>
+      <p class="footer-notes">
+        Snapshot date: <span class="mono">2026-12-29</span> · Zero external requests · Self-contained single HTML file · <a href="https://github.com/jessevondoom/delphi">Source on GitHub</a>.
+      </p>
+    </div>
+    <div class="footer-notes">
+      <p>
+        <strong>Provenance:</strong> All 12 roles, 81 skills, 14 multi-role bridges, 9 template skills, and 216 rules
+        are embedded verbatim from the live repository snapshot.
+      </p>
+      <p>
+        <strong>Provisional swatches (*):</strong> Hades (<code>administrator</code>), Prometheus (<code>advocate</code>),
+        Ganymede (<code>assistant</code>), and <code>messenger</code> carry temporary colors until the brand palette finalizes them.
+      </p>
+    </div>
+  </div>
+</footer>
+
+<!-- Floating Bottom Matrix Inspector Bar -->
+<div id="matrix-inspector" class="inspector-bar" role="status" aria-live="polite">
+  <div>
+    <div class="inspector-title" id="inspector-title"></div>
+    <div class="inspector-sub" id="inspector-sub"></div>
+  </div>
+  <div style="display:flex;align-items:center;gap:0.75rem">
+    <div class="inspector-roles" id="inspector-roles"></div>
+    <button type="button" id="inspector-close" class="inspector-close" aria-label="Close inspector">×</button>
+  </div>
+</div>
+
+<!-- Embedded Data Verbatim from data/delphi-data.json -->
+<script type="application/json" id="delphi-data">
+{
+  "skill_count": 81,
+  "skills": [
+    {
+      "name": "accessibility-audit",
+      "description": "Audit a screen, form or command output for people who cannot see color, hear, use a mouse or tolerate motion: contrast, keyboard reach, reading order, plain text. Findings are simulated, not observed.",
+      "authorized_agents": [
+        "advocate"
+      ],
+      "templates": []
+    },
+    {
+      "name": "adr-authoring",
+      "description": "Record one decision and why it was made: context, options, the choice, accepted drawbacks, a one-way or two-way tag and what would reopen it. Use when a choice will be costly to undo or argued about again.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": []
+    },
+    {
+      "name": "advantage-analysis",
+      "description": "Judge a moat or a market bet: what a competitor could not copy, tested for a benefit and a barrier with evidence; how components evolve; what to eliminate, reduce, raise or create.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "adversarial-test-gen",
+      "description": "Try to break a change with hostile tests: boundary values, malformed input, concurrency and injected faults. Reports which ones fail. Use after the happy path passes.",
+      "authorized_agents": [
+        "red-team"
+      ],
+      "templates": []
+    },
+    {
+      "name": "api-contract-design",
+      "description": "Design an interface between programs or teams (API endpoint, message, file format, command) with a schema, examples and error cases, so both sides agree on requests and responses.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": []
+    },
+    {
+      "name": "assumption-stress-test",
+      "description": "Stress-test a plan, proposal or piece of research before committing to it: assume it failed, find the likeliest reasons and weakest assumptions, and the cheapest test of each.",
+      "authorized_agents": [
+        "red-team"
+      ],
+      "templates": [
+        "premortem-dissent.md"
+      ]
+    },
+    {
+      "name": "ast-code-search",
+      "description": "Find where a function, type or value is defined in the code, who calls it and how data flows to it, using structural search before text search. Use to understand or change code.",
+      "authorized_agents": [
+        "architect",
+        "investigator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "benchmark-profiling",
+      "description": "Measure speed, memory or token use with warmups, repeated runs and a significance test. Use to compare performance, or before claiming that a change makes something faster or cheaper.",
+      "authorized_agents": [
+        "investigator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "boundary-design",
+      "description": "Name the bounded contexts of a domain, the terms each owns and the contract at each boundary, after checking the domain is large enough to need them. Use when one model strains to serve several areas.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": []
+    },
+    {
+      "name": "build-an-argument",
+      "description": "Build an argument that can convince a doubter: one clear claim, the reasons and evidence for it, and an honest answer to the strongest objection. Use for an essay, op-ed, thesis, position paper or a case to persuade someone.",
+      "authorized_agents": [
+        "writer",
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "bundle-what-you-know",
+      "description": "Turn what an organisation knows, has decided and does into one bundle to give a colleague, a partner or a new starter. Guided: drafts from its own material, and asks before a confidence goes in.",
+      "authorized_agents": [
+        "administrator",
+        "writer"
+      ],
+      "templates": []
+    },
+    {
+      "name": "business-and-product-strategy",
+      "description": "Shape a business, brand or product strategy: what to build or offer, why, why the time is right now, the story, the advantage, the tactics and how to win. Use for a new venture, launch or change of direction.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "ci-triage",
+      "description": "Diagnose a failing CI pipeline, build or test run: separate real regressions from flaky tests and environment problems, and say what to do. Use when a run is red.",
+      "authorized_agents": [
+        "builder"
+      ],
+      "templates": []
+    },
+    {
+      "name": "clarity-synthesis",
+      "description": "Write a summary, handoff note or brief for a reader who was not there: the answer first, then the reasons, then the decisions needed. Use to explain findings, a long thread or a spec.",
+      "authorized_agents": [
+        "writer"
+      ],
+      "templates": [
+        "executive-brief.md"
+      ]
+    },
+    {
+      "name": "close-source-search",
+      "description": "Search the operator's own drives, documents, meeting transcripts, email and chat for what people really think or agreed, compare private and public versions, and report where they differ.",
+      "authorized_agents": [
+        "scout",
+        "assistant",
+        "investigator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "cognitive-walkthrough",
+      "description": "Walk through a screen, command or workflow as a first-time user with a goal, and note where that person would get stuck or confused. Findings are simulated, not observed. Use to review usability.",
+      "authorized_agents": [
+        "advocate"
+      ],
+      "templates": []
+    },
+    {
+      "name": "concision-audit",
+      "description": "Cut a document that is too long, wordy or repetitive: remove bloat, duplicated text and claims without support, and account for each cut. Use to shorten a report, page or guide.",
+      "authorized_agents": [
+        "writer"
+      ],
+      "templates": []
+    },
+    {
+      "name": "contradiction-pruning",
+      "description": "Find documents that disagree with each other, stale claims, broken links and superseded pages in a library or a set of docs, and propose fixes. Use periodically and before a release.",
+      "authorized_agents": [
+        "orchestrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "council",
+      "description": "Run a Council or Panel: three to five agents give separate views on one costly decision, then answer each other once, with a second AI model where there is one. Use when asked for a panel review or several views.",
+      "authorized_agents": [
+        "orchestrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "critical-path-sequencing",
+      "description": "Work out the critical path, slack and parallel waves of dependent tasks, and what is delaying the finish. Use to schedule work, find a bottleneck or see why a project is blocked.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "delphi-attribution",
+      "description": "Say who wrote what when passing on another role's, worker's or session's words, and label what was not checked. Use when relaying a result, a message or a second opinion.",
+      "authorized_agents": [
+        "orchestrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "dependency-audit",
+      "description": "Audit the third-party libraries and packages a project uses for maintenance, license, size and known vulnerabilities, and recommend keep, upgrade, replace or drop.",
+      "authorized_agents": [
+        "scout"
+      ],
+      "templates": []
+    },
+    {
+      "name": "diagram-generation",
+      "description": "Draw a diagram (Mermaid) of a real structure, flow, sequence between services or life cycle, with quoted labels and the right diagram type. Use when a picture explains better than prose.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": []
+    },
+    {
+      "name": "divergent-options",
+      "description": "Come up with at least three different design options before one is picked: a conventional one, one that removes a named constraint and one by a named method. Use after the requirement is stated.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": []
+    },
+    {
+      "name": "documentation-architecture",
+      "description": "Write or restructure a README, guide or reference so that it matches the code, is organized by task, and its links and examples work. Use when documentation is added, missing or outdated.",
+      "authorized_agents": [
+        "writer"
+      ],
+      "templates": []
+    },
+    {
+      "name": "dual-horizon-search",
+      "description": "Explore an unfamiliar technical field from both sides: what this project already does and assumes, and where the wider industry, standards and trends are going. Ends in blind spots and next steps.",
+      "authorized_agents": [
+        "scout"
+      ],
+      "templates": []
+    },
+    {
+      "name": "encyclopedia-synthesis",
+      "description": "Write an encyclopedia-style page about a subject from sources and claims already in the library: a lead that stands alone, sections, a citation on every sentence. Use when a topic needs a reference page.",
+      "authorized_agents": [
+        "writer"
+      ],
+      "templates": []
+    },
+    {
+      "name": "executive-briefing-distillation",
+      "description": "Prepare a very short briefing for a busy leader, such as before a meeting: the bottom line first, three findings, and the decision to make with its options. Use for daily briefs and incidents.",
+      "authorized_agents": [
+        "assistant"
+      ],
+      "templates": []
+    },
+    {
+      "name": "external-comms-dispatch",
+      "description": "Draft a message to someone outside the team (customer reply, email, issue comment, announcement), with secrets removed, for a person to send. Sends nothing.",
+      "authorized_agents": [
+        "writer",
+        "assistant"
+      ],
+      "templates": []
+    },
+    {
+      "name": "fact-validation",
+      "description": "Fact-check the claims, numbers and quotes in a draft, note or page against independent reputable sources before they are published or relied on. Advisory: writes nothing and marks nothing validated.",
+      "authorized_agents": [
+        "validator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "failure-mode-audit",
+      "description": "Audit a script (installer, updater, migration) for what happens when a step fails, is interrupted, crashes or runs twice: partial state, exit codes, races, recovery, with file and line.",
+      "authorized_agents": [
+        "investigator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "fitness-functions",
+      "description": "For each rule a design says must always or never be broken, name the automated check that would fail when it erodes, and who owns that check. Use to protect architecture over time.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": []
+    },
+    {
+      "name": "fresh-read",
+      "description": "Have someone who did not write it check facts, code, a plan or finished work against the whole source before it is relied on. Use before an important decision, before sending work out, or when asked to check or red team it.",
+      "authorized_agents": [
+        "orchestrator",
+        "validator",
+        "red-team"
+      ],
+      "templates": []
+    },
+    {
+      "name": "git-bisect-hunt",
+      "description": "Find the commit that broke something that used to work, with an automated reproduction and git bisect in a separate checkout. Use for a regression with a known good version.",
+      "authorized_agents": [
+        "investigator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "git-merge-and-conflict-resolution",
+      "description": "Bring a branch up to date with its base and resolve merge conflicts without rewriting pushed history. Use when a branch or pull request conflicts, or breaks after a merge.",
+      "authorized_agents": [
+        "builder"
+      ],
+      "templates": []
+    },
+    {
+      "name": "git-pr-packaging",
+      "description": "Prepare finished work for code review: small commits, a clean diff, and a pull request description that says what was checked and what was not. Use when a branch is ready to be reviewed.",
+      "authorized_agents": [
+        "builder"
+      ],
+      "templates": []
+    },
+    {
+      "name": "handoff-packaging",
+      "description": "Write a brief for another agent, worker or session: the objective, pointers to files and lines, constraints, when it is done and when to stop. Use before delegating work.",
+      "authorized_agents": [
+        "orchestrator"
+      ],
+      "templates": [
+        "handoff-envelope.yaml"
+      ]
+    },
+    {
+      "name": "hypothesis-flipping",
+      "description": "Get unstuck on a bug or a question after the obvious causes are ruled out: list what was taken for granted, turn each assumption around and test it. Use when an investigation stalls.",
+      "authorized_agents": [
+        "investigator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "knowledge-compaction",
+      "description": "Condense long notes, logs and scratch files into a short summary that keeps the decisions, reasons, open questions and pointers. Use at the end of a project or a long session.",
+      "authorized_agents": [
+        "orchestrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "literature-survey",
+      "description": "Survey what is already known and published on a topic: papers, studies, standards, documentation and existing projects, what each claims and how reliable it is. Use at the start of research or before a design.",
+      "authorized_agents": [
+        "scout"
+      ],
+      "templates": []
+    },
+    {
+      "name": "multi-source-synthesis",
+      "description": "Combine several notes, interviews, documents or research results into one picture, showing what they agree and disagree on, with every claim pointing to its source.",
+      "authorized_agents": [
+        "scout"
+      ],
+      "templates": []
+    },
+    {
+      "name": "narrative-briefing",
+      "description": "Write release notes, an announcement, a proposal, a status update or a plan: what is new, why it matters and what happens next, specific and honest, with no filler.",
+      "authorized_agents": [
+        "writer"
+      ],
+      "templates": []
+    },
+    {
+      "name": "navigate-requirements",
+      "description": "Find out which rules apply and what a policy, regulation, grant or contract requires, whether you are eligible, what paperwork to send, and how to get permission or approval through governance: what is mandatory and who signs off.",
+      "authorized_agents": [
+        "administrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "new-project-ci-strategy",
+      "description": "Set up CI, merge rules and branch conventions for a new repository where many agents or people build in parallel: a checklist and templates, each marked measured or recommended.",
+      "authorized_agents": [
+        "builder"
+      ],
+      "templates": [
+        "new-project-ci.md"
+      ]
+    },
+    {
+      "name": "oblique-strategies",
+      "description": "Break a creative or design deadlock with lateral prompts, inverted constraints and TRIZ contradictions. Use when improving one thing keeps making another worse and no option is acceptable.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": []
+    },
+    {
+      "name": "operator-dashboard",
+      "description": "Put what a person has to decide on web pages: a spec review of the changes to a document, one by one, and questions with their answers. Use when someone has to approve changes to a spec or a policy, or a decision can wait.",
+      "authorized_agents": [
+        "orchestrator",
+        "architect",
+        "writer",
+        "administrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "org-bundle-authoring",
+      "description": "Design and package a Delphi organisation bundle: structure, skills, specialists, guidance, agreed decisions, pinning, LAYER-7 limits and bundle commands. Use when authoring or updating an org bundle.",
+      "authorized_agents": [
+        "orchestrator",
+        "architect",
+        "writer",
+        "administrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "positioning-and-product-strategy",
+      "description": "Position a product: what buyers would use instead, what is different about it, the value of that, and the best-fit customer, before any messaging. Also brand architecture and vision reviews.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "pr-alignment-review",
+      "description": "Review whether a pull request or spec does what was asked: match each acceptance criterion to its evidence, and list what is missing or was never requested. Use at review.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "primary-source-verification",
+      "description": "Check whether a specific claim, API limit, price, version or benchmark is true by going to the primary source, and quote it. Use before relying on something you read second-hand.",
+      "authorized_agents": [
+        "investigator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "project-roundup",
+      "description": "Round up where a project stands: progress, what was decided, what is stuck and what is needed, each with its source. Use to catch up after time away, bring someone up to speed, or write a recap or status update for a board.",
+      "authorized_agents": [
+        "administrator",
+        "writer",
+        "orchestrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "protocol-schema-translation",
+      "description": "Parse and map data that comes in from outside (webhook, third-party API, import file) into your own schema: strict checks, limits, and nothing trusted because it parsed.",
+      "authorized_agents": [
+        "builder"
+      ],
+      "templates": []
+    },
+    {
+      "name": "quality-scenarios",
+      "description": "Turn a vague quality goal such as fast, reliable, secure or easy to change into scenarios with numbers that can be tested, ranked by importance, with the tradeoffs named.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": []
+    },
+    {
+      "name": "quota",
+      "description": "Check each host's usage meter and limits before long work or spawning workers, and move remaining work to a host with room before a session is cut off.",
+      "authorized_agents": [
+        "orchestrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "repo-cartography",
+      "description": "Map an unfamiliar codebase or repository: where to start, entry points, module boundaries, and how to build, run and test it. Use on first contact with a project.",
+      "authorized_agents": [
+        "architect",
+        "scout"
+      ],
+      "templates": []
+    },
+    {
+      "name": "retrospective-facilitation",
+      "description": "Run a short retrospective after a project or incident: what went well, what cost time, what kept repeating, and at most three changes with an owner.",
+      "authorized_agents": [
+        "orchestrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "review-md-audit",
+      "description": "Review a code change against the project's own written review rules, read from the base branch, and report each finding with a concrete failure scenario. Use to review a pull request.",
+      "authorized_agents": [
+        "red-team"
+      ],
+      "templates": []
+    },
+    {
+      "name": "risk-roi-analysis",
+      "description": "Decide whether something is worth doing: effort, risk, expected payoff, opportunity cost and the cheapest experiment, on one page. Use before investing time or money.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": [
+        "risk-roi-brief.md"
+      ]
+    },
+    {
+      "name": "roadmap-sequencing",
+      "description": "Build a roadmap: order several projects or deliverables into milestones by dependency and risk, with the riskiest unknown early. Use to plan a quarter or prioritize what comes first.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": [
+        "milestones.yaml"
+      ]
+    },
+    {
+      "name": "safe-refactoring",
+      "description": "Restructure, simplify or clean up code while its behavior stays unchanged, in small steps with tests green. Use for renaming, extracting, splitting and moving code.",
+      "authorized_agents": [
+        "builder"
+      ],
+      "templates": []
+    },
+    {
+      "name": "scenario-and-premortem",
+      "description": "Imagine at least three different futures, each with a dated early-warning sign, then assume the strategy failed and explain why. Use when asked what could change, what if, or how a plan holds up.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "scope-creep-detection",
+      "description": "Flag changes that go beyond what was asked or approved: extra files, features, dependencies or refactors. Use on a spec, a diff or a pull request before approval.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "security-theater",
+      "description": "Test a guard before it goes in: does this prompt, limit, refusal or warning stop anything, or only slow the user down? Use when writing or reviewing a rule, a security finding or an approval step.",
+      "authorized_agents": [
+        "architect",
+        "red-team",
+        "orchestrator",
+        "builder"
+      ],
+      "templates": []
+    },
+    {
+      "name": "skill-authoring",
+      "description": "Write or revise a Delphi skill in skills/<name>/SKILL.md: frontmatter, SKILL-16 checks, fetch-on-demand design, whole-skill replacement (LAYER-15) and real CLI commands only. Use when authoring or replacing a skill.",
+      "authorized_agents": [
+        "orchestrator",
+        "architect",
+        "writer",
+        "administrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "socratic-interrogation",
+      "description": "Question a proposal, spec or argument with a few short, sharp questions that expose vague terms, hidden assumptions and missing evidence. Use to challenge bold claims.",
+      "authorized_agents": [
+        "red-team"
+      ],
+      "templates": []
+    },
+    {
+      "name": "spec-authoring",
+      "description": "Write a specification for a feature or system: problem, scope, options considered, numbered acceptance criteria and how each is verified. Use before any non-trivial build.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": [
+        "spec-skeleton.md"
+      ]
+    },
+    {
+      "name": "spec-driven-build",
+      "description": "Build one part of a written spec against its numbered acceptance criteria, with a test or check for each, citing the exact section. Use before building, validating or red-teaming against a spec.",
+      "authorized_agents": [
+        "builder",
+        "validator",
+        "red-team"
+      ],
+      "templates": []
+    },
+    {
+      "name": "spec-premortem",
+      "description": "Assume a designed feature has shipped and failed, then list the most likely causes, their early signs and what the spec changes now. Use on a draft spec before review or approval.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": []
+    },
+    {
+      "name": "strategic-pattern-matching",
+      "description": "Compare a competitive situation with precedents from history, markets and strategy doctrine to find an indirect way to win. Use against a larger or entrenched rival.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "strategy-cascade",
+      "description": "Turn an agreed direction into choices, tactics and dated actions, each with an owner, a measure and something to stop doing. Use when a strategy must become a plan people carry out.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "strategy-kernel",
+      "description": "Write a strategy on one page, or judge one: a diagnosis that could be proven wrong, guiding policies, and the actions that carry them out. Use when asked for a strategy or a plan of attack.",
+      "authorized_agents": [
+        "strategist"
+      ],
+      "templates": []
+    },
+    {
+      "name": "systems-pattern-catalog",
+      "description": "Choose proven patterns for networking, concurrency, storage and messaging: queues, protocols, caching, backpressure, synchronization. Use when designing or building a backend or distributed system.",
+      "authorized_agents": [
+        "builder"
+      ],
+      "templates": []
+    },
+    {
+      "name": "task-decomposition",
+      "description": "Split an agreed goal or spec into tasks that one person or agent can finish and someone can check, with their real dependencies. Use before starting or handing out multi-step work.",
+      "authorized_agents": [
+        "orchestrator"
+      ],
+      "templates": [
+        "task-dag.yaml"
+      ]
+    },
+    {
+      "name": "tdd-execution",
+      "description": "Implement a feature or bug fix with test-driven development: write a failing test first, make it pass, then tidy. Use for any change in behavior.",
+      "authorized_agents": [
+        "builder"
+      ],
+      "templates": []
+    },
+    {
+      "name": "threat-modeling",
+      "description": "Find how an attacker could abuse a design or change (STRIDE, plus agent threats such as prompt injection): login, uploads, secrets, permissions, untrusted input. Use for security review.",
+      "authorized_agents": [
+        "red-team"
+      ],
+      "templates": []
+    },
+    {
+      "name": "tonal-calibration",
+      "description": "Rewrite or adapt a text for a different audience, such as executives, customers, beginners or engineers, without losing its facts. Use to change tone, register or level of detail.",
+      "authorized_agents": [
+        "writer",
+        "assistant",
+        "advocate"
+      ],
+      "templates": []
+    },
+    {
+      "name": "trade-off-matrix",
+      "description": "Compare options, vendors or tools by scoring them on weighted criteria such as price, risk and lock-in, and test whether the winner survives changed weights. Use to choose between alternatives.",
+      "authorized_agents": [
+        "architect"
+      ],
+      "templates": [
+        "trade-off-matrix.md"
+      ]
+    },
+    {
+      "name": "transcript-action-extraction",
+      "description": "Extract the decisions, action items and disagreements from meeting notes, a call or a transcript: who promised what by when, each with the exact line and its speaker.",
+      "authorized_agents": [
+        "assistant"
+      ],
+      "templates": []
+    },
+    {
+      "name": "user-joy-heuristics",
+      "description": "Review an interface, message or onboarding flow for how it feels to use: appearance, ease, frustration, delight, and how errors and endings are handled. Use to polish an experience.",
+      "authorized_agents": [
+        "advocate"
+      ],
+      "templates": []
+    },
+    {
+      "name": "work-breakdown-structures",
+      "description": "Break a large, vague project or epic into a complete hierarchy of parts that do not overlap, with what is out of scope. Use to scope an initiative or plan a sprint.",
+      "authorized_agents": [
+        "orchestrator"
+      ],
+      "templates": []
+    },
+    {
+      "name": "worktree-isolation",
+      "description": "Work on a code change in its own git worktree and branch, so that parallel tasks and the main checkout are never disturbed. Use before editing code when several people or agents work at once.",
+      "authorized_agents": [
+        "builder"
+      ],
+      "templates": []
+    }
+  ],
+  "multi_role_skills": 14,
+  "template_skills": 9,
+  "spec_rules_total": 216,
+  "roles": [
+    {
+      "id": "orchestrator",
+      "name": "Athena",
+      "badge": "\u27e6\u2022\u2500\u2022\u27e7",
+      "hex": "#008FD5",
+      "mode": "direct",
+      "write": true,
+      "summary": "Turns intent into tasks, delegates, keeps the thread"
+    },
+    {
+      "id": "strategist",
+      "name": "Odysseus",
+      "badge": "\u27e6\u2022u\u2022\u27e7",
+      "hex": "#009E5C",
+      "mode": "read-only",
+      "write": false,
+      "summary": "Priorities, positioning, rival options, scope"
+    },
+    {
+      "id": "writer",
+      "name": "Apollo",
+      "badge": "\u27e6\u2022_\u2022\u27e7",
+      "hex": "#D99B00",
+      "mode": "write",
+      "write": true,
+      "summary": "Arguments, memos, reports, documentation"
+    },
+    {
+      "id": "architect",
+      "name": "Daedalus",
+      "badge": "\u27e6\u2022o\u2022\u27e7",
+      "hex": "#635BFF",
+      "mode": "read-only",
+      "write": false,
+      "summary": "Systems, specs, divergent options, rethink"
+    },
+    {
+      "id": "red-team",
+      "name": "Ares",
+      "badge": "\u27e6\u00ac_\u00ac\u27e7",
+      "hex": "#EC008C",
+      "mode": "read-only",
+      "write": false,
+      "summary": "Attacks plans, specs, code, and arguments blind"
+    },
+    {
+      "id": "builder",
+      "name": "Hephaestus",
+      "badge": "\u27e6\u2022=\u2022\u27e7",
+      "hex": "#E52421",
+      "mode": "write",
+      "write": true,
+      "summary": "Implementation and verification in worktrees"
+    },
+    {
+      "id": "scout",
+      "name": "Argos",
+      "badge": "\u27e6\u2022\u2022\u2022\u27e7",
+      "hex": "#00AEEF",
+      "mode": "write",
+      "write": true,
+      "summary": "Broad discovery, source capture, research"
+    },
+    {
+      "id": "investigator",
+      "name": "Artemis",
+      "badge": "\u27e6\u2022_\u2022\u27e7",
+      "hex": "#7C3AED",
+      "mode": "write",
+      "write": true,
+      "summary": "Root-cause investigation, probes, benchmarks"
+    },
+    {
+      "id": "validator",
+      "name": "Horkos",
+      "badge": "\u27e6\u00ac_\u2022\u27e7",
+      "hex": "#0F766E",
+      "mode": "read-only",
+      "write": false,
+      "summary": "Fact checking, blind judging, source verification"
+    },
+    {
+      "id": "administrator",
+      "name": "Hades",
+      "badge": "\u27e6\u2022.\u2022\u27e7",
+      "hex": "#64748B",
+      "mode": "read-only",
+      "write": false,
+      "summary": "Governance, decision triage, dashboard audits"
+    },
+    {
+      "id": "advocate",
+      "name": "Prometheus",
+      "badge": "\u27e6\u2022^\u2022\u27e7",
+      "hex": "#EA580C",
+      "mode": "read-only",
+      "write": false,
+      "summary": "Human, UX, reader, and stakeholder lens"
+    },
+    {
+      "id": "assistant",
+      "name": "Ganymede",
+      "badge": "\u27e6\u2022\u203f\u2022\u27e7",
+      "hex": "#6B7280",
+      "mode": "read-only",
+      "write": false,
+      "summary": "Narrow mechanical tasks on small models"
+    }
+  ],
+  "spec_prefixes": [
+    {
+      "id": "LIB",
+      "count": 28
+    },
+    {
+      "id": "CHK",
+      "count": 25
+    },
+    {
+      "id": "HOST",
+      "count": 21
+    },
+    {
+      "id": "GOV",
+      "count": 17
+    },
+    {
+      "id": "SKILL",
+      "count": 16
+    },
+    {
+      "id": "LAYER",
+      "count": 15
+    },
+    {
+      "id": "MSG",
+      "count": 14
+    },
+    {
+      "id": "CAP",
+      "count": 13
+    },
+    {
+      "id": "ROLE",
+      "count": 12
+    },
+    {
+      "id": "SHARE",
+      "count": 11
+    },
+    {
+      "id": "READ",
+      "count": 9
+    },
+    {
+      "id": "ARCH",
+      "count": 8
+    },
+    {
+      "id": "REV",
+      "count": 7
+    },
+    {
+      "id": "PURP",
+      "count": 6
+    },
+    {
+      "id": "MEAS",
+      "count": 5
+    },
+    {
+      "id": "MIG",
+      "count": 5
+    },
+    {
+      "id": "GUARD",
+      "count": 4
+    }
+  ],
+  "tuning": [
+    {
+      "step": "1. Architect + divergent-options",
+      "gemini_old": 0,
+      "gemini_new": 4,
+      "gemini_n": 6,
+      "claude_old": 0,
+      "claude_new": 4,
+      "claude_n": 5,
+      "note": "Explicit rethink + contradiction trigger"
+    },
+    {
+      "step": "2. Strategist",
+      "gemini_old": 0,
+      "gemini_new": 4,
+      "gemini_n": 6,
+      "claude_old": 0,
+      "claude_new": 4,
+      "claude_n": 5,
+      "note": "Independent rival options, -11 words"
+    },
+    {
+      "step": "3. Orchestrator",
+      "gemini_old": 1,
+      "gemini_new": 6,
+      "gemini_n": 6,
+      "claude_old": 4,
+      "claude_new": 4,
+      "claude_n": 4,
+      "note": "-50 net words; Claude baseline may have seen workspace context"
+    }
+  ],
+  "recall_obstacles": [
+    {
+      "label": "Not found",
+      "runs": 9,
+      "expected_gain": 5
+    },
+    {
+      "label": "Demand missed (countable)",
+      "runs": 5,
+      "expected_gain": 3.5
+    },
+    {
+      "label": "Request vs rule",
+      "runs": 4,
+      "expected_gain": 3
+    },
+    {
+      "label": "Definition elsewhere",
+      "runs": 3,
+      "expected_gain": 2
+    },
+    {
+      "label": "Judges split",
+      "runs": 3,
+      "expected_gain": 1
+    },
+    {
+      "label": "Text & key disagree",
+      "runs": 2,
+      "expected_gain": 1
+    },
+    {
+      "label": "Demand missed (judge)",
+      "runs": 1,
+      "expected_gain": 0.5
+    }
+  ]
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var DATA = JSON.parse(document.getElementById('delphi-data').textContent);
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+
+  /* Provisional swatch markers from BRAND.md / argos-sweep.md */
+  var PROVISIONAL = {
+    administrator: true,
+    advocate: true,
+    assistant: true
+  };
+
+  /* Accessible text ink fallbacks (--role-ink) for small text while keeping exact brand hex on graphic marks */
+  var ROLE_INK = {
+    light: {
+      orchestrator: '#00699E',
+      strategist: '#007343',
+      writer: '#8F6500',
+      architect: '#4B43D6',
+      'red-team': '#B8006D',
+      builder: '#C21B18',
+      scout: '#00709C',
+      investigator: '#6125C9',
+      validator: '#0C5E58',
+      administrator: '#475569',
+      advocate: '#B84308',
+      assistant: '#4B5563'
+    },
+    dark: {
+      orchestrator: '#4CC3FF',
+      strategist: '#34D399',
+      writer: '#FBBF24',
+      architect: '#9B96FF',
+      'red-team': '#FF5BB5',
+      builder: '#FF6B66',
+      scout: '#38BDF8',
+      investigator: '#B794F4',
+      validator: '#2DD4BF',
+      administrator: '#94A3B8',
+      advocate: '#FB923C',
+      assistant: '#9CA3AF'
+    }
+  };
+
+  /* Plain-English chapter glosses for all 17 spec prefixes */
+  var PREFIX_GLOSS = {
+    LIB: 'Library & memory records',
+    CHK: 'Checks & blind verification',
+    HOST: 'Host tools & permissions',
+    GOV: 'Governance & human sign-off',
+    SKILL: 'Skill design & loading',
+    LAYER: 'Layers & org bundles',
+    MSG: 'Agent messages & relay',
+    CAP: 'Source capture & provenance',
+    ROLE: 'Specialist roles & access',
+    SHARE: 'Deliberate sharing out',
+    READ: 'Reading sources safely',
+    ARCH: 'System structure',
+    REV: 'Reviews & second reads',
+    PURP: 'Purpose & scope',
+    MEAS: 'Measurements & budgets',
+    MIG: 'Migrations & upgrades',
+    GUARD: 'Safety guards & limits'
+  };
+
+  /* Role-to-chapter soft emphasis map (for cross-filtering) */
+  var ROLE_CHAPTERS = {
+    orchestrator: ['MSG', 'GOV', 'ROLE', 'REV'],
+    strategist: ['PURP', 'GOV'],
+    writer: ['LIB', 'SHARE', 'CAP'],
+    architect: ['ARCH', 'SKILL', 'LAYER'],
+    'red-team': ['CHK', 'GUARD', 'REV'],
+    builder: ['HOST', 'ARCH', 'GUARD', 'MEAS'],
+    scout: ['CAP', 'READ', 'LIB'],
+    investigator: ['READ', 'MEAS', 'CHK'],
+    validator: ['CHK', 'REV', 'CAP'],
+    administrator: ['GOV', 'LAYER', 'SHARE'],
+    advocate: ['PURP', 'REV'],
+    assistant: ['MSG', 'READ', 'HOST']
+  };
+
+  var PREFIX_COLORS = [
+    '#008FD5', '#0F766E', '#635BFF', '#EC008C', '#D99B00', '#E52421',
+    '#00AEEF', '#009E5C', '#7C3AED', '#EA580C', '#64748B', '#4F46E5',
+    '#DB2777', '#059669', '#0284C7', '#9333EA', '#475569'
+  ];
+
+  /* Pillar copy for the interactive Trefoil Triad */
+  var PILLARS = {
+    roles: {
+      kicker: 'Channel 1 · Top',
+      swatch: 'var(--triad-top)',
+      cx: 18, cy: 12, r: 9.9,
+      title: 'Clear Roles',
+      desc: 'Twelve named specialists with distinct jobs and permissions. Five can write or direct work; seven can only read, challenge, and verify.'
+    },
+    memory: {
+      kicker: 'Channel 2 · Bottom-left',
+      swatch: 'var(--triad-bl)',
+      cx: 12.5, cy: 22, r: 9.9,
+      title: 'Shared Memory',
+      desc: 'Decisions, findings, and sources stay in plain files people can read and cite—so lessons carry across sessions instead of vanishing.'
+    },
+    checks: {
+      kicker: 'Channel 3 · Bottom-right',
+      swatch: 'var(--triad-br)',
+      cx: 23.5, cy: 22, r: 9.9,
+      title: 'Honest Checks',
+      desc: 'Someone who did not write the work reads it blind. Claims are checked against sources, and estimates are never dressed up as measurements.'
+    },
+    center: {
+      kicker: 'Intersection · Center overlap',
+      swatch: 'var(--triad-center)',
+      cx: 18, cy: 18.6, r: 4.1,
+      title: 'Where three channels converge',
+      desc: 'Truth before harmony: clear roles feed shared memory, honest checks test both, and a person always makes the final call.'
+    }
+  };
+
+  /* Apollo's 6-step illustrative walkthrough */
+  var FLOW_STEPS = [
+    {
+      roleId: 'orchestrator',
+      title: 'Frame the ask',
+      short: 'Frame',
+      action: 'Turns one plain sentence into a scoped brief and assigns independent specialists.',
+      voice: '“We need to ship a change to how the dashboard highlights edits. Before anyone edits code, Daedalus will sketch three real options and Hephaestus will wait in a clean working copy.”',
+      detail: 'Mode: direct · Coordinates handoffs without inventing answers.'
+    },
+    {
+      roleId: 'architect',
+      title: 'Sketch three real options',
+      short: 'Options',
+      action: 'Compares conventional, constraint-removing, and fresh structural approaches before picking one.',
+      voice: '“Option A keeps the inline badge and raises contrast. Option B moves edit markers into a collapsible margin rail. Option C highlights only lines that changed since your last review.”',
+      detail: 'Active trigger: divergent-options · 0/3 → 3/3 on claude-haiku-5-5.'
+    },
+    {
+      roleId: 'builder',
+      title: 'Build in an isolated working copy',
+      short: 'Build',
+      action: 'Writes a failing test first, implements the chosen option in its own branch, and runs checks.',
+      voice: '“Failing contrast and keyboard-navigation tests are written first. Implementing Option B inside its own working copy so main stays untouched.”',
+      detail: 'Mode: write · Stops before merging; opens the change for review.'
+    },
+    {
+      roleId: 'advocate',
+      title: 'Check it with a fresh reader',
+      short: 'Reader',
+      action: 'Walks the screen as a first-time user who relies on keyboard navigation and plain contrast.',
+      voice: '“A new reader sees the margin rail quickly, and Tab order is clean—but on a 375px phone the label truncates too early. Soften the wording and widen the tap target.”',
+      detail: 'Mode: read-only · Simulated walkthrough, clearly labeled as such.'
+    },
+    {
+      roleId: 'red-team',
+      title: 'Attack the change blind',
+      short: 'Attack',
+      action: 'Reads the diff without the author’s story and hunts for edge cases, silent failures, and regressions.',
+      voice: '“If two edits land on the same line, the rail indicator drops the older timestamp. Also, reduced-motion mode still runs a 200ms fade. Both need fixing before sign-off.”',
+      detail: 'Mode: read-only · Independent blind read.'
+    },
+    {
+      roleId: 'validator',
+      title: 'Verify claims and hand it to a person',
+      short: 'Verify',
+      action: 'Checks test evidence and cited claims, lists anything still unverified, and stops for human approval.',
+      voice: '“Confirmed: contrast check passes, multi-edit timestamp test passes, reduced-motion is respected. Live screen-reader testing remains unverified. Ready for your call to merge.”',
+      detail: 'Mode: read-only · A person always decides the merge.'
+    }
+  ];
+
+  /* Build lookup tables from verbatim JSON */
+  var ROLE_BY_ID = {};
+  var ROLE_SKILLS = {};
+  DATA.roles.forEach(function (r) {
+    ROLE_BY_ID[r.id] = r;
+    ROLE_SKILLS[r.id] = [];
+  });
+  DATA.skills.forEach(function (s) {
+    s.authorized_agents.forEach(function (aid) {
+      if (ROLE_SKILLS[aid]) ROLE_SKILLS[aid].push(s);
+    });
+  });
+
+  /* Common peer collaboration arcs (Athena ↔ Hades is emphasized via its spoke) */
+  var PEER_EDGES = [
+    ['architect', 'strategist'],
+    ['architect', 'builder'],
+    ['red-team', 'architect'],
+    ['red-team', 'builder'],
+    ['scout', 'validator'],
+    ['investigator', 'builder'],
+    ['advocate', 'writer']
+  ];
+
+  /* Verified v3 data: Host Comparison, Library Pipeline,
+     Learning Loops, and Concentric Layering */
+  var HOST_COMPARISON = [
+    {
+      host: 'Antigravity — Delphi 0.8.0 vs. vanilla',
+      meta: 'Gemini Helium (medium) · recall-3 tuning · 2026-12-29 · 13 tasks',
+      basePct: (2 / 13) * 100,
+      withPct: (11 / 13) * 100,
+      delta: '15% → 85% (2/13 → 11/13)',
+      note: 'Caveat: tuning set, 1 run/task (95% CI 62–100% vs. 0–38%); 2 blind judges agreed on all 13. Compare within host only.',
+      tbd: false
+    },
+    {
+      host: 'Claude Code — Delphi 0.8.0 vs. vanilla',
+      meta: 'Sonnet 5.6 · recall-3 tuning · 2026-12-29 · 13 tasks',
+      basePct: (1 / 13) * 100,
+      withPct: (5.5 / 13) * 100,
+      delta: '8% → 42% (1/13 → 5–6/13)',
+      note: 'Caveat: tuning set, 1 run/task (95% CI 12–72% vs. 0–24%); 2 blind judges disagreed on 1 task (r12/1). Compare within host only.',
+      tbd: false
+    },
+    {
+      host: 'Claude — Named skill trigger',
+      meta: 'divergent-options · claude-haiku-5-5 · 2026-11-18',
+      basePct: 0,
+      withPct: 100,
+      delta: '0/3 → 3/3',
+      note: 'Caveat: skill was named in the prompt, not hook-delivered.',
+      tbd: false
+    },
+    {
+      host: 'Claude — Rules-location line at session start',
+      meta: 'Haiku 5.5 · 2026-12-28 · 12 tasks × 2 runs',
+      basePct: (7 / 24) * 100,
+      withPct: (15 / 24) * 100,
+      delta: '7/24 → 15/24',
+      note: 'Caveat: tested with shorter start text than today’s.',
+      tbd: false
+    },
+    {
+      host: 'Claude — Citation checkers',
+      meta: 'n=24 · one author model · 1.2× tokens',
+      basePct: 87.0,
+      withPct: 90.0,
+      delta: '87.0% → 90.0%',
+      note: 'Caveat: included an entailment call not in current rules.',
+      tbd: false
+    },
+    {
+      host: 'GitHub Copilot CLI (1.0.129)',
+      meta: '2/12 workers + 1 post-read hook probe proven',
+      delta: 'TBD',
+      note: 'End-to-end benchmarks not yet run.',
+      tbd: true
+    },
+    {
+      host: 'Full held-out recall comparison',
+      meta: 'Reserved held-out task split (unopened)',
+      delta: 'TBD',
+      note: 'Not run yet; tuning results above do not prove held-out performance.',
+      tbd: true
+    }
+  ];
+
+  var LIBRARY_STAGES = [
+    {
+      id: 'capture',
+      step: '01',
+      title: 'Capture',
+      short: 'Provenance',
+      concept: 'Provenance',
+      color: '#008FD5',
+      detail: 'Provenance: saves the actual source text once locally under .captures/<sha256>.txt with an immutable SHA-256 content hash and citable marker—so every quote stays tied to the exact bytes that were read.'
+    },
+    {
+      id: 'read-track',
+      step: '02',
+      title: 'Read-Track',
+      short: 'unread → in full',
+      concept: 'Read-tracking',
+      color: '#635BFF',
+      detail: 'Read-tracking: records how far readers actually read each source (unread → abstract → in part → in full). If a foundation source was not read far enough, “confirmed” is automatically downgraded to “likely”.'
+    },
+    {
+      id: 'search',
+      step: '03',
+      title: 'Search',
+      short: 'Durable recall',
+      concept: 'Cross-session durability',
+      color: '#0F766E',
+      detail: 'Cross-session durability: plain deterministic exact-word search over local Markdown files that survive across sessions and projects—zero database, zero daemon. Results appear in fixed order: operator decisions → org decisions → findings → pages → notes.'
+    },
+    {
+      id: 'verify',
+      step: '04',
+      title: 'Verify',
+      short: 'Computed checks',
+      concept: 'Computed checks',
+      color: '#D99B00',
+      detail: 'Computed checks: deterministic quote and number checks combined with independent reader verification against the exact current hash. A citation is marked verified only when the quote matches the captured bytes and the source was read far enough.'
+    },
+    {
+      id: 'keep-honest',
+      step: '05',
+      title: 'Keep Honest',
+      short: 'Expiry & health',
+      concept: 'Expiry & separation',
+      color: '#EC008C',
+      detail: 'valid_until expiry flags items “due for another look”, made.md keeps Delphi’s own memos separate from outside evidence, and library health flags duplicates, missing quotes, and stale pages.'
+    }
+  ];
+
+  var LEARNING_LOOPS = [
+    {
+      id: 'failure-fix',
+      num: 'Loop 01',
+      title: 'Failure → Systemic Fix',
+      summary: 'Repeated landing failures trigger a structural proposal.',
+      trigger: 'Every failed landing logs one row with a cause: code, test, check, rule, place, or unknown.',
+      rule: 'On the 3rd repeat of the same step + cause, the builder must propose a systemic change rather than patching once more.',
+      killSwitch: 'A person decides whether to adopt the rule, test, or check change.'
+    },
+    {
+      id: 'bug-yield',
+      num: 'Loop 02',
+      title: 'Bug-Read Yield Tracking',
+      summary: 'Checks that catch nothing serious are nominated to drop.',
+      trigger: 'Fresh readers log findings before landing across software changes.',
+      rule: 'After the first 20 software landings, review yield per check and nominate zero-catch checks for removal.',
+      killSwitch: 'Low-yield checks are removed only after explicit review.'
+    },
+    {
+      id: 'flat-trigger',
+      num: 'Loop 03',
+      title: 'Flat Trigger Removal',
+      summary: 'Automatic triggers must earn their keep with measured lift.',
+      trigger: 'Every automatic skill trigger row tested with vs. without.',
+      rule: 'Each row must show (with − without) ≥ 2 extra passes to stay in the trigger table.',
+      killSwitch: 'Flat rows are removed before the next release.'
+    },
+    {
+      id: 'skill-offer',
+      num: 'Loop 04',
+      title: 'Repeated Decision → Skill Offer',
+      summary: 'Recurring choices turn into optional reusable skills.',
+      trigger: 'The 3rd, 6th, or 9th recorded decision on the same topic.',
+      rule: 'Delphi offers to draft a reusable skill capturing what the operator keeps deciding.',
+      killSwitch: 'Never writes a skill without the operator’s approval.'
+    },
+    {
+      id: 'prompt-tuning',
+      num: 'Loop 05',
+      title: 'Pre-Registered Prompt Tuning',
+      summary: 'Blind X/Y grading before any role wording changes.',
+      trigger: 'Proposed edits to a specialist’s role prompt.',
+      rule: 'Compare baseline vs. edited prompts with randomized X/Y blind grading across Gemini and Claude.',
+      killSwitch: 'Only exact words approved by the operator ship.'
+    },
+    {
+      id: 'pointer-lessons',
+      num: 'Loop 06',
+      title: 'Decisions & 180-Day Pointer Lessons',
+      summary: 'Short cues tied to hashes, with automatic expiry.',
+      trigger: 'Open action items and lessons learned during sessions.',
+      rule: 'Action items stay open until closed with proof; lessons store only ≤120-char cues plus hash-pinned pointers.',
+      killSwitch: 'Pointer lessons expire automatically after 180 days.'
+    }
+  ];
+
+  /* Six concentric layers radiating outward from Core foundation */
+  var BUNDLE_LAYERS = [
+    {
+      id: 'core',
+      ring: 'Center · Foundation',
+      title: 'Core',
+      r: 50,
+      fillVar: 'var(--ring-core)',
+      inkVar: 'var(--ring-core-ink)',
+      summary: 'The sturdy foundation everything else stands on: 12 specialist roles, 81 skills, 216 plain-language rules, and shared checks.',
+      adds: 'Ships with Delphi itself. Provides the baseline charter, role separation, verification habits, and safety limits before any local customization begins.',
+      scope: 'Every project, team, and session starts from this same foundation.'
+    },
+    {
+      id: 'org',
+      ring: 'Ring 2 · Shared org layer',
+      title: 'Org',
+      r: 86,
+      fillVar: 'var(--ring-org)',
+      inkVar: 'var(--ring-org-ink)',
+      summary: 'Adds shared org knowledge, agreed decisions, org skills, and role guidance via signed Markdown-only .xbundle archives.',
+      adds: 'Today, org bundles are capped at 1 MiB and pinned by publisher key and content hash. They carry knowledge/, agreed.md (capped at 2,000 bytes in context), skills/, and role guidance/specialists without widening tool scope or adding runnable code.',
+      scope: 'Builds on Core for everyone in the organization, noting conflicts once without erasing the foundation beneath.',
+      bundleDetails: {
+        shipped: [
+          'knowledge/ — shared reference pages and notes',
+          'agreed.md — agreed org decisions (2,000-byte context cap)',
+          'skills/ — reusable org skill definitions',
+          'Role guidance & specialists — domain instructions'
+        ],
+        roadmap: 'Optional opt-in tools with a per-tool sha256 pin and explicit terminal opt-in are approved in spec (not built yet).'
+      }
+    },
+    {
+      id: 'team',
+      ring: 'Ring 3 · Team layer',
+      title: 'Team',
+      r: 122,
+      fillVar: 'var(--ring-team)',
+      inkVar: 'var(--ring-team-ink)',
+      summary: 'Tailors working conventions and shared guidance for a single team inside an organization.',
+      adds: 'Captures how one group reviews work, names decisions, and divides handoffs—narrowing broader org guidance to fit day-to-day collaboration.',
+      scope: 'Wraps Org and Core for members of that team without changing anyone else’s setup.'
+    },
+    {
+      id: 'project',
+      ring: 'Ring 4 · Project layer',
+      title: 'Project',
+      r: 158,
+      fillVar: 'var(--ring-project)',
+      inkVar: 'var(--ring-project-ink)',
+      summary: 'Holds repository-local decisions, findings, specs, and the project’s own library section.',
+      adds: 'Keeps architectural choices, captured sources, and open questions right next to the files they govern so context carries across sessions.',
+      scope: 'Applies inside that specific project folder while standing on Team, Org, and Core.'
+    },
+    {
+      id: 'user',
+      ring: 'Ring 5 · Personal layer',
+      title: 'User',
+      r: 192,
+      fillVar: 'var(--ring-user)',
+      inkVar: 'var(--ring-user-ink)',
+      summary: 'Your personal preferences, private notes, and local drafts stored in your own Delphi.',
+      adds: 'Lets you shape tone, shortcuts, and private reading notes without pushing personal habits onto teammates or projects.',
+      scope: 'Stays local to you—shared only when you deliberately choose to export or share.'
+    },
+    {
+      id: 'operator',
+      ring: 'Outer ring · Right now',
+      title: 'In-session',
+      r: 224,
+      fillVar: 'var(--ring-session)',
+      inkVar: 'var(--ring-session-ink)',
+      summary: 'What you say right now in this window—steering the task at hand with live intent.',
+      adds: 'Clarifies scope, answers open questions, and authorizes changes. Whenever a request runs into a standing rule or agreed decision, Delphi stops and asks you.',
+      scope: 'Guides the current conversation while keeping every inner ring visible and intact.'
+    }
+  ];
+
+  /* App State */
+  var prefersDarkMQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  var state = {
+    themeMode: 'auto',
+    theme: document.documentElement.getAttribute('data-theme') || 'light',
+    selectedRoleId: null,
+    hoveredRoleId: null,
+    detailRoleId: 'orchestrator',
+    pillar: 'roles',
+    matrixMode: 'multi',
+    flowStep: 0,
+    flowPlaying: false,
+    flowTimer: null,
+    libraryStage: 'capture',
+    learningLoop: 'failure-fix',
+    bundleLayer: 'core',
+    activePrefix: null
+  };
+
+  /* Helpers */
+  function el(tag, attrs, parent) {
+    var node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        node.setAttribute(k, String(attrs[k]));
+      });
+    }
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  function h(tag, attrs, text) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (k === 'className') node.className = attrs[k];
+        else if (k === 'style') node.setAttribute('style', attrs[k]);
+        else node.setAttribute(k, String(attrs[k]));
+      });
+    }
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function roleInk(roleId) {
+    var map = ROLE_INK[state.theme] || ROLE_INK.light;
+    return map[roleId] || (ROLE_BY_ID[roleId] ? ROLE_BY_ID[roleId].hex : 'var(--text)');
+  }
+
+  function plainFace(badge) {
+    return String(badge || '').replace(/[⟦⟧\[\]]/g, '');
+  }
+
+  function makeBadgeSpan(roleId, includeName) {
+    var r = ROLE_BY_ID[roleId];
+    var wrap = h('span', { style: 'display:inline-flex;align-items:center;gap:0.32rem' });
+    var b = h('span', {
+      className: 'role-badge',
+      style: '--role-ink:' + roleInk(roleId)
+    }, r.badge);
+    wrap.appendChild(b);
+    if (includeName) {
+      var nm = r.name + (PROVISIONAL[roleId] ? '*' : '');
+      wrap.appendChild(h('span', null, nm));
+    }
+    return wrap;
+  }
+
+  function displayRoleName(r) {
+    return r.name + (PROVISIONAL[r.id] ? '*' : '');
+  }
+
+  function bindActivate(node, fn) {
+    node.addEventListener('click', fn);
+    node.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        fn(ev);
+      }
+    });
+  }
+
+  /* Global role selection (linked representations) */
+  function setSelectedRole(roleId, toggleOff) {
+    if (toggleOff && state.selectedRoleId === roleId) {
+      state.selectedRoleId = null;
+    } else {
+      state.selectedRoleId = roleId;
+      if (roleId) state.detailRoleId = roleId;
+    }
+    renderAllLinked();
+  }
+
+  /* ========================================================================
+     Hero Trefoil Triad
+     ======================================================================== */
+  function renderPillar(key) {
+    state.pillar = key;
+    var p = PILLARS[key] || PILLARS.roles;
+    document.getElementById('pillar-swatch').style.background = p.swatch;
+    document.getElementById('pillar-kicker-text').textContent = p.kicker;
+    document.getElementById('pillar-title').textContent = p.title;
+    document.getElementById('pillar-desc').textContent = p.desc;
+
+    document.querySelectorAll('.pillar-tab').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-pillar') === key);
+    });
+  }
+
+  function initHeroTriad() {
+    document.querySelectorAll('#hero-triad .triad-hit').forEach(function (node) {
+      bindActivate(node, function () {
+        renderPillar(node.getAttribute('data-pillar'));
+      });
+    });
+    document.querySelectorAll('.pillar-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        renderPillar(btn.getAttribute('data-pillar'));
+      });
+    });
+    renderPillar('roles');
+  }
+
+  /* ========================================================================
+     12-Role Constellation + Peer Arcs + Linked Detail Panel
+     ======================================================================== */
+  function applyConstellationHighlight(activeId) {
+    var connected = {};
+    if (activeId) {
+      connected[activeId] = true;
+      if (activeId === 'orchestrator') {
+        DATA.roles.forEach(function (r) { connected[r.id] = true; });
+      } else {
+        connected.orchestrator = true;
+      }
+      PEER_EDGES.forEach(function (edge) {
+        if (edge[0] === activeId || edge[1] === activeId) {
+          connected[edge[0]] = true;
+          connected[edge[1]] = true;
+        }
+      });
+    }
+
+    document.querySelectorAll('#constellation-svg .role-node').forEach(function (node) {
+      var rid = node.getAttribute('data-role');
+      node.classList.toggle('is-dim', !!(activeId && !connected[rid]));
+    });
+
+    document.querySelectorAll('#constellation-svg .constellation-spoke').forEach(function (line) {
+      var rid = line.getAttribute('data-spoke-role');
+      var isAdminPair = (rid === 'administrator') && (activeId === 'administrator' || activeId === 'orchestrator');
+      var isActive = activeId && (rid === activeId || activeId === 'orchestrator' || isAdminPair);
+      var isDim = activeId && !isActive;
+      line.classList.toggle('is-active', !!isActive);
+      line.classList.toggle('is-dim', !!isDim);
+      if (isActive) {
+        line.setAttribute('stroke', ROLE_BY_ID[rid].hex);
+        line.setAttribute('stroke-width', isAdminPair ? '2.8' : '2');
+      } else {
+        line.setAttribute('stroke', 'var(--hairline-strong)');
+        line.setAttribute('stroke-width', '1');
+      }
+    });
+
+    document.querySelectorAll('#constellation-svg .constellation-peer').forEach(function (path) {
+      var a = path.getAttribute('data-peer-a');
+      var b = path.getAttribute('data-peer-b');
+      var isActive = activeId && (a === activeId || b === activeId);
+      var isDim = activeId && !isActive;
+      path.classList.toggle('is-active', !!isActive);
+      path.classList.toggle('is-dim', !!isDim);
+      if (isActive) {
+        path.setAttribute('stroke', ROLE_BY_ID[activeId].hex);
+        path.setAttribute('stroke-width', '2.4');
+      } else {
+        path.setAttribute('stroke', 'var(--muted)');
+        path.setAttribute('stroke-width', '1.3');
+      }
+    });
+  }
+
+  function peerArcPath(p1, p2, cx, cy) {
+    var mx = (p1.x + p2.x) / 2;
+    var my = (p1.y + p2.y) / 2;
+    var dx = p2.x - p1.x;
+    var dy = p2.y - p1.y;
+    var len = Math.hypot(dx, dy) || 1;
+    var nx = -dy / len;
+    var ny = dx / len;
+    /* Bend slightly away from center so arcs stay legible and avoid Athena's hub */
+    var vx = mx - cx;
+    var vy = my - cy;
+    var sign = (nx * vx + ny * vy) >= 0 ? 1 : -1;
+    var bend = Math.min(48, Math.max(24, len * 0.2));
+    var cpx = mx + nx * bend * sign;
+    var cpy = my + ny * bend * sign;
+    return 'M ' + p1.x.toFixed(1) + ' ' + p1.y.toFixed(1) +
+           ' Q ' + cpx.toFixed(1) + ' ' + cpy.toFixed(1) + ' ' +
+           p2.x.toFixed(1) + ' ' + p2.y.toFixed(1);
+  }
+
+  function renderConstellation() {
+    var svg = document.getElementById('constellation-svg');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var cx = 340, cy = 270;
+    var innerR = 112;
+    var outerR = 205;
+
+    /* Orbit guide rings */
+    el('circle', {
+      cx: cx, cy: cy, r: innerR,
+      fill: 'none', stroke: 'var(--hairline-strong)', 'stroke-width': 1.2
+    }, svg);
+    el('circle', {
+      cx: cx, cy: cy, r: outerR,
+      fill: 'none', stroke: 'var(--hairline-strong)', 'stroke-width': 1.2, 'stroke-dasharray': '5 5'
+    }, svg);
+
+    /* Subtle ring labels */
+    var innerLbl = el('text', {
+      x: cx, y: cy - innerR - 8, 'text-anchor': 'middle',
+      fill: 'var(--muted)', 'font-family': 'var(--font-mono)', 'font-size': 10, 'letter-spacing': '0.1em'
+    }, svg);
+    innerLbl.textContent = 'INNER · WRITE';
+
+    var outerLbl = el('text', {
+      x: cx, y: cy - outerR - 12, 'text-anchor': 'middle',
+      fill: 'var(--muted)', 'font-family': 'var(--font-mono)', 'font-size': 10, 'letter-spacing': '0.1em'
+    }, svg);
+    outerLbl.textContent = 'OUTER · READ-ONLY';
+
+    var centerRole = ROLE_BY_ID.orchestrator;
+    var writeRoles = DATA.roles.filter(function (r) { return r.id !== 'orchestrator' && r.write; });
+    var readRoles = DATA.roles.filter(function (r) { return !r.write; });
+
+    var positions = {};
+    positions[centerRole.id] = { x: cx, y: cy, ring: 'center' };
+
+    writeRoles.forEach(function (r, idx) {
+      var angle = (-45 + idx * 90) * Math.PI / 180;
+      positions[r.id] = {
+        x: cx + innerR * Math.cos(angle),
+        y: cy + innerR * Math.sin(angle),
+        ring: 'inner'
+      };
+    });
+
+    readRoles.forEach(function (r, idx) {
+      var angle = (-90 + idx * (360 / readRoles.length)) * Math.PI / 180;
+      positions[r.id] = {
+        x: cx + outerR * Math.cos(angle),
+        y: cy + outerR * Math.sin(angle),
+        ring: 'outer'
+      };
+    });
+
+    /* Spokes from Athena to every role (subtle hairline) */
+    DATA.roles.forEach(function (r) {
+      if (r.id === 'orchestrator') return;
+      var p = positions[r.id];
+      el('line', {
+        class: 'constellation-spoke',
+        'data-spoke-role': r.id,
+        x1: cx, y1: cy, x2: p.x.toFixed(1), y2: p.y.toFixed(1),
+        stroke: 'var(--hairline-strong)',
+        'stroke-width': 1,
+        opacity: 0.7
+      }, svg);
+    });
+
+    /* Curved peer collaboration arcs */
+    PEER_EDGES.forEach(function (edge) {
+      var a = edge[0], b = edge[1];
+      if (!positions[a] || !positions[b]) return;
+      el('path', {
+        class: 'constellation-peer',
+        'data-peer-a': a,
+        'data-peer-b': b,
+        d: peerArcPath(positions[a], positions[b], cx, cy),
+        fill: 'none',
+        stroke: 'var(--muted)',
+        'stroke-width': 1.3,
+        'stroke-dasharray': '4 3',
+        opacity: 0.55
+      }, svg);
+    });
+
+    /* Role nodes */
+    DATA.roles.forEach(function (r) {
+      var p = positions[r.id];
+      var isSelected = state.selectedRoleId === r.id;
+      var ink = roleInk(r.id);
+
+      var g = el('g', {
+        class: 'role-node',
+        'data-role': r.id,
+        transform: 'translate(' + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ')',
+        role: 'button',
+        tabindex: '0',
+        'aria-label': r.name + ' (' + r.id + ', ' + r.mode + ', ' + ROLE_SKILLS[r.id].length + ' skills)',
+        'aria-pressed': isSelected ? 'true' : 'false'
+      }, svg);
+
+      if (isSelected) {
+        el('circle', {
+          cx: 0, cy: 0, r: p.ring === 'center' ? 37 : 31,
+          fill: 'none', stroke: r.hex, 'stroke-width': 2.5
+        }, g);
+      }
+
+      if (r.write) {
+        el('circle', {
+          cx: 0, cy: 0, r: p.ring === 'center' ? 28 : 22,
+          fill: r.hex
+        }, g);
+      } else {
+        el('circle', {
+          cx: 0, cy: 0, r: 27,
+          fill: 'none', stroke: r.hex, 'stroke-width': 1.2, 'stroke-dasharray': '3 3', opacity: 0.72
+        }, g);
+        el('circle', {
+          cx: 0, cy: 0, r: 21,
+          fill: 'var(--bg)', stroke: r.hex, 'stroke-width': 2.6
+        }, g);
+      }
+
+      var countText = el('text', {
+        x: 0, y: 4.5, 'text-anchor': 'middle',
+        fill: r.write ? '#FFFFFF' : ink,
+        'font-family': 'var(--font-mono)',
+        'font-size': p.ring === 'center' ? 12.5 : 11,
+        'font-weight': 700
+      }, g);
+      countText.textContent = ROLE_SKILLS[r.id].length;
+
+      var labelY = p.ring === 'center' ? 43 : 39;
+      var badgeText = el('text', {
+        x: 0, y: labelY, 'text-anchor': 'middle',
+        fill: ink,
+        'font-family': 'var(--font-mono)',
+        'font-size': 10.5,
+        'font-weight': 600
+      }, g);
+      badgeText.textContent = plainFace(r.badge);
+
+      var nameText = el('text', {
+        x: 0, y: labelY + 13.5, 'text-anchor': 'middle',
+        fill: 'var(--text)',
+        'font-family': 'var(--font-display)',
+        'font-size': 11.5,
+        'font-weight': 700
+      }, g);
+      nameText.textContent = displayRoleName(r);
+
+      g.addEventListener('mouseenter', function () {
+        state.hoveredRoleId = r.id;
+        applyConstellationHighlight(r.id);
+      });
+      g.addEventListener('mouseleave', function () {
+        state.hoveredRoleId = null;
+        applyConstellationHighlight(state.selectedRoleId);
+      });
+      g.addEventListener('focus', function () {
+        state.hoveredRoleId = r.id;
+        applyConstellationHighlight(r.id);
+      });
+      g.addEventListener('blur', function () {
+        state.hoveredRoleId = null;
+        applyConstellationHighlight(state.selectedRoleId);
+      });
+      bindActivate(g, function () {
+        setSelectedRole(r.id, true);
+      });
+    });
+
+    applyConstellationHighlight(state.hoveredRoleId || state.selectedRoleId);
+
+    /* Roster strip underneath */
+    var strip = document.getElementById('role-roster-strip');
+    while (strip.firstChild) strip.removeChild(strip.firstChild);
+    DATA.roles.forEach(function (r) {
+      var btn = h('button', {
+        type: 'button',
+        className: 'roster-btn' + (state.selectedRoleId === r.id ? ' is-selected' : ''),
+        'aria-pressed': state.selectedRoleId === r.id ? 'true' : 'false'
+      });
+      btn.appendChild(makeBadgeSpan(r.id, true));
+      btn.addEventListener('mouseenter', function () {
+        applyConstellationHighlight(r.id);
+      });
+      btn.addEventListener('mouseleave', function () {
+        applyConstellationHighlight(state.selectedRoleId);
+      });
+      btn.addEventListener('click', function () {
+        setSelectedRole(r.id, true);
+      });
+      strip.appendChild(btn);
+    });
+  }
+
+  function renderRoleDetail() {
+    var box = document.getElementById('role-detail');
+    while (box.firstChild) box.removeChild(box.firstChild);
+
+    var activeId = state.selectedRoleId || state.detailRoleId || 'orchestrator';
+    var r = ROLE_BY_ID[activeId];
+    var skills = ROLE_SKILLS[r.id] || [];
+    var multiCount = skills.filter(function (s) { return s.authorized_agents.length > 1; }).length;
+    var tplCount = skills.filter(function (s) { return s.templates && s.templates.length > 0; }).length;
+
+    var top = h('div', { className: 'role-detail-top' });
+    top.appendChild(h('span', {
+      className: 'role-badge',
+      style: '--role-ink:' + roleInk(r.id) + ';font-size:1.15rem'
+    }, r.badge));
+    top.appendChild(h('span', {
+      className: 'mode-tag'
+    }, r.mode === 'read-only' ? 'Read-only' : (r.mode === 'direct' ? 'Direct · Write' : 'Write')));
+    box.appendChild(top);
+
+    box.appendChild(h('div', { className: 'role-detail-name' }, displayRoleName(r)));
+
+    var meta = h('div', { className: 'role-detail-meta' });
+    meta.appendChild(h('span', null, 'Role ID: ' + r.id));
+    var sw = h('span', { style: 'display:inline-flex;align-items:center;gap:0.35rem' });
+    sw.appendChild(h('span', {
+      style: 'width:10px;height:10px;border-radius:50%;display:inline-block;background:' + r.hex
+    }));
+    sw.appendChild(h('span', null, r.hex));
+    meta.appendChild(sw);
+    box.appendChild(meta);
+
+    box.appendChild(h('p', { className: 'role-detail-summary' }, r.summary));
+
+    var stats = h('div', { className: 'role-mini-stats' });
+    [
+      [skills.length, 'Skills'],
+      [multiCount, 'Shared'],
+      [tplCount, 'Templates']
+    ].forEach(function (pair) {
+      var cell = h('div');
+      cell.appendChild(h('div', { className: 'mini-stat-val' }, pair[0]));
+      cell.appendChild(h('div', { className: 'mini-stat-lbl' }, pair[1]));
+      stats.appendChild(cell);
+    });
+    box.appendChild(stats);
+
+    var skillWrap = h('div', { className: 'role-detail-skills' });
+    skills.slice(0, 8).forEach(function (s) {
+      var jb = h('button', { type: 'button', className: 'skill-jump' }, s.name);
+      jb.addEventListener('click', function () {
+        state.selectedRoleId = r.id;
+        if (s.authorized_agents.length < 2) state.matrixMode = 'all';
+        renderAllLinked();
+        showInspector(s);
+        document.getElementById('overlap').scrollIntoView({ behavior: 'smooth' });
+      });
+      skillWrap.appendChild(jb);
+    });
+    if (skills.length > 8) {
+      skillWrap.appendChild(h('span', {
+        className: 'mono muted',
+        style: 'font-size:0.74rem;align-self:center;padding-left:0.25rem'
+      }, '+' + (skills.length - 8) + ' more'));
+    }
+    box.appendChild(skillWrap);
+
+    var actions = h('div', { className: 'role-detail-actions' });
+    var filterBtn = h('button', {
+      type: 'button',
+      className: 'btn btn-primary'
+    }, state.selectedRoleId === r.id ? 'Clear role filter' : 'Filter page by ' + r.name);
+    filterBtn.addEventListener('click', function () {
+      setSelectedRole(r.id, true);
+    });
+    actions.appendChild(filterBtn);
+
+    var jumpBtn = h('button', { type: 'button', className: 'btn btn-soft' }, 'See overlap ↓');
+    jumpBtn.addEventListener('click', function () {
+      state.selectedRoleId = r.id;
+      renderAllLinked();
+      document.getElementById('overlap').scrollIntoView({ behavior: 'smooth' });
+    });
+    actions.appendChild(jumpBtn);
+    box.appendChild(actions);
+
+    if (PROVISIONAL[r.id]) {
+      box.appendChild(h('p', { className: 'provisional-note' },
+        '* Provisional color swatch until the brand specification assigns final colors for administrator, advocate, assistant, and messenger.'));
+    }
+  }
+
+  /* ========================================================================
+     Role x Skill Overlap Matrix
+     ======================================================================== */
+  function showInspector(skill) {
+    document.getElementById('inspector-title').textContent = skill.name +
+      (skill.templates && skill.templates.length ? ' · ' + skill.templates.join(', ') : '');
+    var desc = skill.description.length > 118 ? skill.description.slice(0, 115) + '…' : skill.description;
+    document.getElementById('inspector-sub').textContent = desc;
+    var rolesEl = document.getElementById('inspector-roles');
+    while (rolesEl.firstChild) rolesEl.removeChild(rolesEl.firstChild);
+    skill.authorized_agents.forEach(function (aid) {
+      var r = ROLE_BY_ID[aid];
+      var sp = h('span', {
+        style: 'color:' + ROLE_INK.dark[aid] + ';white-space:nowrap'
+      }, r.badge + ' ' + r.name);
+      if (state.theme === 'dark') {
+        sp.style.color = ROLE_INK.light[aid];
+      }
+      rolesEl.appendChild(sp);
+    });
+    document.getElementById('matrix-inspector').classList.add('is-visible');
+  }
+
+  function hideInspector() {
+    document.getElementById('matrix-inspector').classList.remove('is-visible');
+  }
+
+  function renderMatrix() {
+    var svg = document.getElementById('matrix-svg');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var isAll = state.matrixMode === 'all';
+    svg.classList.toggle('is-all', isAll);
+
+    /* Sort roles by skill count descending */
+    var rolesSorted = DATA.roles.slice().sort(function (a, b) {
+      return ROLE_SKILLS[b.id].length - ROLE_SKILLS[a.id].length || a.name.localeCompare(b.name);
+    });
+
+    /* Filter and sort skills by breadth descending, then name */
+    var skillsList = DATA.skills.filter(function (s) {
+      return isAll ? true : s.authorized_agents.length > 1;
+    }).sort(function (a, b) {
+      return b.authorized_agents.length - a.authorized_agents.length || a.name.localeCompare(b.name);
+    });
+
+    var leftPad = 148;
+    var rightPad = 78;
+    var topPad = isAll ? 68 : 138;
+    var rowH = 26;
+    var rowGap = 4;
+    var colW = isAll ? 10 : 34;
+    var colGap = isAll ? 2 : 5;
+
+    var gridW = skillsList.length * (colW + colGap);
+    var gridH = rolesSorted.length * (rowH + rowGap);
+    var totalW = leftPad + gridW + rightPad;
+    var totalH = topPad + gridH + 28;
+
+    svg.setAttribute('viewBox', '0 0 ' + totalW + ' ' + totalH);
+
+    var maxRoleCount = Math.max.apply(null, rolesSorted.map(function (r) { return ROLE_SKILLS[r.id].length; }));
+    var maxColCount = Math.max.apply(null, skillsList.map(function (s) { return s.authorized_agents.length; }));
+    var barMaxW = 54;
+    var capMaxH = 28;
+
+    /* Column cap bars (breadth per skill) */
+    skillsList.forEach(function (s, ci) {
+      var x = leftPad + ci * (colW + colGap);
+      var cnt = s.authorized_agents.length;
+      var hCap = Math.max(4, (cnt / maxColCount) * capMaxH);
+      var barY = topPad - 10 - hCap;
+
+      var cap = el('rect', {
+        x: x, y: barY, width: colW, height: hCap, rx: 2,
+        fill: cnt > 1 ? 'var(--text)' : 'var(--muted)',
+        opacity: cnt > 1 ? 0.85 : 0.45,
+        class: 'matrix-cell',
+        tabindex: '0',
+        role: 'button',
+        'aria-label': s.name + ': ' + cnt + ' role' + (cnt > 1 ? 's' : '')
+      }, svg);
+      cap.addEventListener('mouseenter', function () { showInspector(s); });
+      cap.addEventListener('mouseleave', hideInspector);
+      cap.addEventListener('focus', function () { showInspector(s); });
+      cap.addEventListener('blur', hideInspector);
+      bindActivate(cap, function () { showInspector(s); });
+
+      if (!isAll) {
+        var lbl = el('text', {
+          transform: 'translate(' + (x + colW / 2 + 3) + ',' + (barY - 6) + ') rotate(-42)',
+          fill: 'var(--text)',
+          'font-family': 'var(--font-mono)',
+          'font-size': 10
+        }, svg);
+        lbl.textContent = s.name;
+      }
+    });
+
+    if (isAll) {
+      var axisNote = el('text', {
+        x: leftPad, y: 24,
+        fill: 'var(--muted)', 'font-family': 'var(--font-mono)', 'font-size': 10.5
+      }, svg);
+      axisNote.textContent = '81 skills sorted by role breadth (hover or click any cell to inspect)';
+    }
+
+    /* Rows */
+    rolesSorted.forEach(function (r, ri) {
+      var y = topPad + ri * (rowH + rowGap);
+      var isSelected = state.selectedRoleId === r.id;
+      var isDim = state.selectedRoleId && state.selectedRoleId !== r.id;
+      var rowOpacity = isDim ? 0.28 : 1;
+
+      /* Row background highlight when selected */
+      if (isSelected) {
+        el('rect', {
+          x: 0, y: y - 1, width: totalW, height: rowH + 2, rx: 6,
+          fill: 'var(--band-soft)'
+        }, svg);
+      }
+
+      /* Role label group */
+      var rg = el('g', {
+        class: 'matrix-row-label',
+        opacity: rowOpacity,
+        role: 'button',
+        tabindex: '0',
+        'aria-label': 'Filter by ' + r.name + ' (' + ROLE_SKILLS[r.id].length + ' skills)'
+      }, svg);
+      var bt = el('text', {
+        x: 6, y: y + rowH / 2 + 4,
+        fill: roleInk(r.id),
+        'font-family': 'var(--font-mono)', 'font-size': 10.5, 'font-weight': 600
+      }, rg);
+      bt.textContent = r.badge;
+
+      var nt = el('text', {
+        x: 56, y: y + rowH / 2 + 4,
+        fill: 'var(--text)',
+        'font-family': 'var(--font-display)', 'font-size': 12, 'font-weight': isSelected ? 700 : 600
+      }, rg);
+      nt.textContent = displayRoleName(r);
+
+      bindActivate(rg, function () {
+        setSelectedRole(r.id, true);
+      });
+
+      /* Matrix cells */
+      skillsList.forEach(function (s, ci) {
+        var x = leftPad + ci * (colW + colGap);
+        var has = s.authorized_agents.indexOf(r.id) !== -1;
+        var rect = el('rect', {
+          x: x, y: y, width: colW, height: rowH, rx: isAll ? 1.5 : 4,
+          fill: has ? r.hex : 'var(--cell-off)',
+          opacity: has ? rowOpacity : (isDim ? 0.25 : 1),
+          class: has ? 'matrix-cell' : ''
+        }, svg);
+
+        if (has) {
+          rect.setAttribute('tabindex', '0');
+          rect.setAttribute('role', 'button');
+          rect.setAttribute('aria-label', r.name + ' · ' + s.name);
+          rect.addEventListener('mouseenter', function () { showInspector(s); });
+          rect.addEventListener('mouseleave', hideInspector);
+          rect.addEventListener('focus', function () { showInspector(s); });
+          rect.addEventListener('blur', hideInspector);
+          bindActivate(rect, function () { showInspector(s); });
+        }
+      });
+
+      /* Marginal row bar (total skills for role across all 81) */
+      var bx = leftPad + gridW + 10;
+      var totalCnt = ROLE_SKILLS[r.id].length;
+      var bw = Math.max(4, (totalCnt / maxRoleCount) * barMaxW);
+      el('rect', {
+        x: bx, y: y + 6, width: bw, height: rowH - 12, rx: 3,
+        fill: r.hex, opacity: rowOpacity * 0.85
+      }, svg);
+      var cntText = el('text', {
+        x: bx + bw + 6, y: y + rowH / 2 + 4,
+        fill: 'var(--muted)', opacity: rowOpacity,
+        'font-family': 'var(--font-mono)', 'font-size': 10.5
+      }, svg);
+      cntText.textContent = totalCnt;
+    });
+
+    /* Matrix mode buttons state */
+    document.querySelectorAll('[data-matrix-mode]').forEach(function (btn) {
+      var active = btn.getAttribute('data-matrix-mode') === state.matrixMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  /* ========================================================================
+     6-Step Interactive Orchestration Walkthrough
+     ======================================================================== */
+  function setFlowStep(idx) {
+    state.flowStep = (idx + FLOW_STEPS.length) % FLOW_STEPS.length;
+    renderFlow();
+  }
+
+  function toggleFlowPlay() {
+    state.flowPlaying = !state.flowPlaying;
+    var btn = document.getElementById('flow-play');
+    btn.textContent = state.flowPlaying ? 'Pause' : 'Play';
+    btn.setAttribute('aria-pressed', state.flowPlaying ? 'true' : 'false');
+    if (state.flowTimer) {
+      clearInterval(state.flowTimer);
+      state.flowTimer = null;
+    }
+    if (state.flowPlaying) {
+      state.flowTimer = setInterval(function () {
+        setFlowStep(state.flowStep + 1);
+      }, 2800);
+    }
+  }
+
+  function renderFlow() {
+    var svg = document.getElementById('flow-svg');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var laneY = 122;
+    var stepX = [90, 238, 386, 534, 682, 830];
+
+    /* Base track */
+    el('line', {
+      x1: stepX[0], y1: laneY, x2: stepX[5], y2: laneY,
+      stroke: 'var(--hairline-strong)', 'stroke-width': 3, 'stroke-linecap': 'round'
+    }, svg);
+
+    /* Animated progress track */
+    el('line', {
+      x1: stepX[0], y1: laneY, x2: stepX[state.flowStep], y2: laneY,
+      stroke: ROLE_BY_ID[FLOW_STEPS[state.flowStep].roleId].hex,
+      'stroke-width': 4, 'stroke-linecap': 'round'
+    }, svg);
+
+    FLOW_STEPS.forEach(function (st, i) {
+      var r = ROLE_BY_ID[st.roleId];
+      var x = stepX[i];
+      var isCurrent = i === state.flowStep;
+      var isPast = i < state.flowStep;
+      var matchesGlobal = state.selectedRoleId === st.roleId;
+
+      var g = el('g', {
+        class: 'flow-step-group',
+        transform: 'translate(' + x + ',' + laneY + ')',
+        role: 'button',
+        tabindex: '0',
+        'aria-label': 'Step ' + (i + 1) + ': ' + r.name + ' — ' + st.title
+      }, svg);
+
+      /* Step number above */
+      var numLbl = el('text', {
+        x: 0, y: -56, 'text-anchor': 'middle',
+        fill: isCurrent ? roleInk(r.id) : 'var(--muted)',
+        'font-family': 'var(--font-mono)', 'font-size': 11, 'font-weight': 600
+      }, g);
+      numLbl.textContent = '0' + (i + 1);
+
+      /* Active or globally matched halo */
+      if (isCurrent || matchesGlobal) {
+        el('circle', {
+          cx: 0, cy: 0, r: 34,
+          fill: r.hex, opacity: isCurrent ? 0.16 : 0.10
+        }, g);
+        el('circle', {
+          cx: 0, cy: 0, r: 30,
+          fill: 'none', stroke: r.hex, 'stroke-width': isCurrent ? 2.5 : 1.5,
+          'stroke-dasharray': r.write ? 'none' : '4 3'
+        }, g);
+      }
+
+      /* Node */
+      el('circle', {
+        cx: 0, cy: 0, r: 22,
+        fill: (r.write && (isCurrent || isPast)) ? r.hex : 'var(--bg)',
+        stroke: r.hex,
+        'stroke-width': isCurrent ? 3 : 2
+      }, g);
+
+      var b = el('text', {
+        x: 0, y: 4.5, 'text-anchor': 'middle',
+        fill: (r.write && (isCurrent || isPast)) ? '#FFFFFF' : roleInk(r.id),
+        'font-family': 'var(--font-mono)', 'font-size': 11.5, 'font-weight': 700
+      }, g);
+      b.textContent = plainFace(r.badge);
+
+      /* Name & short label */
+      var nm = el('text', {
+        x: 0, y: 50, 'text-anchor': 'middle',
+        fill: 'var(--text)',
+        'font-family': 'var(--font-display)', 'font-size': 13, 'font-weight': 700
+      }, g);
+      nm.textContent = displayRoleName(r);
+
+      var roleSub = el('text', {
+        x: 0, y: 66, 'text-anchor': 'middle',
+        fill: 'var(--muted)',
+        'font-family': 'var(--font-mono)', 'font-size': 9.5
+      }, g);
+      roleSub.textContent = r.id;
+
+      var act = el('text', {
+        x: 0, y: 88, 'text-anchor': 'middle',
+        fill: isCurrent ? roleInk(r.id) : 'var(--muted)',
+        'font-family': 'var(--font-body)', 'font-size': 11.5,
+        'font-weight': isCurrent ? 600 : 400
+      }, g);
+      act.textContent = st.short;
+
+      bindActivate(g, function () {
+        if (state.flowPlaying) toggleFlowPlay();
+        setFlowStep(i);
+      });
+    });
+
+    /* Clickable step dots */
+    var dots = document.getElementById('flow-dots');
+    while (dots.firstChild) dots.removeChild(dots.firstChild);
+    FLOW_STEPS.forEach(function (st, i) {
+      var r = ROLE_BY_ID[st.roleId];
+      var d = h('button', {
+        type: 'button',
+        className: 'flow-dot' + (i === state.flowStep ? ' is-active' : ''),
+        style: '--dot-color:' + r.hex,
+        'aria-label': 'Go to step ' + (i + 1) + ': ' + r.name,
+        'aria-selected': i === state.flowStep ? 'true' : 'false'
+      });
+      d.addEventListener('click', function () {
+        if (state.flowPlaying) toggleFlowPlay();
+        setFlowStep(i);
+      });
+      dots.appendChild(d);
+    });
+
+    /* "Who speaks" stream voice preview line */
+    var cur = FLOW_STEPS[state.flowStep];
+    var cr = ROLE_BY_ID[cur.roleId];
+    var stream = document.getElementById('stream-voice');
+    while (stream.firstChild) stream.removeChild(stream.firstChild);
+
+    var bCol = h('div', { className: 'stream-badge-col' });
+    bCol.appendChild(h('span', {
+      className: 'role-badge',
+      style: '--role-ink:' + roleInk(cr.id) + ';font-size:1.1rem'
+    }, cr.badge));
+    stream.appendChild(bCol);
+
+    var body = h('div');
+    var head = h('div', { className: 'stream-head' });
+    head.appendChild(h('span', { className: 'stream-speaker' }, displayRoleName(cr)));
+    head.appendChild(h('span', { className: 'stream-role-meta' },
+      'Step ' + (state.flowStep + 1) + '/6 · ' + cr.id + ' · ' + cr.mode + ' — ' + cur.title));
+    body.appendChild(head);
+    body.appendChild(h('p', { className: 'stream-line' }, cur.voice));
+    body.appendChild(h('p', { className: 'stream-note' }, cur.detail));
+    stream.appendChild(body);
+  }
+
+  /* ========================================================================
+     4A: Delphi vs. Vanilla Hosts Comparison Matrix
+     ======================================================================== */
+  function renderHostMatrix() {
+    var box = document.getElementById('host-matrix');
+    while (box.firstChild) box.removeChild(box.firstChild);
+
+    HOST_COMPARISON.forEach(function (row) {
+      var wrap = h('div', { className: 'host-row' + (row.tbd ? ' is-tbd' : '') });
+
+      var left = h('div');
+      left.appendChild(h('div', { className: 'host-name' }, row.host));
+      left.appendChild(h('div', { className: 'host-meta' }, row.meta));
+      wrap.appendChild(left);
+
+      var mid = h('div', { className: 'host-track-wrap' });
+      if (row.tbd) {
+        mid.appendChild(h('div', {
+          className: 'host-bar-track is-tbd',
+          role: 'img',
+          'aria-label': row.host + ': TBD, not yet measured'
+        }));
+      } else {
+        var baseTrack = h('div', { className: 'host-bar-track', title: 'Baseline / without' });
+        baseTrack.appendChild(h('div', {
+          className: 'host-bar-fill is-base',
+          style: 'width:' + Math.max(row.basePct, 2).toFixed(1) + '%'
+        }));
+        var withTrack = h('div', { className: 'host-bar-track', title: 'With Delphi piece' });
+        withTrack.appendChild(h('div', {
+          className: 'host-bar-fill is-with',
+          style: 'width:' + Math.max(row.withPct, 2).toFixed(1) + '%'
+        }));
+        mid.appendChild(baseTrack);
+        mid.appendChild(withTrack);
+      }
+      mid.appendChild(h('div', { className: 'host-bar-label' }, row.note));
+      wrap.appendChild(mid);
+
+      wrap.appendChild(h('div', {
+        className: 'host-delta' + (row.tbd ? ' is-tbd' : '')
+      }, row.delta));
+
+      box.appendChild(wrap);
+    });
+  }
+
+  /* ========================================================================
+     Section 07: Interactive Library Pipeline
+     ======================================================================== */
+  function renderLibraryPipeline() {
+    var svg = document.getElementById('library-pipeline-svg');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var stageW = 152;
+    var stageH = 90;
+    var gap = 28;
+    var startX = 24;
+    var y = 32;
+
+    LIBRARY_STAGES.forEach(function (st, i) {
+      var x = startX + i * (stageW + gap);
+      var isActive = state.libraryStage === st.id;
+
+      if (i < LIBRARY_STAGES.length - 1) {
+        var ax1 = x + stageW + 2;
+        var ax2 = x + stageW + gap - 4;
+        var ay = y + stageH / 2;
+        el('line', {
+          x1: ax1, y1: ay, x2: ax2, y2: ay,
+          stroke: 'var(--hairline-strong)', 'stroke-width': 2.2
+        }, svg);
+        el('polygon', {
+          points: (ax2 + 2) + ',' + ay + ' ' + (ax2 - 6) + ',' + (ay - 5) + ' ' + (ax2 - 6) + ',' + (ay + 5),
+          fill: 'var(--muted)'
+        }, svg);
+      }
+
+      var g = el('g', {
+        class: 'pipeline-stage-node',
+        transform: 'translate(' + x + ',' + y + ')',
+        role: 'button',
+        tabindex: '0',
+        'aria-label': 'Stage ' + st.step + ': ' + st.title,
+        'aria-pressed': isActive ? 'true' : 'false'
+      }, svg);
+
+      el('rect', {
+        x: 0, y: 0, width: stageW, height: stageH, rx: 12,
+        fill: isActive ? st.color : 'var(--band-soft)',
+        stroke: isActive ? st.color : 'var(--hairline-strong)',
+        'stroke-width': isActive ? 2 : 1.2
+      }, g);
+
+      var num = el('text', {
+        x: 16, y: 26,
+        fill: isActive ? 'rgba(255,255,255,0.82)' : 'var(--muted)',
+        'font-family': 'var(--font-mono)', 'font-size': 10.5, 'font-weight': 600
+      }, g);
+      num.textContent = 'STAGE ' + st.step;
+
+      var title = el('text', {
+        x: 16, y: 52,
+        fill: isActive ? '#FFFFFF' : 'var(--text)',
+        'font-family': 'var(--font-display)', 'font-size': 16.5, 'font-weight': 700
+      }, g);
+      title.textContent = st.title;
+
+      var sub = el('text', {
+        x: 16, y: 72,
+        fill: isActive ? 'rgba(255,255,255,0.88)' : 'var(--muted)',
+        'font-family': 'var(--font-mono)', 'font-size': 10
+      }, g);
+      sub.textContent = st.short;
+
+      bindActivate(g, function () {
+        state.libraryStage = st.id;
+        renderLibraryPipeline();
+      });
+    });
+
+    var active = LIBRARY_STAGES.find(function (s) { return s.id === state.libraryStage; }) || LIBRARY_STAGES[0];
+    var panel = document.getElementById('library-stage-detail');
+    while (panel.firstChild) panel.removeChild(panel.firstChild);
+    panel.appendChild(h('div', { className: 'stage-detail-kicker' }, 'Stage ' + active.step + ' of 05 · ' + active.concept));
+    panel.appendChild(h('div', { className: 'stage-detail-title' }, active.title));
+    panel.appendChild(h('p', { className: 'stage-detail-body' }, active.detail));
+  }
+
+  /* ========================================================================
+     Section 6: Interactive Learning & Adaptation Loops
+     ======================================================================== */
+  function renderLearningLoops() {
+    var grid = document.getElementById('loops-grid');
+    while (grid.firstChild) grid.removeChild(grid.firstChild);
+
+    LEARNING_LOOPS.forEach(function (lp) {
+      var isActive = state.learningLoop === lp.id;
+      var card = h('button', {
+        type: 'button',
+        className: 'loop-card' + (isActive ? ' is-active' : ''),
+        role: 'tab',
+        'aria-selected': isActive ? 'true' : 'false'
+      });
+      card.appendChild(h('span', { className: 'loop-num' }, lp.num));
+      card.appendChild(h('span', { className: 'loop-title' }, lp.title));
+      card.appendChild(h('span', { className: 'loop-summary' }, lp.summary));
+      card.addEventListener('click', function () {
+        state.learningLoop = lp.id;
+        renderLearningLoops();
+      });
+      grid.appendChild(card);
+    });
+
+    var active = LEARNING_LOOPS.find(function (l) { return l.id === state.learningLoop; }) || LEARNING_LOOPS[0];
+    var panel = document.getElementById('loop-detail-panel');
+    while (panel.firstChild) panel.removeChild(panel.firstChild);
+
+    var header = h('div', { className: 'loop-detail-header' });
+    header.appendChild(h('span', { className: 'loop-detail-eyebrow' }, 'Selected loop · ' + active.num));
+    header.appendChild(h('span', { className: 'loop-detail-heading' }, active.title));
+    panel.appendChild(header);
+
+    var cols = h('div', { className: 'loop-detail-cols' });
+    [
+      ['Trigger', active.trigger],
+      ['Rule', active.rule],
+      ['Kill-switch', active.killSwitch]
+    ].forEach(function (pair) {
+      var col = h('div', { className: 'loop-detail-col' });
+      col.appendChild(h('div', { className: 'loop-detail-col-label' }, pair[0]));
+      col.appendChild(h('p', { className: 'loop-detail-col-text' }, pair[1]));
+      cols.appendChild(col);
+    });
+    panel.appendChild(cols);
+  }
+
+  /* ========================================================================
+     Section 06: Interactive Concentric Circles (Core Foundation → Outward)
+     ======================================================================== */
+  function renderBundleStack() {
+    var svg = document.getElementById('bundles-stack-svg');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var cx = 240, cy = 240;
+
+    /* Draw outermost to innermost so each solid circle forms a crisp concentric ring */
+    var drawOrder = BUNDLE_LAYERS.slice().reverse();
+    drawOrder.forEach(function (layer) {
+      var isActive = state.bundleLayer === layer.id;
+      var fillHex = layer.fillVar;
+      var inkHex = layer.inkVar;
+      var isDim = state.bundleLayer && !isActive;
+
+      var g = el('g', {
+        class: 'bundle-layer-node' + (isDim ? ' is-dim' : ''),
+        role: 'button',
+        tabindex: '0',
+        'aria-label': layer.title + ' — ' + layer.ring,
+        'aria-pressed': isActive ? 'true' : 'false'
+      }, svg);
+
+      el('circle', {
+        cx: cx, cy: cy, r: layer.r,
+        fill: fillHex,
+        stroke: isActive ? 'var(--text)' : 'var(--bg)',
+        'stroke-width': isActive ? 3.5 : 2.5
+      }, g);
+
+      var idx = BUNDLE_LAYERS.indexOf(layer);
+      if (idx === 0) {
+        /* Center foundation label */
+        var coreTitle = el('text', {
+          x: cx, y: cy + 5, 'text-anchor': 'middle',
+          fill: inkHex,
+          'font-family': 'var(--font-display)', 'font-size': 16.5, 'font-weight': 700,
+          'pointer-events': 'none'
+        }, g);
+        coreTitle.textContent = layer.title;
+      } else {
+        /* Band label centered along the top arc of each ring */
+        var prevR = BUNDLE_LAYERS[idx - 1].r;
+        var midR = (layer.r + prevR) / 2;
+        var lbl = el('text', {
+          x: cx, y: cy - midR + 4.5, 'text-anchor': 'middle',
+          fill: inkHex,
+          'font-family': 'var(--font-mono)', 'font-size': 11.5, 'font-weight': 700,
+          'letter-spacing': '0.06em',
+          'pointer-events': 'none'
+        }, g);
+        lbl.textContent = layer.title.toUpperCase();
+      }
+
+      bindActivate(g, function () {
+        state.bundleLayer = layer.id;
+        renderBundleStack();
+      });
+    });
+
+    /* Subtle directional caption below the rings */
+    var dirText = el('text', {
+      x: cx, y: 472, 'text-anchor': 'middle',
+      fill: 'var(--muted)', 'font-family': 'var(--font-mono)', 'font-size': 10, 'letter-spacing': '0.06em'
+    }, svg);
+    dirText.textContent = 'CENTER FOUNDATION  →  OUTER RINGS ADD CONTEXT';
+
+    /* Quick clickable ring selector strip */
+    var strip = document.getElementById('bundle-ring-strip');
+    while (strip.firstChild) strip.removeChild(strip.firstChild);
+    BUNDLE_LAYERS.forEach(function (layer) {
+      var isActive = state.bundleLayer === layer.id;
+      var fillHex = layer.fillVar;
+      var btn = h('button', {
+        type: 'button',
+        role: 'tab',
+        className: 'bundle-ring-btn' + (isActive ? ' is-active' : ''),
+        'aria-selected': isActive ? 'true' : 'false'
+      });
+      btn.appendChild(h('span', { className: 'bundle-ring-dot', style: 'background:' + fillHex }));
+      btn.appendChild(h('span', null, layer.title));
+      btn.addEventListener('click', function () {
+        state.bundleLayer = layer.id;
+        renderBundleStack();
+      });
+      strip.appendChild(btn);
+    });
+
+    /* Cohesive detail panel for selected ring (org bundle details live inside Org) */
+    var active = BUNDLE_LAYERS.find(function (l) { return l.id === state.bundleLayer; }) || BUNDLE_LAYERS[0];
+    var box = document.getElementById('bundle-layer-detail');
+    while (box.firstChild) box.removeChild(box.firstChild);
+
+    var tag = h('span', { className: 'ship-tag' }, active.ring);
+    box.appendChild(tag);
+    box.appendChild(h('h3', { className: 'bundle-info-title' }, active.title));
+    box.appendChild(h('p', {
+      style: 'font-size:0.96rem;line-height:1.6;margin-bottom:0.75rem'
+    }, active.summary));
+    box.appendChild(h('p', {
+      className: 'muted',
+      style: 'font-size:0.89rem;line-height:1.58'
+    }, active.adds));
+
+    if (active.bundleDetails) {
+      var bSec = h('div', { className: 'bundle-detail-section' });
+      bSec.appendChild(h('div', { className: 'bundle-detail-kicker' }, 'Inside an org bundle today (.xbundle · 1 MiB cap)'));
+      var ul = h('ul', { className: 'bundle-list' });
+      active.bundleDetails.shipped.forEach(function (item) {
+        ul.appendChild(h('li', null, item));
+      });
+      bSec.appendChild(ul);
+      var note = h('div', { className: 'bundle-spec-note' });
+      note.appendChild(h('strong', null, 'Roadmap: '));
+      note.appendChild(document.createTextNode(active.bundleDetails.roadmap));
+      bSec.appendChild(note);
+      box.appendChild(bSec);
+    }
+
+    var scopeSec = h('div', { className: 'bundle-detail-section' });
+    scopeSec.appendChild(h('div', { className: 'bundle-detail-kicker' }, 'How it fits'));
+    scopeSec.appendChild(h('p', {
+      className: 'muted',
+      style: 'font-size:0.87rem;line-height:1.55'
+    }, active.scope));
+    box.appendChild(scopeSec);
+  }
+
+  /* ========================================================================
+     4C: Spec Rule Architecture (17 prefixes summing to 216)
+     ======================================================================== */
+  function renderSpecArchitecture() {
+    var total = DATA.spec_rules_total;
+    var strip = document.getElementById('spec-strip-svg');
+    while (strip.firstChild) strip.removeChild(strip.firstChild);
+
+    var grid = document.getElementById('prefix-grid');
+    while (grid.firstChild) grid.removeChild(grid.firstChild);
+
+    var roleHighlight = state.selectedRoleId ? (ROLE_CHAPTERS[state.selectedRoleId] || []) : null;
+
+    var x = 0;
+    DATA.spec_prefixes.forEach(function (p, i) {
+      var segW = (p.count / total) * 1000;
+      var color = PREFIX_COLORS[i % PREFIX_COLORS.length];
+      var isDim = false;
+      if (state.activePrefix) isDim = state.activePrefix !== p.id;
+      else if (roleHighlight) isDim = roleHighlight.indexOf(p.id) === -1;
+
+      var rect = el('rect', {
+        x: x, y: 0, width: Math.max(segW - 1.5, 2), height: 44,
+        fill: color, opacity: isDim ? 0.25 : 1,
+        style: 'cursor:pointer;transition:opacity 140ms ease',
+        role: 'button', tabindex: '0',
+        'aria-label': p.id + ' (' + PREFIX_GLOSS[p.id] + '): ' + p.count + ' rules (' + ((p.count / total) * 100).toFixed(1) + '%)'
+      }, strip);
+      rect.addEventListener('mouseenter', function () {
+        state.activePrefix = p.id;
+        updateSpecHighlight();
+      });
+      bindActivate(rect, function () {
+        state.activePrefix = (state.activePrefix === p.id) ? null : p.id;
+        updateSpecHighlight();
+      });
+      x += segW;
+
+      var row = h('button', {
+        type: 'button',
+        className: 'prefix-row' + (state.activePrefix === p.id ? ' is-active' : '') + (isDim ? ' is-dim' : ''),
+        'data-prefix': p.id
+      });
+      var head = h('div', { className: 'prefix-row-head' });
+      var lbl = h('span', { className: 'prefix-label', style: 'color:' + (state.theme === 'dark' ? '#F3F4F6' : 'var(--text)') });
+      lbl.textContent = p.id;
+      head.appendChild(lbl);
+      head.appendChild(h('span', { className: 'prefix-count' },
+        p.count + ' · ' + ((p.count / total) * 100).toFixed(1) + '%'));
+      row.appendChild(head);
+      row.appendChild(h('span', { className: 'prefix-gloss' }, PREFIX_GLOSS[p.id] || 'Rule chapter'));
+
+      var track = h('div', { className: 'prefix-track' });
+      track.appendChild(h('div', {
+        className: 'prefix-fill',
+        style: 'width:' + ((p.count / DATA.spec_prefixes[0].count) * 100).toFixed(1) + '%;background:' + color
+      }));
+      row.appendChild(track);
+
+      row.addEventListener('mouseenter', function () {
+        state.activePrefix = p.id;
+        updateSpecHighlight();
+      });
+      row.addEventListener('click', function () {
+        state.activePrefix = (state.activePrefix === p.id) ? null : p.id;
+        updateSpecHighlight();
+      });
+      grid.appendChild(row);
+    });
+
+    updateSpecReadout();
+  }
+
+  function updateSpecHighlight() {
+    var roleHighlight = state.selectedRoleId ? (ROLE_CHAPTERS[state.selectedRoleId] || []) : null;
+    document.querySelectorAll('#spec-strip-svg rect').forEach(function (rect, i) {
+      var p = DATA.spec_prefixes[i];
+      var isDim = state.activePrefix ? state.activePrefix !== p.id : (roleHighlight ? roleHighlight.indexOf(p.id) === -1 : false);
+      rect.setAttribute('opacity', isDim ? 0.25 : 1);
+    });
+    document.querySelectorAll('.prefix-row').forEach(function (row) {
+      var id = row.getAttribute('data-prefix');
+      var isDim = state.activePrefix ? state.activePrefix !== id : (roleHighlight ? roleHighlight.indexOf(id) === -1 : false);
+      row.classList.toggle('is-dim', isDim);
+      row.classList.toggle('is-active', state.activePrefix === id);
+    });
+    updateSpecReadout();
+  }
+
+  function updateSpecReadout() {
+    var box = document.getElementById('prefix-readout');
+    while (box.firstChild) box.removeChild(box.firstChild);
+    if (state.activePrefix) {
+      var p = DATA.spec_prefixes.find(function (item) { return item.id === state.activePrefix; });
+      if (p) {
+        box.appendChild(h('strong', { className: 'mono' }, p.id));
+        box.appendChild(h('span', null, PREFIX_GLOSS[p.id] || ''));
+        box.appendChild(h('span', { className: 'mono muted' },
+          p.count + ' of ' + DATA.spec_rules_total + ' rules (' + ((p.count / DATA.spec_rules_total) * 100).toFixed(1) + '%)'));
+        return;
+      }
+    }
+    if (state.selectedRoleId) {
+      var r = ROLE_BY_ID[state.selectedRoleId];
+      box.appendChild(h('span', { className: 'muted' },
+        'Highlighting primary rule chapters linked with ' + r.name + ' (' + (ROLE_CHAPTERS[r.id] || []).join(', ') + ').'));
+    } else {
+      box.appendChild(h('span', { className: 'muted' },
+        '17 chapters summing to 216 rules. Select or hover any segment to inspect exact count and share.'));
+    }
+  }
+
+  /* ========================================================================
+     Theme Polarity: Icon-only 3-state Auto / Light / Dark (defaults to live browser)
+     ======================================================================== */
+  var THEME_META = {
+    auto: {
+      label: 'Theme: Auto (follows system). Click to switch to Light.',
+      title: 'Auto (follows system)',
+      paths: '<circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none"></path>'
+    },
+    light: {
+      label: 'Theme: Light. Click to switch to Dark.',
+      title: 'Light theme',
+      paths: '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>'
+    },
+    dark: {
+      label: 'Theme: Dark. Click to switch to Auto.',
+      title: 'Dark theme',
+      paths: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"></path>'
+    }
+  };
+
+  function resolveBrowserTheme() {
+    return (prefersDarkMQ && prefersDarkMQ.matches) ? 'dark' : 'light';
+  }
+
+  function updateThemeButton(mode) {
+    var btn = document.getElementById('theme-toggle');
+    var icon = document.getElementById('theme-toggle-icon');
+    var meta = THEME_META[mode] || THEME_META.auto;
+    btn.setAttribute('aria-label', meta.label);
+    btn.setAttribute('title', meta.title);
+    icon.innerHTML = meta.paths;
+  }
+
+  function applyThemeMode(mode) {
+    state.themeMode = mode;
+    state.theme = (mode === 'auto') ? resolveBrowserTheme() : mode;
+    document.documentElement.setAttribute('data-theme', state.theme);
+    document.documentElement.setAttribute('data-theme-mode', mode);
+    updateThemeButton(mode);
+    renderAllLinked();
+  }
+
+  function renderAllLinked() {
+    renderConstellation();
+    renderRoleDetail();
+    renderMatrix();
+    renderFlow();
+    renderHostMatrix();
+    renderLibraryPipeline();
+    renderLearningLoops();
+    renderBundleStack();
+    renderSpecArchitecture();
+  }
+
+  /* ========================================================================
+     Boot & Event Wiring
+     ======================================================================== */
+  updateThemeButton(state.themeMode);
+  document.getElementById('theme-toggle').addEventListener('click', function () {
+    var next = state.themeMode === 'auto' ? 'light' : (state.themeMode === 'light' ? 'dark' : 'auto');
+    applyThemeMode(next);
+  });
+
+  if (prefersDarkMQ) {
+    var onSchemeChange = function () {
+      if (state.themeMode === 'auto') applyThemeMode('auto');
+    };
+    if (prefersDarkMQ.addEventListener) prefersDarkMQ.addEventListener('change', onSchemeChange);
+    else if (prefersDarkMQ.addListener) prefersDarkMQ.addListener(onSchemeChange);
+  }
+
+  document.querySelectorAll('[data-matrix-mode]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.matrixMode = btn.getAttribute('data-matrix-mode');
+      renderMatrix();
+    });
+  });
+
+  document.getElementById('matrix-svg').addEventListener('mouseleave', hideInspector);
+  document.getElementById('matrix-svg').addEventListener('focusout', hideInspector);
+  document.getElementById('inspector-close').addEventListener('click', hideInspector);
+
+  document.getElementById('flow-prev').addEventListener('click', function () {
+    if (state.flowPlaying) toggleFlowPlay();
+    setFlowStep(state.flowStep - 1);
+  });
+  document.getElementById('flow-next').addEventListener('click', function () {
+    if (state.flowPlaying) toggleFlowPlay();
+    setFlowStep(state.flowStep + 1);
+  });
+  document.getElementById('flow-play').addEventListener('click', toggleFlowPlay);
+
+  /* Keyboard Left/Right arrows for the orchestration walkthrough */
+  document.addEventListener('keydown', function (ev) {
+    var tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (ev.key === 'ArrowRight') {
+      if (state.flowPlaying) toggleFlowPlay();
+      setFlowStep(state.flowStep + 1);
+    } else if (ev.key === 'ArrowLeft') {
+      if (state.flowPlaying) toggleFlowPlay();
+      setFlowStep(state.flowStep - 1);
+    } else if (ev.key === 'Escape') {
+      hideInspector();
+    }
+  });
+
+  document.getElementById('spec-strip-svg').addEventListener('mouseleave', function () {
+    state.activePrefix = null;
+    updateSpecHighlight();
+  });
+
+  /* Highlight active section anchor in sticky nav */
+  if ('IntersectionObserver' in window) {
+    var links = document.querySelectorAll('.nav-links a');
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          var id = entry.target.getAttribute('id');
+          links.forEach(function (a) {
+            a.classList.toggle('is-active', a.getAttribute('href') === '#' + id);
+          });
+        }
+      });
+    }, { rootMargin: '-35% 0px -55% 0px' });
+    ['roles', 'flow', 'learning', 'rules', 'overlap', 'bundles', 'library', 'hosts'].forEach(function (id) {
+      var sec = document.getElementById(id);
+      if (sec) obs.observe(sec);
+    });
+  }
+
+  initHeroTriad();
+  renderAllLinked();
+})();
+</script>
+</body>
+</html>

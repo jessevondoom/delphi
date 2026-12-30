@@ -205,7 +205,18 @@ pub fn render_deck(spec: &DeckSpec) -> Result<String, DocError> {
         body.push_str(&format!("<li><a href=\"#s{}\">{}</a></li>", i + 2, escape(&s.title)));
     }
     body.push_str("</ol></div>\n");
-    assemble(&Shell { title: &spec.title, theme: spec.theme, comment: spec.comment.as_deref(), charts: cx.charts, diagrams: cx.diagrams, runtime: true, script: None, open: "<div class=\"deck\" data-deck>\n", body: &body, close: "</div>\n" })
+    assemble(&Shell {
+        title: &spec.title,
+        theme: spec.theme,
+        comment: spec.comment.as_deref(),
+        charts: cx.charts,
+        diagrams: cx.diagrams,
+        runtime: true,
+        script: None,
+        open: "<div class=\"deck\" data-deck>\n",
+        body: &body,
+        close: "</div>\n",
+    })
 }
 
 #[cfg(test)]
@@ -261,7 +272,8 @@ mod tests {
     #[test]
     fn a_diagram_block_embeds_in_a_deck_and_a_report_with_the_stylesheet_once() {
         let flow = json!({"type": "flow", "title": "Release", "nodes": [{"id": "a", "label": "Build", "group": "CI"}, {"id": "b", "label": "Ship"}], "edges": [{"from": "a", "to": "b", "label": "green"}]});
-        let d = render_deck(&deck_from_json(&json!({"title": "T", "slides": [{"title": "Flow", "blocks": [{"type": "diagram", "diagram": flow.clone(), "caption": "How it ships"}]}, {"title": "Chart", "chart": line_chart()}]})).unwrap()).unwrap();
+        let d = render_deck(&deck_from_json(&json!({"title": "T", "slides": [{"title": "Flow", "blocks": [{"type": "diagram", "diagram": flow.clone(), "caption": "How it ships"}]}, {"title": "Chart", "chart": line_chart()}]})).unwrap())
+            .unwrap();
         assert!(d.contains("<figure class=\"diagram\"><svg class=\"viz-root\"") && d.contains("<figcaption>How it ships</figcaption>") && d.contains(">Build</text>"), "{}", d.len());
         assert_eq!(d.matches(".nd1{fill:var(--n1)").count(), 1, "the diagram marks are styled once");
         assert!(crate::htmllint::lint(&d).is_empty());
@@ -284,7 +296,13 @@ mod tests {
     #[test]
     fn a_deck_is_a_title_slide_then_each_slide_with_notes_controls_and_an_index() {
         let h = render_deck(&deck_from_json(&deck()).unwrap()).unwrap();
-        assert!(h.contains("<div class=\"deck\" data-deck>") && h.contains("<section class=\"slide title-slide\" id=\"s1\" aria-label=\"Slide 1 of 4: title\">") && h.contains("<h1>Roadmap</h1><p class=\"sub\">Q4 plan</p><p class=\"by\">The team</p>"), "{}", h);
+        assert!(
+            h.contains("<div class=\"deck\" data-deck>")
+                && h.contains("<section class=\"slide title-slide\" id=\"s1\" aria-label=\"Slide 1 of 4: title\">")
+                && h.contains("<h1>Roadmap</h1><p class=\"sub\">Q4 plan</p><p class=\"by\">The team</p>"),
+            "{}",
+            h
+        );
         assert!(h.contains("<section class=\"slide\" id=\"s2\" aria-label=\"Slide 2 of 4: Where we are\">") && h.contains("<h2>Where we are</h2>") && h.contains("<li>fast</li>"), "{}", h);
         assert!(h.contains("<aside class=\"notes\"") && h.contains("Say <strong>thanks</strong> here.") && h.contains("<h3>Speaker notes</h3>"));
         assert!(h.contains("<figure class=\"chart\">") && h.contains("<section class=\"slide\" id=\"s4\"") && h.contains("<h2>Questions</h2>"));
@@ -337,7 +355,9 @@ mod tests {
     #[test]
     #[ignore = "writes files for a browser to check"]
     fn write_kind_samples() {
-        let Ok(dir) = std::env::var("DELPHI_DOCS_HTML_OUT") else { return };
+        let Ok(dir) = std::env::var("DELPHI_DOCS_HTML_OUT") else {
+            return;
+        };
         let d = render_deck(&deck_from_json(&deck()).unwrap()).unwrap();
         let driver = "<script>\n(function () {\n var out = [];\n var deck = document.querySelector('[data-deck]');\n function vis() { var v = []; document.querySelectorAll('.slide').forEach(function (s, i) { if (!s.hidden) { v.push(i + 1); } }); return v.join(','); }\n function key(k) { document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); }\n var panel = document.querySelector('[data-deck-index-panel]');\n out.push('enhanced:' + deck.classList.contains('enhanced') + ' start:' + vis() + ' count:' + document.querySelector('[data-deck-count]').textContent);\n key('ArrowRight'); out.push('right:' + vis());\n key(' '); out.push('space:' + vis());\n key('ArrowLeft'); out.push('left:' + vis());\n key('End'); out.push('end:' + vis());\n key('ArrowRight'); out.push('pastEnd:' + vis());\n key('Home'); out.push('home:' + vis());\n key('n'); out.push('notes:' + deck.classList.contains('notes-on'));\n key('n'); out.push('notesOff:' + deck.classList.contains('notes-on'));\n key('i'); out.push('index:' + !panel.hidden);\n document.querySelectorAll('[data-deck-index-panel] a')[2].click(); out.push('jump:' + vis() + ' indexClosed:' + panel.hidden);\n document.querySelector('[data-deck-next]').click(); out.push('btnNext:' + vis());\n function swipe(a, b) { var s = new Event('touchstart', { bubbles: true }); Object.defineProperty(s, 'changedTouches', { value: [{ clientX: a }] }); deck.dispatchEvent(s); var e = new Event('touchend', { bubbles: true }); Object.defineProperty(e, 'changedTouches', { value: [{ clientX: b }] }); deck.dispatchEvent(e); }\n swipe(100, 300); out.push('swipeRight:' + vis());\n swipe(300, 100); out.push('swipeLeft:' + vis());\n swipe(100, 130); out.push('smallSwipe:' + vis());\n document.title = out.join(' | ');\n})();\n</script>\n</body>";
         std::fs::write(format!("{}/deck-driven.html", dir), d.replace("</body>", driver)).unwrap();
@@ -353,7 +373,9 @@ mod tests {
     #[test]
     #[ignore = "writes files for a browser to check"]
     fn write_chart_page_samples() {
-        let Ok(dir) = std::env::var("DELPHI_DOCS_HTML_OUT") else { return };
+        let Ok(dir) = std::env::var("DELPHI_DOCS_HTML_OUT") else {
+            return;
+        };
         let blocks: Vec<Value> = crate::chart::samples::all().into_iter().map(|(_, c)| json!({"type": "chart", "chart": c})).collect();
         let page = crate::htmlpage::from_json(&json!({"title": "Every chart", "blocks": blocks})).unwrap();
         let html = crate::htmlpage::render(&page).unwrap();

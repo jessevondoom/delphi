@@ -174,22 +174,35 @@ pub fn extract(pkg: &Pkg, req: &Request) -> Result<Extract, DocError> {
         let path = &order[n - 1];
         let Some(bytes) = pkg.part(path)? else {
             loss.push(format!("slide {} points at a missing part", n));
+            truncated = true;
             continue;
         };
         let (slide, err) = read_slide(&bytes, pkg.limits.max_nodes);
         if let Some(e) = err {
             loss.push(format!("slide {} stops early: {}", n, e));
+            truncated = true;
         }
         images += slide.images;
         described += slide.described;
         let notes_path = pkg.rels(path).into_values().find(|r| r.kind == "notesSlide").map(|r| r.target);
+        let has_notes = notes_path.is_some();
         let notes = match notes_path.and_then(|p| pkg.part(&p).ok().flatten()) {
             Some(b) => {
-                let (ns, _) = read_slide(&b, pkg.limits.max_nodes);
+                let (ns, err) = read_slide(&b, pkg.limits.max_nodes);
+                if let Some(e) = err {
+                    loss.push(format!("the notes of slide {} stop early: {}", n, e));
+                    truncated = true;
+                }
                 let t = format!("{}{}", if ns.title.is_empty() { String::new() } else { format!("{}\n", ns.title) }, ns.body);
                 t.trim().to_string()
             }
-            None => String::new(),
+            None => {
+                if has_notes {
+                    loss.push(format!("the notes of slide {} could not be read", n));
+                    truncated = true;
+                }
+                String::new()
+            }
         };
         let mut block = format!("## Slide {}{}\n\n{}", n, if slide.title.is_empty() { String::new() } else { format!(": {}", slide.title) }, slide.body);
         if !notes.is_empty() {

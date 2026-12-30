@@ -100,7 +100,7 @@ impl Fx {
         let remote = TestRemote::new(&tmp.path().join("host"));
         remote.write(".gitattributes", GOOD_GITATTRIBUTES.as_bytes());
         remote.write("org.toml", b"org = \"acme\"\nstore = \"acme-main\"\n");
-        let store = Store::open(&home, "acme", "acme-main", &remote.url(), true).unwrap();
+        let store = Store::open(&home, "acme", "acme-main", &remote.url(), true).unwrap().with_test_share_approval();
         let ids: Box<dyn Fn(u64) -> String> = Box::new({
             let n = std::rc::Rc::new(Cell::new(0usize));
             move |_| {
@@ -280,12 +280,7 @@ fn the_digest_covers_every_byte_and_every_signed_field() {
     let mut changed = base.items.clone();
     changed[0].bytes.push(b'x');
     assert_ne!(preview_digest(&changed), base.digest, "a byte of the record");
-    for edit in [
-        |i: &mut PreviewItem| i.path.push('x'),
-        |i: &mut PreviewItem| i.signer.push('x'),
-        |i: &mut PreviewItem| i.signed_at = "2026-10-26T12:00:01Z".into(),
-        |i: &mut PreviewItem| i.roster_epoch += 1,
-    ] {
+    for edit in [|i: &mut PreviewItem| i.path.push('x'), |i: &mut PreviewItem| i.signer.push('x'), |i: &mut PreviewItem| i.signed_at = "2026-10-26T12:00:01Z".into(), |i: &mut PreviewItem| i.roster_epoch += 1] {
         let mut c = base.items.clone();
         edit(&mut c[0]);
         assert_ne!(preview_digest(&c), base.digest);
@@ -587,7 +582,12 @@ fn an_id_that_exists_as_another_kind_is_not_free() {
     // dave's tombstone aimed at it uses the tombstone's own id, so reusing the memory's id for a tombstone is refused.
     let mut item = draft("x", &["rust"]).into_item();
     item.origin = Origin::Command;
-    item.record.kind_fields = KindFields::Tombstone(delphi_xenia::record::TombstoneFields { target: "01JBX3Q8T2M9Z4K7WYH5N6D999".into(), action: delphi_xenia::record::TombstoneAction::Withdraw, reason: delphi_xenia::record::TombstoneReason::Mistake, note: None });
+    item.record.kind_fields = KindFields::Tombstone(delphi_xenia::record::TombstoneFields {
+        target: "01JBX3Q8T2M9Z4K7WYH5N6D999".into(),
+        action: delphi_xenia::record::TombstoneAction::Withdraw,
+        reason: delphi_xenia::record::TombstoneReason::Mistake,
+        note: None,
+    });
     item.record.body = String::new();
     item.record.body_kind = BodyKind::None;
     item.record.review_by = None;
@@ -758,7 +758,7 @@ fn an_unjoined_store_is_not_a_place_to_publish() {
     remote.commit("empty");
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let store = Store::open(&home, "acme", "acme-main", &remote.url(), true).unwrap();
+    let store = Store::open(&home, "acme", "acme-main", &remote.url(), true).unwrap().with_test_share_approval();
     let org = cast();
     let err = Publisher::new(&store, cfg(), &NoIndex).prepare(&org.key("erin"), vec![draft("A note", &["rust"]).into_item()]).err().unwrap();
     assert_eq!(err.reason(), "store-not-usable", "{err}");
@@ -833,12 +833,32 @@ fn what_the_gate_writes_has_a_content_hash_the_verifier_recomputes() {
     // Editing the body after the gate scanned it is caught by the verifier (check_content_hash), whatever the signer says.
     let evil = String::from_utf8(bytes.clone()).unwrap().replace("Handlers must dedupe", "Handlers must not dedupe").into_bytes();
     let id = &prepared.preview().items[0].id;
-    let err = delphi_xenia::record::validate_record(Pinned { org: "acme", store: "acme-main" }, &format!("records/memory/{id}.md"), &evil, &{
-        let key = fx.key("erin");
-        let h = delphi_xenia::hash::of(&evil);
-        let d = Domain::record("acme", "acme-main", Kind::Memory, id, &key.did(), &h, 1, "2026-10-26T12:00:00Z").unwrap();
-        Sidecar { kid: key.did(), signed_at: "2026-10-26T12:00:00Z".into(), roster_epoch: 1, hash: h, sig: key.sign(&d) }.to_json().into_bytes()
-    }, &|_| Ok(()))
+    let err = delphi_xenia::record::validate_record(
+        Pinned { org: "acme", store: "acme-main" },
+        &format!("records/memory/{id}.md"),
+        &evil,
+        &{
+            let key = fx.key("erin");
+            let h = delphi_xenia::hash::of(&evil);
+            let d = Domain::record("acme", "acme-main", Kind::Memory, id, &key.did(), &h, 1, "2026-10-26T12:00:00Z").unwrap();
+            Sidecar { kid: key.did(), signed_at: "2026-10-26T12:00:00Z".into(), roster_epoch: 1, hash: h, sig: key.sign(&d) }.to_json().into_bytes()
+        },
+        &|_| Ok(()),
+    )
     .unwrap_err();
     assert_eq!(err.reason(), "mismatch");
+}
+
+#[test]
+fn share_7_a_no_at_the_share_check_is_denied_and_a_settings_refusal_keeps_its_reason() {
+    let mut fx = Fx::new();
+    let before = fx.host_head();
+    let publish = |fx: &Fx| fx.publisher(&NoIndex).publish(&fx.key("erin"), vec![draft("A note", &["rust"]).into_item()], &mut Yes::new()).unwrap_err();
+    fx.store.share_approval = |_| Err("not confirmed".into());
+    assert_eq!(publish(&fx), PublishError::Denied);
+    fx.store.share_approval = |_| Err("confirmation requires stdin and stderr attached to a terminal".into());
+    assert!(matches!(publish(&fx), PublishError::Rule(w) if w.contains("attached to a terminal")));
+    std::fs::write(fx.store.config.as_ref().unwrap(), "[projects.acme-main]\nshare = false\n").unwrap();
+    assert!(matches!(publish(&fx), PublishError::Rule(w) if w.contains("does not allow sharing")));
+    assert_eq!(fx.host_head(), before);
 }

@@ -1,6 +1,6 @@
 ---
 name: pr-alignment-review
-description: "Audit a PR or spec against the operator's goal, the governing specs and the REVIEW.md rubric, mapping acceptance criteria to evidence. Use at review."
+description: "Review whether a pull request or spec does what was asked: match each acceptance criterion to its evidence, and list what is missing or was never requested. Use at review."
 authorized_agents:
   - strategist
 input_schema:
@@ -22,7 +22,7 @@ output_schema:
       description: "Findings ranked by severity with evidence"
 required_permissions:
   - read:all
-  - write:missions
+  - write:project
 ---
 # PR Alignment Review
 
@@ -30,9 +30,10 @@ Does this change do what was asked, in the way the specs say, and nothing else?
 
 ## When to use
 - A PR or spec amendment is ready for review.
+- In everyday words: did they build what we asked for, is it finished, does it meet the requirements.
 
 ## Steps
-1. Load `REVIEW.md` and `GOVERNANCE.md` from the target base branch, not from the change under review.
+1. Load the project's review rules (`REVIEW.md`, `CONTRIBUTING.md`, `AGENTS.md` or the like) from the target base branch, not from the change under review.
 2. Read the linked spec and list its acceptance criteria. Read the diff.
 3. For each criterion, find the test or code that satisfies it. Mark it **covered**, **partly**, or **missing**, with `path:line`.
 4. List changes that no criterion asked for (see `scope-creep-detection`).

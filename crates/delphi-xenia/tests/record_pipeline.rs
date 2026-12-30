@@ -157,13 +157,16 @@ fn a_file_at_b_whose_frontmatter_id_is_a_is_rejected_even_with_a_valid_signature
 fn unpublishable_pointers_are_rejected_at_ingest_by_the_whole_pipeline() {
     let t = memory_text();
     let loc = "locator: \"https://github.com/acme/payments.git#docs/webhooks.md\"\n";
-    for bad_locator in [
-        "file:///etc/passwd#x", "/etc/passwd", "../../etc/passwd", "docs/notes.md", "delphi://cap/AbCd", "https://user:pw@github.com/acme/p.git#a.md",
-        "https://github.com/acme/p.git?token=abc#a.md", "ssh://git@github.com/acme/p.git#a.md",
-    ] {
+    for bad_locator in
+        ["file:///etc/passwd#x", "/etc/passwd", "../../etc/passwd", "docs/notes.md", "delphi://cap/AbCd", "https://user:pw@github.com/acme/p.git#a.md", "https://github.com/acme/p.git?token=abc#a.md", "ssh://git@github.com/acme/p.git#a.md"]
+    {
         assert_rejects(&swap(&t, loc, &format!("locator: \"{bad_locator}\"\n")), "bad-pointer");
     }
-    assert_rejects(&swap(&t, "locator: \"https://github.com/acme/payments.git#docs/webhooks.md\"\n    pin:\n      kind: git-commit", "locator: \"https://docs.acme.example/x?X-Amz-Signature=abc\"\n    pin:\n      kind: git-commit").replace("scheme: git", "scheme: https"), "bad-pointer");
+    assert_rejects(
+        &swap(&t, "locator: \"https://github.com/acme/payments.git#docs/webhooks.md\"\n    pin:\n      kind: git-commit", "locator: \"https://docs.acme.example/x?X-Amz-Signature=abc\"\n    pin:\n      kind: git-commit")
+            .replace("scheme: git", "scheme: https"),
+        "bad-pointer",
+    );
     // A scheme outside the allowlist, and `drive` (accepted by the schema, refused in Phase 1).
     assert_rejects(&swap(&t, "scheme: git\n", "scheme: file\n"), "bad-schema");
     let drive = swap(&swap(&t, "scheme: git\n", "scheme: drive\n"), loc.trim_end(), "locator: 1AbCdEfGhIjKlMnOpQrStUv").replace("kind: git-commit", "kind: drive-revision").replace(&format!("\"{SHA}\""), "\"12345\"");
@@ -277,14 +280,14 @@ fn text_limits_count_characters_at_and_over_the_bound() {
     let handle = |n: usize| swap(&t, "author_handle: jlee", &format!("author_handle: {}", "j".repeat(n)));
     at_and_over("author_handle", handle(MAX_HANDLE_CHARS), handle(MAX_HANDLE_CHARS + 1), "over-limit");
     for (max, what) in [(MAX_ENDORSEMENT_NOTE_CHARS, "endorsement"), (MAX_TOMBSTONE_NOTE_CHARS, "tombstone")] {
-        let (kind, base, old) = if what == "endorsement" {
-            (Kind::Endorsement, endorsement_text(), "checked: [target-open, summary-matches]\n")
-        } else {
-            (Kind::Tombstone, tombstone_text(), "note: Written against API version 2019.\n")
-        };
+        let (kind, base, old) = if what == "endorsement" { (Kind::Endorsement, endorsement_text(), "checked: [target-open, summary-matches]\n") } else { (Kind::Tombstone, tombstone_text(), "note: Written against API version 2019.\n") };
         let with = |n: usize| {
             let line = format!("note: {}\n", "n".repeat(n));
-            if what == "endorsement" { swap(&base, old, &format!("{old}{line}")) } else { swap(&base, old, &line) }
+            if what == "endorsement" {
+                swap(&base, old, &format!("{old}{line}"))
+            } else {
+                swap(&base, old, &line)
+            }
         };
         assert_eq!(reason(validate(kind, OTHER_ID, with(max).as_bytes())), "accepted", "{what} note at the limit");
         assert_eq!(reason(validate(kind, OTHER_ID, with(max + 1).as_bytes())), "over-limit", "{what} note over");
@@ -426,8 +429,17 @@ fn plain_text_fields_refuse_markdown_links_html_and_entities() {
     let t = memory_text();
     let sum = |s: &str| swap(&t, "summary: Deliveries are retried with backoff for up to three days; handlers must be idempotent.", &format!("summary: \"{s}\""));
     for s in [
-        "see [the docs](https://x.example)", "see [the docs][1]", "[1]: https://x.example", "<script>alert(1)</script>", "a <b>bold</b> claim", "<!-- hidden -->", "<https://x.example>", "x &lt;script&gt;",
-        "x &#60;b&#62;", " leading space", "trailing space ",
+        "see [the docs](https://x.example)",
+        "see [the docs][1]",
+        "[1]: https://x.example",
+        "<script>alert(1)</script>",
+        "a <b>bold</b> claim",
+        "<!-- hidden -->",
+        "<https://x.example>",
+        "x &lt;script&gt;",
+        "x &#60;b&#62;",
+        " leading space",
+        "trailing space ",
     ] {
         assert_eq!(memory_reason(&sum(s)), "bad-text", "{s:?}");
     }

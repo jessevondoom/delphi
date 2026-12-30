@@ -23,8 +23,8 @@ use crate::app_keys::{self, AppKey, CallRefused, KeyStore};
 use crate::app_refusals::{LogNow, PeerId, RefusalCost, RefusalLog};
 use crate::hub::{ClientQueue, Hub, DEFAULT_QUEUE_CAP};
 use crate::peer::controlling_tty;
-use crate::seat::{self, Claim, Refusal, Seat};
 use crate::proto::{code, Notification, Request, Response, RpcError, Scope, PROTOCOL_MAJOR, RESTART_HINT};
+use crate::seat::{self, Claim, Refusal, Seat};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
@@ -47,7 +47,44 @@ pub const RELAY_METHODS: [&str; 5] = ["session.ping", "events.subscribe", "appro
 
 /// The only methods the host socket answers (besides the `hello` handshake): stage a lesson or a summary as untrusted
 /// content, and keep or read one handoff (`specs/062` §8). A host cannot start work, read events or approve anything.
-pub const HOST_METHODS: [&str; 36] = ["session.ping", "host.search_kb", "host.propose_note", "host.propose_kb_entry", "host.propose_kb_page", "host.record_finding", "host.flag_wrong","host.request_test_authorization", "host.record_session_summary", "host.handoff_put", "host.handoff_get", "host.recall_sessions", "host.ingest_transcript", "host.request_help", "host.help_result", "host.request_council", "host.council_status", "host.council_result", "host.council_open", "host.council_frame", "host.council_brief", "host.council_submit", "host.council_choose", "host.request_research", "host.research_status", "host.research_result", "host.record_research", "host.capture_source", "host.research_feed", "host.cancel_job", "host.route_decided", "host.reads_seen", "host.ask_family", "host.ask_result", "host.review", "host.messages_appended"];
+pub const HOST_METHODS: [&str; 36] = [
+    "session.ping",
+    "host.search_kb",
+    "host.propose_note",
+    "host.propose_kb_entry",
+    "host.propose_kb_page",
+    "host.record_finding",
+    "host.flag_wrong",
+    "host.request_test_authorization",
+    "host.record_session_summary",
+    "host.handoff_put",
+    "host.handoff_get",
+    "host.recall_sessions",
+    "host.ingest_transcript",
+    "host.request_help",
+    "host.help_result",
+    "host.request_council",
+    "host.council_status",
+    "host.council_result",
+    "host.council_open",
+    "host.council_frame",
+    "host.council_brief",
+    "host.council_submit",
+    "host.council_choose",
+    "host.request_research",
+    "host.research_status",
+    "host.research_result",
+    "host.record_research",
+    "host.capture_source",
+    "host.research_feed",
+    "host.cancel_job",
+    "host.route_decided",
+    "host.reads_seen",
+    "host.ask_family",
+    "host.ask_result",
+    "host.review",
+    "host.messages_appended",
+];
 
 /// The console methods that pair, list, revoke and grant the desktop app's keys (`specs/120` §2, §5, §13.1) and that list and approve
 /// a pending update (§13.2 item 5). All need the console scope; the ones that change what a key may do or approve something (all
@@ -56,7 +93,7 @@ pub const HOST_METHODS: [&str; 36] = ["session.ping", "host.search_kb", "host.pr
 /// The record of an `answer` or `control` call (`specs/138a` AC-15). The server reports one only for a call it refused before the engine
 /// heard of it ([`Daemon::app_may_call`]); the engine writes the rest.
 pub const APP_REQUEST_EVENT: &str = "app.request";
-pub const APP_ADMIN_METHODS: [&str; 8] =["auth.pair_ticket", "app.keys", "app.revoke", "app.grant", "app.pair_pending", "app.pair_approve", "app.update_pending", "app.update_approve"];
+pub const APP_ADMIN_METHODS: [&str; 8] = ["auth.pair_ticket", "app.keys", "app.revoke", "app.grant", "app.pair_pending", "app.pair_approve", "app.update_pending", "app.update_approve"];
 /// The two of [`APP_ADMIN_METHODS`] that belong to the extension, which holds the pending update (`Extension::app_update_admin`).
 pub const APP_UPDATE_ADMIN_METHODS: [&str; 2] = ["app.update_pending", "app.update_approve"];
 
@@ -727,7 +764,9 @@ impl Daemon {
                 Ok(Ok(Some(l))) => l,
                 _ => return Ok(()),
             };
-            let Ok(req) = serde_json::from_str::<Request>(&line) else { return Ok(()) };
+            let Ok(req) = serde_json::from_str::<Request>(&line) else {
+                return Ok(());
+            };
             match req.method.as_str() {
                 "auth.issue" => {
                     let resp = self.auth_issue(&req, peer_pid, socket_scope);
@@ -747,7 +786,9 @@ impl Daemon {
                     };
                     let token = if by_attempt { self.console_token.as_str() } else { req.params["token"].as_str().unwrap_or("") };
                     // The token must be the one for the socket it came in on.
-                    let Some(scope) = self.scope_for(token).filter(|s| *s == socket_scope) else { return Ok(()) };
+                    let Some(scope) = self.scope_for(token).filter(|s| *s == socket_scope) else {
+                        return Ok(());
+                    };
                     let major = req.params["protocol_version"].as_u64();
                     if major != Some(PROTOCOL_MAJOR as u64) {
                         let mut r = Response::err(req.id.clone(), code::VERSION_SKEW, &format!("protocol major mismatch (daemon {}, client {:?}); {}", PROTOCOL_MAJOR, major, RESTART_HINT));
@@ -904,7 +945,9 @@ impl Daemon {
             Some("narrator") => Scope::Narrator,
             Some("relay") => Scope::Relay,
             Some("host") => Scope::Host,
-            _ => return Response::err(req.id.clone(), code::INVALID_PARAMS, "scope must be `console`, `narrator`, `relay` or `host`"),
+            _ => {
+                return Response::err(req.id.clone(), code::INVALID_PARAMS, "scope must be `console`, `narrator`, `relay` or `host`");
+            }
         };
         if scope != socket_scope {
             return Response::err(req.id.clone(), code::FORBIDDEN, &format!("this socket issues {} tokens only", socket_scope.as_str()));
@@ -932,7 +975,9 @@ impl Daemon {
             Scope::Relay => &self.relay_token,
             Scope::Host => &self.host_token,
             // Unreachable (no socket's scope is `app` here, and the name is not accepted above); refused all the same.
-            Scope::App => return Response::err(req.id.clone(), code::FORBIDDEN, "the app socket issues no token"),
+            Scope::App => {
+                return Response::err(req.id.clone(), code::FORBIDDEN, "the app socket issues no token");
+            }
         };
         Response::ok(req.id.clone(), json!({"token": token, "scope": scope.as_str()}))
     }
@@ -1090,7 +1135,9 @@ impl Daemon {
                 Ok(Ok(Some(l))) => l,
                 _ => return Ok(None),
             };
-            let Ok(req) = serde_json::from_str::<Request>(&line) else { return Ok(None) };
+            let Ok(req) = serde_json::from_str::<Request>(&line) else {
+                return Ok(None);
+            };
             match req.method.as_str() {
                 "app.pair" if !paired => match self.app_pair(&req.params) {
                     Ok(v) => {
@@ -1104,32 +1151,34 @@ impl Daemon {
                 },
                 // A key that has none asks to be approved by a code its operator types at a terminal (`specs/120` §13.1). The
                 // connection waits here for the answer and then goes on to `app.hello` as a connection that paired does.
-                "app.pair_request" if !paired => match self.app_pair_request(&req.params) {
-                    Ok((name, code)) => {
-                        paired = true;
-                        // Waiting for the code is not a failure: it holds no place of its peer's, so the app may still connect.
-                        slot.shift(Held::Pairing);
-                        let ttl = self.cfg.pair_request_ttl.as_secs();
-                        write_line(wr, &Response::ok(req.id.clone(), json!({"code": code, "name": name, "expires_in": ttl}))).await?;
-                        let result = loop {
-                            tokio::time::sleep(self.cfg.pair_poll).await;
-                            if let Some(r) = self.pair_poll(&name) {
-                                break r;
-                            }
-                        };
-                        match result {
-                            Ok(grants) => write_line(wr, &Notification::new("app.pair_result", json!({"outcome": "approved", "name": name, "grants": grants}))).await?,
-                            Err(outcome) => {
-                                write_line(wr, &Notification::new("app.pair_result", json!({"outcome": outcome}))).await?;
-                                return Ok(None);
+                "app.pair_request" if !paired => {
+                    match self.app_pair_request(&req.params) {
+                        Ok((name, code)) => {
+                            paired = true;
+                            // Waiting for the code is not a failure: it holds no place of its peer's, so the app may still connect.
+                            slot.shift(Held::Pairing);
+                            let ttl = self.cfg.pair_request_ttl.as_secs();
+                            write_line(wr, &Response::ok(req.id.clone(), json!({"code": code, "name": name, "expires_in": ttl}))).await?;
+                            let result = loop {
+                                tokio::time::sleep(self.cfg.pair_poll).await;
+                                if let Some(r) = self.pair_poll(&name) {
+                                    break r;
+                                }
+                            };
+                            match result {
+                                Ok(grants) => write_line(wr, &Notification::new("app.pair_result", json!({"outcome": "approved", "name": name, "grants": grants}))).await?,
+                                Err(outcome) => {
+                                    write_line(wr, &Notification::new("app.pair_result", json!({"outcome": outcome}))).await?;
+                                    return Ok(None);
+                                }
                             }
                         }
+                        Err(reason) => {
+                            let wait = self.app_refused(reason, None, peer);
+                            return self.refuse(wr, &mut slot, wait, &Response::err(req.id.clone(), code::FORBIDDEN, pair_refusal_text(reason))).await;
+                        }
                     }
-                    Err(reason) => {
-                        let wait = self.app_refused(reason, None, peer);
-                        return self.refuse(wr, &mut slot, wait, &Response::err(req.id.clone(), code::FORBIDDEN, pair_refusal_text(reason))).await;
-                    }
-                },
+                }
                 "app.hello" => {
                     let major = req.params["protocol_version"].as_u64();
                     if major != Some(PROTOCOL_MAJOR as u64) {
@@ -1152,7 +1201,8 @@ impl Daemon {
                             // list, so the app can tell a daemon too old for a button from a key that lacks its grant; and the features
                             // of those methods ([`app_keys::FEATURES`], `specs/138b` §18.2 P9 item 3).
                             let methods = app_keys::hello_methods(&key.grants);
-                            let result = json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": self.cfg.binary_version, "scope": Scope::App.as_str(), "pid": std::process::id(), "name": key.name, "grants": key.grants, "methods": methods});
+                            let result =
+                                json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": self.cfg.binary_version, "scope": Scope::App.as_str(), "pid": std::process::id(), "name": key.name, "grants": key.grants, "methods": methods});
                             Ok(Some(AppProven { name: key.name, id: req.id.clone(), result }))
                         }
                         Err(reason) => {
@@ -1171,7 +1221,9 @@ impl Daemon {
     /// the code to show. A second request from the same public key replaces its first.
     fn app_pair_request(&self, params: &Value) -> Result<(String, String), &'static str> {
         let public_key = params["public_key"].as_str().unwrap_or("");
-        let Some(fingerprint) = app_keys::fingerprint(public_key) else { return Err("bad_public_key") };
+        let Some(fingerprint) = app_keys::fingerprint(public_key) else {
+            return Err("bad_public_key");
+        };
         let app_version = app_keys::clean_version(params["app_version"].as_str().unwrap_or(""));
         let now = Instant::now();
         let (name, code) = {
@@ -1216,7 +1268,9 @@ impl Daemon {
     fn pair_poll(&self, name: &str) -> Option<Result<Vec<String>, &'static str>> {
         {
             let mut st = self.app.lock().unwrap();
-            let Some(i) = st.pairs.iter().position(|p| p.name == name) else { return Some(Err("expired")) };
+            let Some(i) = st.pairs.iter().position(|p| p.name == name) else {
+                return Some(Err("expired"));
+            };
             match &st.pairs[i].outcome {
                 PairOutcome::Approved(g) => {
                     let g = g.clone();
@@ -1246,7 +1300,9 @@ impl Daemon {
         let mut st = self.app.lock().unwrap();
         // Compare with every outstanding ticket, so timing does not say which one a near-miss was for.
         let hit = st.tickets.iter().enumerate().fold(None, |hit, (i, t)| if ct_eq(ticket, &t.secret) { Some(i) } else { hit });
-        let Some(i) = hit else { return Err("bad_ticket") };
+        let Some(i) = hit else {
+            return Err("bad_ticket");
+        };
         let t = st.tickets.remove(i);
         let outcome = self.app_pair_with(&t, public_key, params["app_version"].as_str().unwrap_or(""), now);
         // What became of the ticket, for the terminal that asked for it (`app.keys`): its name, the outcome and the key's name.
@@ -1285,7 +1341,15 @@ impl Daemon {
             return Err("key_record_full");
         }
         let at = crate::time::now_rfc3339();
-        let key = AppKey { name: t.name.clone(), public_key: public_key.to_string(), paired_at: at.clone(), last_used: at, app_version: app_keys::clean_version(app_version), grants: self.pairing_grants(t.private).iter().map(|g| g.to_string()).collect(), update_auto: false };
+        let key = AppKey {
+            name: t.name.clone(),
+            public_key: public_key.to_string(),
+            paired_at: at.clone(),
+            last_used: at,
+            app_version: app_keys::clean_version(app_version),
+            grants: self.pairing_grants(t.private).iter().map(|g| g.to_string()).collect(),
+            update_auto: false,
+        };
         keys.push(key.clone());
         self.keys.save(&keys).map_err(|_| "key_record_unwritable")?;
         Ok(json!({"name": key.name, "grants": key.grants, "app_version": key.app_version}))
@@ -1299,7 +1363,9 @@ impl Daemon {
         let _st = self.app.lock().unwrap();
         let mut keys = self.live_keys().map_err(|_| "key_record_unreadable")?;
         // A revoked key is no longer in the record: it is unknown, as a name that never existed is.
-        let Some(key) = keys.iter_mut().find(|k| k.name == name) else { return Err("unknown_key") };
+        let Some(key) = keys.iter_mut().find(|k| k.name == name) else {
+            return Err("unknown_key");
+        };
         if !socket_names.iter().any(|socket| key.signed(nonce, &self.instance, PROTOCOL_MAJOR, socket, signature)) {
             return Err("bad_signature");
         }
@@ -1349,7 +1415,9 @@ impl Daemon {
     async fn app_admin_then(&self, req: &Request, scope: Scope, peer: &Peer) -> Response {
         let mut after = None;
         let mut resp = self.app_admin(req, scope, peer, &mut after);
-        let Some(AdminAfter { key, cancel, event, mut payload }) = after else { return resp };
+        let Some(AdminAfter { key, cancel, event, mut payload }) = after else {
+            return resp;
+        };
         if let Some(whole) = cancel {
             let ext = self.extension.lock().unwrap().clone();
             let out = match ext {
@@ -1409,7 +1477,9 @@ impl Daemon {
                 if keys.len() >= app_keys::MAX_KEYS {
                     return Response::err(id, code::FORBIDDEN, &format!("{} keys are paired already; revoke one first (`delphi app revoke <name>`)", keys.len()));
                 }
-                let (Ok(secret), Ok(tag)) = (random_token(), random_token()) else { return Response::err(id, code::INTERNAL, "no randomness for a ticket") };
+                let (Ok(secret), Ok(tag)) = (random_token(), random_token()) else {
+                    return Response::err(id, code::INTERNAL, "no randomness for a ticket");
+                };
                 let key_name = format!("app-{}", &tag[..6]);
                 if keys.iter().any(|k| k.name == key_name) || st.tickets.iter().any(|t| t.name == key_name) {
                     return Response::err(id, code::INTERNAL, "the new key's name is taken; ask again");
@@ -1449,12 +1519,16 @@ impl Daemon {
                                 }
                             }
                             Some("read") => {}
-                            _ => return Response::err(id, code::INVALID_PARAMS, "a key approved by code may be given `request` at this prompt and nothing else"),
+                            _ => {
+                                return Response::err(id, code::INVALID_PARAMS, "a key approved by code may be given `request` at this prompt and nothing else");
+                            }
                         }
                     }
                 }
                 let now = Instant::now();
-                let Some(i) = st.pairs.iter().position(|p| p.name == request_id && matches!(p.outcome, PairOutcome::Pending)) else { return Response::err(id, code::NOT_FOUND, "no such pending request") };
+                let Some(i) = st.pairs.iter().position(|p| p.name == request_id && matches!(p.outcome, PairOutcome::Pending)) else {
+                    return Response::err(id, code::NOT_FOUND, "no such pending request");
+                };
                 if now.duration_since(st.pairs[i].issued) > self.cfg.pair_request_ttl {
                     st.pairs.remove(i);
                     drop(st);
@@ -1540,7 +1614,9 @@ impl Daemon {
                     Ok(k) => k,
                     Err(e) => return Response::err(id, code::INTERNAL, &e),
                 };
-                let Some(key) = keys.iter_mut().find(|k| k.name == name) else { return Response::err(id, code::NOT_FOUND, "no such key") };
+                let Some(key) = keys.iter_mut().find(|k| k.name == name) else {
+                    return Response::err(id, code::NOT_FOUND, "no such key");
+                };
                 let held = key.grants.iter().any(|g| g == grant);
                 let was_auto = key.update_auto;
                 if remove {
@@ -1581,7 +1657,9 @@ impl Daemon {
     /// of work at a step of its own, and the answer to the closed session is thrown away.
     async fn app_request(&self, req: Request, key: String) -> Response {
         let id = req.id.clone();
-        let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
+        let Some(ext) = self.extension.lock().unwrap().clone() else {
+            return Response::err(id, code::METHOD_NOT_FOUND, "unknown method");
+        };
         let (method, params) = (req.method, req.params);
         let work = tokio::spawn(async move { ext.app_request(&key, &method, params).await });
         match work.await {
@@ -1599,7 +1677,9 @@ impl Daemon {
     /// in the extension, never by the seat's read guard.
     async fn app_act(&self, req: Request, key: String, client_id: u64) -> Response {
         let id = req.id.clone();
-        let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
+        let Some(ext) = self.extension.lock().unwrap().clone() else {
+            return Response::err(id, code::METHOD_NOT_FOUND, "unknown method");
+        };
         let (method, params) = (req.method.clone(), req.params.clone());
         let work = tokio::spawn(async move { ext.app_act(&key, &method, params).await });
         match work.await {
@@ -1621,7 +1701,9 @@ impl Daemon {
         if req.method == "app.update_approve" && !self.at_terminal(peer.pid) {
             return Response::err(id, code::TTY_REQUIRED, "an update is approved only by a client attached to an interactive terminal");
         }
-        let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
+        let Some(ext) = self.extension.lock().unwrap().clone() else {
+            return Response::err(id, code::METHOD_NOT_FOUND, "unknown method");
+        };
         match ext.app_update_admin(&req.method, req.params).await {
             Some(Ok(v)) => Response::ok(id, v),
             Some(Err(e)) => Response { jsonrpc: "2.0".into(), id, result: None, error: Some(e) },
