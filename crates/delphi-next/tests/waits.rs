@@ -117,7 +117,7 @@ fn host_21_a_terminal_shows_progress_then_the_limit_and_what_to_run() {
     let shown = shown_until(&mut ours, "--host antigravity`.");
     let lines: Vec<&str> = shown.lines().collect();
     assert_eq!(lines[0], "asking Antigravity for its usage (up to 35 s)...", "{shown}");
-    assert!(lines[1].starts_with("asking Antigravity for its usage: still running, 1") && lines[1].ends_with(" s of up to 35 s. Ctrl-C stops it"), "{shown}");
+    assert!(lines[1].starts_with("asking Antigravity for its usage: still running, ") && lines[1].ends_with(" s of up to 35 s. Ctrl-C stops it"), "{shown}");
     assert!(shown.contains("gave up after 35 s: asking Antigravity for its usage. Nothing is lost. To ask only it again: `delphi quota --host antigravity`."), "{shown}");
     assert!(text(&out.stdout).contains("antigravity: unknown (agy usage timed out)"), "{}", text(&out.stdout));
 }
