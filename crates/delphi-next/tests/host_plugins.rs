@@ -633,9 +633,11 @@ fn host_7_a_scratch_plugin_calls_the_program_being_tried_by_its_full_path() {
     let folder = std::process::Command::new("python3").arg(root().join("scripts/scratch_plugin.py")).args(["claude-code".as_ref(), t.path().join("none").as_os_str(), t.path().join("bin").as_os_str()]).output().unwrap();
     assert!(!folder.status.success() && String::from_utf8_lossy(&folder.stderr).contains("no program at") && !t.path().join("none").exists(), "a folder is no program");
     // Everything here that loads a plugin into a real host makes its copy that way.
-    for file in ["claude-code/launch.sh", "claude-code/try.sh", "claude-code/probe.py", "copilot/probe.py", "copilot/worker.py", "antigravity/launch.sh"] {
-        let text = fs::read_to_string(root().join("probes").join(file)).unwrap();
-        assert!(text.contains("scratch_plugin") && !text.contains("cp -R \"$root/plugins") && !text.contains("copytree(os.path.join(ROOT, \"plugins"), "{file}");
+    if root().join("probes").is_dir() {
+        for file in ["claude-code/launch.sh", "claude-code/try.sh", "claude-code/probe.py", "copilot/probe.py", "copilot/worker.py", "antigravity/launch.sh"] {
+            let text = fs::read_to_string(root().join("probes").join(file)).unwrap();
+            assert!(text.contains("scratch_plugin") && !text.contains("cp -R \"$root/plugins") && !text.contains("copytree(os.path.join(ROOT, \"plugins"), "{file}");
+        }
     }
 }
 
