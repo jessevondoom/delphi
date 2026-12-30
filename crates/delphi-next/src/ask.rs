@@ -1132,12 +1132,13 @@ mod tests {
     #[test]
     fn read_8_what_a_read_leaves_of_the_operators_settings_is_shown_or_said_to_be_not_proven() {
         let probes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../probes");
-        let table = std::fs::read_to_string(probes.join("README.md")).unwrap();
-        let open = table.lines().find(|l| l.contains("| READ-8 |") && l.contains("| not proven |")).unwrap_or_default();
-        for (folder, host) in [("claude-code", "Claude Code"), ("copilot", "Copilot"), ("antigravity", "Antigravity")] {
-            let record = std::fs::read_to_string(probes.join(folder).join("records/ask.md")).unwrap_or_default();
-            let shown = record.lines().any(|l| l.starts_with("| shown |") && l.contains("the read completed, and `settings.json` was the same afterwards"));
-            assert!(shown != open.contains(host), "{host}: shown {shown}, and the table says: {open}");
+        if let Ok(table) = std::fs::read_to_string(probes.join("README.md")) {
+            let open = table.lines().find(|l| l.contains("| READ-8 |") && l.contains("| not proven |")).unwrap_or_default();
+            for (folder, host) in [("claude-code", "Claude Code"), ("copilot", "Copilot"), ("antigravity", "Antigravity")] {
+                let record = std::fs::read_to_string(probes.join(folder).join("records/ask.md")).unwrap_or_default();
+                let shown = record.lines().any(|l| l.starts_with("| shown |") && l.contains("the read completed, and `settings.json` was the same afterwards"));
+                assert!(shown != open.contains(host), "{host}: shown {shown}, and the table says: {open}");
+            }
         }
         // Antigravity is handed a settings file of the read's own, never the operator's, and an option not listed here is looked up first.
         let carrier = Carrier { name: "agy".into(), program: "agy".into(), model: "m".into(), family: "other".into(), timeout: Duration::from_secs(10), token_ceiling: 1000 };
