@@ -23,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: git show-ref --verify --quiet refs/heads/main || git branch main HEAD
+      - run: git show-ref --verify --quiet refs/heads/main || git branch main origin/main
       - run: cargo fetch --locked        # the gate itself runs offline
       - run: bash scripts/gate.sh
         env:
