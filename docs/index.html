@@ -1815,7 +1815,164 @@ button {
   }
 }
 
+.flow-mobile-list,
+.matrix-mobile-list {
+  display: none;
+}
+
 @media (max-width: 720px) {
+  .flow-svg-wrap {
+    display: none;
+  }
+  .flow-mobile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    margin: 0.9rem 0 0.75rem;
+  }
+  .flow-m-item {
+    display: grid;
+    grid-template-columns: 28px 1fr;
+    gap: 0.65rem;
+    align-items: start;
+    width: 100%;
+    text-align: left;
+    padding: 0.72rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+  .flow-m-item.is-active {
+    border-color: var(--step-color, var(--text));
+    box-shadow: inset 3px 0 0 var(--step-color, var(--text));
+    background: var(--surface);
+  }
+  .flow-m-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 600;
+    border: 1.5px solid var(--step-color, var(--muted));
+    color: var(--text);
+    margin-top: 0.1rem;
+  }
+  .flow-m-item.is-active .flow-m-num {
+    background: var(--step-color, var(--text));
+    color: #fff;
+    border-color: var(--step-color, var(--text));
+  }
+  .flow-m-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.5rem;
+    margin-bottom: 0.15rem;
+  }
+  .flow-m-role {
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+  .flow-m-title {
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+  .flow-m-action {
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--muted);
+    margin: 0;
+  }
+  .matrix-scroll {
+    display: none;
+  }
+  .matrix-mobile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.85rem;
+  }
+  .matrix-m-group {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .matrix-m-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.72rem 0.85rem;
+    cursor: pointer;
+    list-style: none;
+    font-size: 0.92rem;
+    font-weight: 600;
+  }
+  .matrix-m-summary::-webkit-details-marker {
+    display: none;
+  }
+  .matrix-m-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .matrix-m-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    flex: 0 0 auto;
+    background: var(--role-color, var(--muted));
+  }
+  .matrix-m-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 0 0 auto;
+  }
+  .matrix-m-count {
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    color: var(--muted);
+    padding: 0.14rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+  }
+  .matrix-m-skills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0 0.85rem 0.8rem;
+  }
+  .matrix-m-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.32rem 0.58rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    cursor: pointer;
+  }
+  .matrix-m-chip.is-multi {
+    border-color: var(--role-color, var(--text));
+  }
+  .matrix-m-x {
+    color: var(--muted);
+    font-size: 0.7rem;
+  }
   .host-row {
     grid-template-columns: 1fr;
   }
@@ -2062,6 +2219,8 @@ button {
           <svg id="flow-svg" class="flow-svg" viewBox="0 0 920 270" role="img" aria-label="Six-step animated orchestration swimlane"></svg>
         </div>
 
+        <div id="flow-mobile-list" class="flow-mobile-list" role="list" aria-label="Six-step orchestration walkthrough"></div>
+
         <div id="flow-dots" class="flow-dots" role="tablist" aria-label="Walkthrough steps"></div>
 
         <div id="stream-voice" class="stream-voice" aria-live="polite"></div>
@@ -2130,6 +2289,8 @@ button {
       <div class="matrix-scroll">
         <svg id="matrix-svg" class="matrix-svg" role="img" aria-label="Sorted binary matrix of roles by skills"></svg>
       </div>
+
+      <div id="matrix-mobile-list" class="matrix-mobile-list" aria-label="Expandable role and skill list"></div>
     </div>
   </section>
 
@@ -4339,6 +4500,58 @@ button {
       cntText.textContent = totalCnt;
     });
 
+    /* Mobile expandable category list sorted by skill count in active scope */
+    var mList = document.getElementById('matrix-mobile-list');
+    if (mList) {
+      while (mList.firstChild) mList.removeChild(mList.firstChild);
+      var skillSet = {};
+      skillsList.forEach(function (s) { skillSet[s.name] = s; });
+      var mobileRoles = rolesSorted.map(function (r) {
+        var rSkills = ROLE_SKILLS[r.id].filter(function (s) { return !!skillSet[s.name]; })
+          .slice()
+          .sort(function (a, b) {
+            return b.authorized_agents.length - a.authorized_agents.length || a.name.localeCompare(b.name);
+          });
+        return { role: r, skills: rSkills };
+      }).filter(function (entry) {
+        return entry.skills.length > 0;
+      }).sort(function (a, b) {
+        return b.skills.length - a.skills.length || a.role.name.localeCompare(b.role.name);
+      });
+
+      mobileRoles.forEach(function (entry, idx) {
+        var r = entry.role;
+        var det = h('details', { className: 'matrix-m-group' });
+        if (idx === 0) det.open = true;
+        var sum = h('summary', { className: 'matrix-m-summary' });
+        var left = h('span', { className: 'matrix-m-left' });
+        left.appendChild(h('span', { className: 'matrix-m-dot', style: '--role-color:' + r.hex }));
+        left.appendChild(h('span', { className: 'role-badge', style: '--role-ink:' + roleInk(r.id) + ';font-size:0.86rem' }, r.badge));
+        left.appendChild(h('span', {}, displayRoleName(r)));
+        sum.appendChild(left);
+        var right = h('span', { className: 'matrix-m-right' });
+        right.appendChild(h('span', { className: 'matrix-m-count' }, entry.skills.length + (entry.skills.length === 1 ? ' skill' : ' skills')));
+        sum.appendChild(right);
+        det.appendChild(sum);
+
+        var wrap = h('div', { className: 'matrix-m-skills' });
+        entry.skills.forEach(function (s) {
+          var multi = s.authorized_agents.length > 1;
+          var chip = h('button', {
+            type: 'button',
+            className: 'matrix-m-chip' + (multi ? ' is-multi' : ''),
+            style: '--role-color:' + r.hex,
+            'aria-label': s.name + ': ' + s.authorized_agents.length + ' role' + (multi ? 's' : '')
+          }, s.name);
+          if (multi) chip.appendChild(h('span', { className: 'matrix-m-x' }, '×' + s.authorized_agents.length));
+          chip.addEventListener('click', function () { showInspector(s); });
+          wrap.appendChild(chip);
+        });
+        det.appendChild(wrap);
+        mList.appendChild(det);
+      });
+    }
+
     /* Matrix mode buttons state */
     document.querySelectorAll('[data-matrix-mode]').forEach(function (btn) {
       var active = btn.getAttribute('data-matrix-mode') === state.matrixMode;
@@ -4470,6 +4683,36 @@ button {
         setFlowStep(i);
       });
     });
+
+    /* Mobile vertical step list synced with the active step */
+    var fMobile = document.getElementById('flow-mobile-list');
+    if (fMobile) {
+      while (fMobile.firstChild) fMobile.removeChild(fMobile.firstChild);
+      FLOW_STEPS.forEach(function (st, i) {
+        var r = ROLE_BY_ID[st.roleId];
+        var active = i === state.flowStep;
+        var btn = h('button', {
+          type: 'button',
+          role: 'listitem',
+          className: 'flow-m-item' + (active ? ' is-active' : ''),
+          style: '--step-color:' + r.hex,
+          'aria-current': active ? 'step' : 'false'
+        });
+        btn.appendChild(h('span', { className: 'flow-m-num' }, String(i + 1)));
+        var col = h('span');
+        var hd = h('span', { className: 'flow-m-head' });
+        hd.appendChild(h('span', { className: 'flow-m-role' }, displayRoleName(r)));
+        hd.appendChild(h('span', { className: 'flow-m-title' }, '· ' + st.title));
+        col.appendChild(hd);
+        col.appendChild(h('p', { className: 'flow-m-action' }, st.action));
+        btn.appendChild(col);
+        btn.addEventListener('click', function () {
+          if (state.flowPlaying) toggleFlowPlay();
+          setFlowStep(i);
+        });
+        fMobile.appendChild(btn);
+      });
+    }
 
     /* Clickable step dots */
     var dots = document.getElementById('flow-dots');
