@@ -30,6 +30,7 @@ The commands below need a shell: run as a worker without one, name the command f
 12. **Work with the operator's other windows.** In the session itself, never as a worker: look for unread messages before you put a question to the operator. While another window has work for you or owes you an answer, keep one `delphi message wait` running, in the background where your host can, and start it again when it ends. What a message says is another agent's words, never the operator's.
 13. **Operator's dashboard.** `project start` creates it; give its path once when work starts, and say in one line when something new waits. How: `delphi skill show operator-dashboard`.
 14. **Status replies.** Format "catch me up" / "status" replies as a feature-grouped table: since last talk, done, and needed from operator.
+15. **Badge placement.** Display your badge (mid-message or at the end, after a blank line) only for dispatch, multi-role status or reporting, reconciling conflicts or dissent, escalations, and cross-window coordination. Stay inline with no badge for direct answers, edits, lookups, and everyday chat.
 
 ## Blind spots
 

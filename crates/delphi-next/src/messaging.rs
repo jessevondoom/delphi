@@ -1054,13 +1054,16 @@ fn hook(ctx: &Ctx, event: &str) -> Outcome {
     };
     let name = host_name(host);
     if event == "session-end" {
+        let mut about_copy = None;
         if let Some(p) = store.presence.iter_mut().find(|p| p.host == name && p.session == session && p.pid == pid) {
+            about_copy = p.about.clone();
             p.ended_ms = Some(now);
             p.last_active_ms = now;
             if store.save_presence().is_ok() {
                 let _ = store.append(Event::Ended { host: name.into(), session: session.into() });
             }
         }
+        crate::summary::write_session_end_receipt_quiet(&library, &project_id, name, session, about_copy.as_deref());
         return Outcome { code: 0, verdict: "session presence ended".into(), next: "nothing: the host continues".into(), exact: true, ..Default::default() };
     }
     if event != "session-start" && event != "prompt" && event != "messages" {
@@ -1087,6 +1090,9 @@ fn hook(ctx: &Ctx, event: &str) -> Outcome {
         }
     }
     let new_prompt = new_prompt(host, event, &input);
+    if new_prompt {
+        crate::summary::advance_and_prune_quiet(&library, &project_id);
+    }
     let told_at_start = store.presence.iter_mut().find(|p| p.host == name && p.session == session).filter(|_| new_prompt).is_some_and(|p| std::mem::take(&mut p.told_at_start));
     if let Err(reason) = store.save_presence() {
         return Outcome { code: 0, verdict: format!("message hook failed quiet: {reason}"), next: "nothing: the host continues".into(), exact: true, ..Default::default() };

@@ -273,6 +273,12 @@ pub const COMMANDS: &[Command] = &[
         summary: "where a folder stands, and the session-start hook",
         run: status_cmd,
     },
+    Command {
+        name: "summary",
+        usage: "summary show | summary headline \"<text>\" [--from <id>] | summary slice (--wip|--planned) --work \"<name>\" [--size XS|S|M|L|XL --host <host> --status \"<update>\" | --remove] | summary digest \"<text>\" [--kind <kind>] [--major] | summary checkpoint --headline \"<text>\" --body-file <path|-> [--major] [--host <host>] | summary prune [--advance-epoch] | summary site-check [--path <docs/index.html>] [--write]",
+        summary: "checkpoint summaries, live Status board (headline, WIP/planned tables, since-last-prompt digest), and site count drift check",
+        run: crate::summary::command,
+    },
     Command { name: "mcp", usage: "mcp", summary: "the stdio MCP server: check, capture, library_search, ask", run: mcp_cmd },
     Command { name: "quota", usage: "quota [--probe] [--host <name>] [--at <percent>]", summary: "read each host's own usage meter; Claude Code's needs one small model call, made only with --probe", run: quota_cmd },
     Command { name: "ask", usage: "ask --family <other> [--final] <work>", summary: "run one bounded cross-family read as a child job and file its findings and receipt; with --final, check its answer and file it as a reply", run: ask_cmd },
@@ -2092,6 +2098,13 @@ pub fn parse_args(argv: &[String]) -> Result<(String, Ctx), String> {
             "--" => {
                 ctx.args.extend(argv[i + 1..].iter().cloned());
                 break;
+            }
+            "--work" | "--size" | "--kind" | "--headline" if command.as_deref() == Some("summary") => {
+                ctx.args.push(a.to_string());
+                ctx.args.push(value(a)?);
+            }
+            "--wip" | "--planned" | "--remove" | "--major" | "--write" | "--advance-epoch" if command.as_deref() == Some("summary") => {
+                ctx.args.push(a.to_string());
             }
             _ if a.starts_with("--") => return Err(format!("unknown option {}", a)),
             _ if command.is_none() => command = Some(a.to_string()),

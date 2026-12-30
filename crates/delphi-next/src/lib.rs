@@ -74,6 +74,7 @@ mod source_record;
 pub mod sources;
 pub mod spec;
 pub mod status;
+pub mod summary;
 pub mod triggers;
 pub mod units;
 pub mod update;

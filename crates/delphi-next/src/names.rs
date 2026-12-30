@@ -63,7 +63,7 @@ impl Names {
     pub fn team(&self) -> String {
         let list: Vec<String> = SERVED_ROLES.iter().filter_map(|id| Some(format!("{} {} ({id})", self.at(&self.table["badges"], id)?, self.name(id)?))).collect();
         format!(
-            "Delphi's team: {}. A person may call them by name, with or without `@`. Open every message you write as a role, or pass on from one, with its line in bold, such as `**{}**`, and put the text on the very next line; your own words as yourself carry none. Describe a worker you start as `<name>: <task>`.",
+            "Delphi's team: {}. A person may call them by name, with or without `@`. Open every message you write as a role, or pass on from one, with its line in bold, such as `**{}**`, and put the text on the very next line; your own words as yourself carry none (for orchestrator, use it mid-message/end for dispatch, multi-role status, conflicts, or escalations). Describe a worker you start as `<name>: <task>`.",
             list.join(", "),
             self.display("orchestrator").unwrap_or_default()
         )

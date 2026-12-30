@@ -143,5 +143,12 @@ A finished review stays finished when its document changes: the dashboard says f
 ## Limits
 - Never write, fill in or submit an answer yourself. Only what the person submitted or pasted is one.
 - The states inform; nothing acts on them. An approval covers the wording of its item, and no building, merging, sending or publishing.
+- For the Status page (`#status`), **Hades (`administrator`)** audits the live board (`status.md`), checkpoint summaries (`summaries/`), and `docs/index.html` drift (`delphi summary site-check`), handing exact commands to the root session to apply:
+  - `delphi summary headline "<text>" [--from <id>]`
+  - `delphi summary slice (--wip | --planned) --work "<name>" --size XS|S|M|L|XL --host "<host>" --status "<update>" [--remove]`
+  - `delphi summary digest "<text>" [--kind finding|landed|design|decision|session-end|note] [--major]` (clears on each genuine user prompt except the last 3 `--major` items, regardless of age)
+  - `delphi summary checkpoint --headline "<text>" --body-file <path|-> [--major] [--host <host>]` (writes an immutable snapshot shown in the Status page's **Project log** with **Show more**)
+  - `delphi summary site-check [--path docs/index.html] [--write]` (verifies/patches deterministic counts only; never auto-rewrites benchmark caveats)
+
 - Answers live in one browser until they are given. Another browser shows only those that were.
 - The pages hold the document's words. Put them on no website unless the person says so. When the library is itself a git repository, pushing it takes `reviews/` along: pages, answers and all.
