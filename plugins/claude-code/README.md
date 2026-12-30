@@ -29,10 +29,10 @@ A thin wrapper around the `delphi` binary (HOST-1, ARCH-6). It holds no logic: e
 
 | MCP tool | Claude Code name | Plain command |
 | :-- | :-- | :-- |
-| `check` | `mcp__plugin_delphi_delphi__check` | `delphi check` |
-| `capture` | `mcp__plugin_delphi_delphi__capture` | `delphi capture` |
-| `ask` | `mcp__plugin_delphi_delphi__ask` | `delphi ask` |
-| `library_search` | `mcp__plugin_delphi_delphi__library_search` | `delphi library search` |
+| `check` | `mcp__plugin_delphi_tools__check` | `delphi check` |
+| `capture` | `mcp__plugin_delphi_tools__capture` | `delphi capture` |
+| `ask` | `mcp__plugin_delphi_tools__ask` | `delphi ask` |
+| `library_search` | `mcp__plugin_delphi_tools__library_search` | `delphi library search` |
 
 An MCP tool name cannot hold a space, so `library search` is `library_search` as a tool.
 

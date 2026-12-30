@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "delphi": { "command": "delphi", "args": ["mcp"] }
+    "tools": { "command": "delphi", "args": ["mcp"] }
   }
 }

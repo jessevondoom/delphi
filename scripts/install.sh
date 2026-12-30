@@ -80,7 +80,7 @@ trap 'rm -rf "$stage"' EXIT
 say "checking latest release from github.com/$repo for $target"
 fetch "$base/LATEST.json" "$stage/LATEST.json"
 
-command -v python3 >/dev/null 2>&1 || die "need python3 to read LATEST.json"
+command -v python3 >/dev/null 2>&1 || die "need python3 to read LATEST.json (install python3, or download the release tarball manually from github.com/$repo/releases)"
 parsed=$(python3 - "$stage/LATEST.json" "$target" <<'PY'
 import json, re, sys
 data = json.load(open(sys.argv[1]))
