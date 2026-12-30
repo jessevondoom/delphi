@@ -21,6 +21,9 @@ impl Origin {
 /// `pages/../sources/x.md` would otherwise slip past the folder test.
 pub fn origin(root: &std::path::Path, rel: &str) -> Origin {
     let rel = rel.trim_start_matches("./");
+    if std::path::Path::new(rel).is_absolute() {
+        return Origin::External;
+    }
     let named_as_on_disk = root.canonicalize().is_ok_and(|root| root.join(rel).canonicalize().is_ok_and(|real| real == root.join(rel)));
     let path = root.join(rel);
     let parts: Vec<&str> = rel.split('/').collect();

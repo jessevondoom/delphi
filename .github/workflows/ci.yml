@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - run: git show-ref --verify --quiet refs/heads/main || git branch main HEAD
       - run: cargo fetch --locked        # the gate itself runs offline
       - run: bash scripts/gate.sh
         env:
