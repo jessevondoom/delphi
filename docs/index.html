@@ -1816,11 +1816,82 @@ button {
 }
 
 .flow-mobile-list,
-.matrix-mobile-list {
+.matrix-mobile-list,
+.pipeline-mobile-list {
   display: none;
 }
 
 @media (max-width: 720px) {
+  .pipeline-svg-wrap {
+    display: none;
+  }
+  .pipeline-mobile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0.9rem 0 0.75rem;
+  }
+  .pipeline-m-item {
+    display: grid;
+    grid-template-columns: 28px 1fr;
+    gap: 0.65rem;
+    align-items: start;
+    width: 100%;
+    text-align: left;
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid var(--hairline-strong);
+    background: var(--band-soft);
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+  .pipeline-m-item.is-active {
+    background: var(--stage-color, var(--text));
+    border-color: var(--stage-color, var(--text));
+    color: #fff;
+  }
+  .pipeline-m-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 600;
+    border: 1.5px solid var(--stage-color, var(--muted));
+    color: var(--text);
+    margin-top: 0.1rem;
+  }
+  .pipeline-m-item.is-active .pipeline-m-num {
+    border-color: rgba(255, 255, 255, 0.85);
+    color: #fff;
+  }
+  .pipeline-m-title {
+    display: block;
+    font-weight: 700;
+    font-size: 0.95rem;
+    margin-bottom: 0.1rem;
+  }
+  .pipeline-m-sub {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .pipeline-m-item.is-active .pipeline-m-sub {
+    color: rgba(255, 255, 255, 0.88);
+  }
+  .pipeline-m-arrow {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.85rem;
+    line-height: 1;
+    user-select: none;
+  }
   .flow-svg-wrap {
     display: none;
   }
@@ -2346,6 +2417,7 @@ button {
         <div class="pipeline-svg-wrap">
           <svg id="library-pipeline-svg" class="pipeline-svg" viewBox="0 0 920 156" role="img" aria-label="Five-stage interactive library pipeline: Capture, Read-Track, Search, Verify, Keep Honest"></svg>
         </div>
+        <div id="library-pipeline-mobile" class="pipeline-mobile-list" role="list" aria-label="Five-stage interactive library pipeline"></div>
         <div id="library-stage-detail" class="stage-detail-panel" aria-live="polite"></div>
       </div>
     </div>
@@ -4877,6 +4949,34 @@ button {
         renderLibraryPipeline();
       });
     });
+
+    var mPipe = document.getElementById('library-pipeline-mobile');
+    if (mPipe) {
+      while (mPipe.firstChild) mPipe.removeChild(mPipe.firstChild);
+      LIBRARY_STAGES.forEach(function (st, i) {
+        var isActive = state.libraryStage === st.id;
+        var btn = h('button', {
+          type: 'button',
+          role: 'listitem',
+          className: 'pipeline-m-item' + (isActive ? ' is-active' : ''),
+          style: '--stage-color:' + st.color,
+          'aria-pressed': isActive ? 'true' : 'false'
+        });
+        btn.appendChild(h('span', { className: 'pipeline-m-num' }, String(i + 1)));
+        var col = h('span');
+        col.appendChild(h('span', { className: 'pipeline-m-title' }, st.title));
+        col.appendChild(h('span', { className: 'pipeline-m-sub' }, 'STAGE ' + st.step + ' · ' + st.short));
+        btn.appendChild(col);
+        btn.addEventListener('click', function () {
+          state.libraryStage = st.id;
+          renderLibraryPipeline();
+        });
+        mPipe.appendChild(btn);
+        if (i < LIBRARY_STAGES.length - 1) {
+          mPipe.appendChild(h('div', { className: 'pipeline-m-arrow', 'aria-hidden': 'true' }, '↓'));
+        }
+      });
+    }
 
     var active = LIBRARY_STAGES.find(function (s) { return s.id === state.libraryStage; }) || LIBRARY_STAGES[0];
     var panel = document.getElementById('library-stage-detail');
