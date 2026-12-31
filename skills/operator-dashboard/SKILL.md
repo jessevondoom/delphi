@@ -11,7 +11,7 @@ required_permissions:
 ---
 # Operator dashboard
 
-A long list of changes is hard to judge in a session. A spec review is a web page that shows the changes with a real choice first, one at a time: what each means in plain words, the old and new text, and buttons to approve, ask for a change or say "not sure", or questions with options to pick from. All others stand in one list with one button, "Approve the rest", and each can still be opened and answered by itself. The operator dashboard has two pages: Spec reviews lists them all and how far each is, and Decisions shows the questions that wait on the person.
+A long list of changes is hard to judge in a session. A spec review is a web page that shows the changes with a real choice first, one at a time: what each means in plain words, the old and new text, and buttons to approve, ask for a change or say "not sure", or questions with options to pick from. All others stand in one list with one button, "Approve the rest", and each can still be opened and answered by itself. The operator dashboard has three pages: **Spec reviews** lists them all and how far each is, **Decisions** shows the questions that wait on the person, and **Status** shows the live summary headline, work tables, since-last-prompt digest, deterministic snapshot facts, and expandable project log.
 
 It needs Python 3.9 or later. Without it, show the changes and questions in the session.
 
@@ -34,7 +34,7 @@ The page is never a condition. An answer given in the session counts as much.
 
 When more than one review is open, or a question waits too, give the dashboard and not a list of links: `delphi spec review --dashboard --open`.
 
-A worker with no shell hands its notes to the session that started it. With no browser, as on a remote computer, run the command of step 3 with `--text`: it prints the same items and notes, and writes nothing. Show them and ask about at most five at a time in the session, or make the page and say where it is.
+A worker with no shell hands its notes to the session that started it. With no browser, on a remote computer, or when the operator is connected through Remote Control (mobile or a secondary browser that cannot open host `file://` pages), run the command of step 3 with `--text` instead of `--open` or `--wait`: it prints the same items and notes, and writes nothing. Show them and ask about at most five at a time in the session, or make the page and say where it is.
 
 ## The notes
 A JSON file. An item's name is the rule's id, or its heading after those above it (`Fees > Late payment`), or `Opening` for the text before the first heading.
@@ -139,6 +139,17 @@ The other colours are `bg`, `panel`, `inset`, `line`, `ink`, `soft`, `add`, `add
 | Approval complete | Every item approved in its present words, and the answers submitted or pasted |
 
 A finished review stays finished when its document changes: the dashboard says for which text the approval was. Make the page again, and it is "In progress" for the items whose words changed. A page put elsewhere that is no longer there is listed as "Missing"; make it again.
+
+## Status page (`#status`)
+**Hades (`administrator`)** audits the live board (`status.md`), checkpoint summaries (`summaries/`), and `docs/index.html` drift (`delphi summary site-check`), handing exact commands to the root session to apply:
+- `delphi summary headline "<text>" [--from <id>]`
+- `delphi summary slice (--wip | --planned) --work "<name>" --size XS|S|M|L|XL --host "<host>" --status "<update>" [--remove]`
+- `delphi summary digest "<text>" [--kind finding|landed|design|decision|session-end|note] [--major]` (clears on each genuine user prompt except the last 3 `--major` items, regardless of age)
+- `delphi summary checkpoint --headline "<text>" --body-file <path|-> [--major] [--host <host>]` (writes an immutable snapshot shown in the Status page's **Project log** with **Show more**)
+- `delphi summary site-check [--path docs/index.html] [--write]` (verifies/patches deterministic counts only; never auto-rewrites benchmark caveats)
+
+## Visual design review cards
+When presenting visual or brand options for review, reuse `dashboard/visual_card_template.html`: side-by-side light/dark panes with hero, header lockup, 16px favicon, option tag badge, and a short rationale per card.
 
 ## Limits
 - Never write, fill in or submit an answer yourself. Only what the person submitted or pasted is one.

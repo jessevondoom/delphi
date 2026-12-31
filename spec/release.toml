@@ -1,0 +1,28 @@
+# Delphi release configuration (GOV-21, D-119).
+# Strict semver (no leading zeros, numeric ordering), staying in 0.y.z until 1.0.0 is chosen.
+
+[project]
+name = "delphi"
+branch = "main"
+
+[version]
+scheme = "semver"
+allow_prerelease = false
+allow_build = false
+tag_template = "v{version}"
+
+[[version.files]]
+path = "crates/delphi-next/Cargo.toml"
+regex = '^version = "([^"]+)"'
+
+[changelog]
+path = "CHANGES.md"
+heading_template = "## {version}"
+
+[steps]
+gate = ["scripts/gate.sh"]
+pack = ["scripts/pack.sh", "--archive"]
+
+[artifacts]
+manifest = "target/pack/LATEST.json"
+verify_manifest_sha256 = true

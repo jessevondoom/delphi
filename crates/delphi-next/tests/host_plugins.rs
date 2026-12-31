@@ -626,7 +626,7 @@ fn host_7_a_scratch_plugin_calls_the_program_being_tried_by_its_full_path() {
                 assert_eq!(String::from_utf8_lossy(&ran.stdout), "mcp\n");
             } else {
                 let mcp: serde_json::Value = serde_json::from_slice(&fs::read(to.join(".mcp.json")).unwrap()).unwrap();
-                assert_eq!(mcp["mcpServers"]["delphi"]["command"], program.to_str().unwrap());
+                assert_eq!(mcp["mcpServers"]["tools"]["command"], program.to_str().unwrap());
             }
         }
     }
@@ -781,7 +781,7 @@ fn arch_6_host_4_every_hook_and_server_entry_is_one_plain_command_and_a_plugin_h
     for host in ["claude-code", "copilot"] {
         let v: serde_json::Value = serde_json::from_slice(&fs::read(root().join("plugins").join(host).join(".mcp.json")).unwrap()).unwrap();
         let servers = v["mcpServers"].as_object().unwrap();
-        assert_eq!((servers.len(), &servers["delphi"]["command"], &servers["delphi"]["args"]), (1, &serde_json::json!("delphi"), &serde_json::json!(["mcp"])), "{host}");
+        assert_eq!((servers.len(), &servers["tools"]["command"], &servers["tools"]["args"]), (1, &serde_json::json!("delphi"), &serde_json::json!(["mcp"])), "{host}");
     }
 }
 

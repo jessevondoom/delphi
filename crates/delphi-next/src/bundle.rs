@@ -18,7 +18,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "bundle start <folder> --name \"<name>\" | bundle take <folder> [<id or path>...] | bundle make <folder> | bundle add <file|folder> [--all] | bundle remove <name> | bundle tool list|approve|run|revoke";
+const USAGE: &str = "bundle start <folder> --name \"<name>\" | bundle take <folder> [<id or path>...] | bundle make <folder> | bundle add <file|folder|https-url> [--all] | bundle remove <name> | bundle tool list|approve|run|revoke";
 /// The explanation `start` writes. It is for the author: it never goes into a bundle.
 const GUIDE: &str = "README.md";
 /// What the Mac's file manager leaves in every folder it opens.
@@ -366,10 +366,13 @@ pub(crate) fn maker_of(folder: &Path) -> String {
 struct Draft {
     /// Everything the bundle will hold, signature included.
     files: Files,
+    org: String,
     name: String,
     title: String,
     maker: String,
     version: u64,
+    version_str: String,
+    prev_version: Option<String>,
     hash: String,
 }
 
@@ -397,12 +400,14 @@ fn draft(found: &Files, unchecked: usize, identity: &Identity, scratch: &Path, h
     };
     let short = |s: &str, n: usize| slug(s).chars().take(n).collect::<String>().trim_matches('-').to_string();
     let name = line(&bundle, "name").unwrap_or_else(|| if package { format!("{}-from-{}", short(&title, 28), short(&maker, 14)) } else { slug(&title) });
-    let last = match bundle.get("version").map(|v| v.as_str().and_then(|v| v.strip_suffix(".0.0")).and_then(|n| n.parse::<u64>().ok())) {
-        None => 0,
-        Some(Some(n)) if n < 1_000_000 => n,
-        Some(_) => return Err(toml_error("the version is not one `bundle make` wrote. Delete the line that starts with `version`")),
+    let org = line(&bundle, "org").unwrap_or_else(|| name.chars().take(32).collect());
+    let prev_version = bundle.get("version").and_then(|v| v.as_str()).map(String::from);
+    let version_str = match bundle.get("version") {
+        None => delphi_bundle::next_bundle_version(None).map_err(|e| toml_error(&e))?,
+        Some(toml::Value::String(s)) => delphi_bundle::next_bundle_version(Some(s.as_str())).map_err(|e| toml_error(&e))?,
+        Some(_) => return Err(toml_error("the version must be a string (e.g. \"1.0.0\" or \"1.2.3\"). Fix or delete the `version` line")),
     };
-    let version = last + 1;
+    let version = version_str.split('.').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(1);
 
     let mut files: Files = found
         .iter()
@@ -432,7 +437,7 @@ fn draft(found: &Files, unchecked: usize, identity: &Identity, scratch: &Path, h
     }
 
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    for (key, value) in [("title", title.clone()), ("name", name.clone()), ("org", name.chars().take(32).collect()), ("version", format!("{version}.0.0")), ("review_by", delphi_xenia::time::format_utc(now + YEAR)[..10].to_string())] {
+    for (key, value) in [("title", title.clone()), ("name", name.clone()), ("org", org.clone()), ("version", version_str.clone()), ("review_by", delphi_xenia::time::format_utc(now + YEAR)[..10].to_string())] {
         bundle.insert(key.into(), value.into());
     }
     // The last version's number says nothing about this one.
@@ -457,8 +462,7 @@ fn draft(found: &Files, unchecked: usize, identity: &Identity, scratch: &Path, h
     write_files(scratch, &files).map_err(one)?;
     let hash = delphi_bundle::write_manifest(scratch, false, host).map_err(one)?;
     let list = fs::read(scratch.join(carry::FILES_JSON)).map_err(|e| one(e.to_string()))?;
-    let org: String = name.chars().take(32).collect();
-    let sig = delphi_xenia::bundle_sig::sign(identity, &org, &name, &format!("{version}.0.0"), &list, &delphi_xenia::time::format_utc(now)).map_err(|e| one(format!("it cannot be signed: {e}")))?;
+    let sig = delphi_xenia::bundle_sig::sign(identity, &org, &name, &version_str, &list, &delphi_xenia::time::format_utc(now)).map_err(|e| one(format!("it cannot be signed: {e}")))?;
     let paperwork = Files::from([(carry::FILES_JSON.to_string(), list), (carry::SIG_JSON.to_string(), sig.to_json().into_bytes())]);
     write_files(scratch, &paperwork).map_err(one)?;
     files.extend(paperwork);
@@ -466,7 +470,7 @@ fn draft(found: &Files, unchecked: usize, identity: &Identity, scratch: &Path, h
     if checked.hash != hash || checked.signer != identity.did() {
         return Err(one("the checked copy is not what was written. Run it again".into()));
     }
-    Ok(Draft { files, name, title, maker, version, hash })
+    Ok(Draft { files, org, name, title, maker, version, version_str, prev_version, hash })
 }
 
 /// A bundle, or a package: the same file for another library, and beside it a summary for people (SHARE-13).
@@ -517,6 +521,7 @@ pub(crate) fn make(ctx: &Ctx, approval: &mut dyn Approval, package: bool) -> Out
     if package && draft_text.is_none() {
         return first_draft(&folder, &command);
     }
+    let ver_label = number(&d.version_str);
     // What is shown, checked and confirmed: the bundle's files and, for a package, the summary.
     let mut all = d.files.clone();
     let mut summary = None;
@@ -525,7 +530,7 @@ pub(crate) fn make(ctx: &Ctx, approval: &mut dyn Approval, package: bool) -> Out
             Ok(w) => w,
             Err(problems) => return refuse(&cannot, &problems, again),
         };
-        let closing = crate::package::closing(&d.maker, d.version, &format!("{}-{}.xbundle", d.name, d.version), &crate::decisions::today());
+        let closing = crate::package::closing(&d.maker, d.version, &format!("{}-{ver_label}.xbundle", d.name), &crate::decisions::today());
         let html = crate::package::html(&told, &words, &d.title, &closing);
         all.insert(crate::package::SUMMARY.into(), words.clone().into_bytes());
         summary = Some((words, closing, html));
@@ -534,15 +539,15 @@ pub(crate) fn make(ctx: &Ctx, approval: &mut dyn Approval, package: bool) -> Out
         Ok(a) => a,
         Err(problems) => return refuse("the folder holds addresses that must not go out; nothing was written", &problems, again),
     };
-    let Some(file) = folder.parent().map(|p| p.join(format!("{}-{}.xbundle", d.name, d.version))) else {
+    let Some(file) = folder.parent().map(|p| p.join(format!("{}-{ver_label}.xbundle", d.name))) else {
         return fail(2, format!("the top folder of a disk cannot be a {word}"), "move your pages into a folder of their own");
     };
-    let page = file.with_file_name(format!("{}-{}.html", d.name, d.version));
+    let page = file.with_file_name(format!("{}-{ver_label}.html", d.name));
     if let Some(there) = [Some(&file), summary.as_ref().map(|_| &page)].into_iter().flatten().find(|f| fs::symlink_metadata(f).is_ok()) {
         return fail(1, format!("{} already exists; nothing was written", there.display()), format!("move or delete that file, then run `{command}` again"));
     }
 
-    let mut preview = format!("Make {}, version {}\nMade by {}: everyone who gets the file sees this name. To change it, edit {} under [publisher].\n", said(&d.title), d.version, said(&d.maker), carry::MANIFEST);
+    let mut preview = format!("Make {}, version {ver_label}\nMade by {}: everyone who gets the file sees this name. To change it, edit {} under [publisher].\n", said(&d.title), said(&d.maker), carry::MANIFEST);
     if let Some((words, closing, _)) = &summary {
         preview.push_str(&crate::package::preview(words, closing, &d.files, &page, &file));
     } else {
@@ -590,22 +595,23 @@ pub(crate) fn make(ctx: &Ctx, approval: &mut dyn Approval, package: bool) -> Out
     }
     let beside = summary.as_ref().map(|(.., html)| (page.as_path(), html.as_str()));
     if let Err(e) = write_out(&folder, &file, &d.files, &found, beside) {
-        return fail(2, format!("{e}; no {word} was made and the version is still {}", d.version - 1), format!("check that you can write to that folder, then run `{command}` again"));
+        let kept = d.prev_version.as_deref().map(number).unwrap_or("0");
+        return fail(2, format!("{e}; no {word} was made and the version is still {kept}"), format!("check that you can write to that folder, then run `{command}` again"));
     }
     if package {
         return Outcome {
             text: format!("Made two files. Nothing has been sent.\n  {}  for people: it opens with a double-click\n  {}  for somebody's Delphi library; they run: delphi bundle add <the file>\n", page.display(), file.display()),
-            verdict: format!("version {} of {} is two files beside the folder", d.version, said(&d.title)),
+            verdict: format!("version {ver_label} of {} is two files beside the folder", said(&d.title)),
             next: "send either file, or both, yourself".into(),
-            data: json!({"summary": page, "file": file, "name": d.name, "version": d.version, "hash": d.hash, "publisher": identity.did(), "strict": strict}),
+            data: json!({"summary": page, "file": file, "org": d.org, "name": d.name, "version": d.version, "semver": d.version_str, "hash": d.hash, "publisher": identity.did(), "strict": strict}),
             ..Default::default()
         };
     }
     Outcome {
         text: format!("Made {}\nSend that file to whoever should have it. They run: delphi bundle add <the file>\n", file.display()),
-        verdict: format!("version {} of {} is one file: {}", d.version, said(&d.title), file.display()),
+        verdict: format!("version {ver_label} of {} is one file: {}", said(&d.title), file.display()),
         next: format!("send the file; your colleague runs `delphi bundle add <the file>`. {}", crate::findings::OFFER),
-        data: json!({"file": file, "name": d.name, "version": d.version, "hash": d.hash, "publisher": identity.did(), "strict": strict}),
+        data: json!({"file": file, "org": d.org, "name": d.name, "version": d.version, "semver": d.version_str, "hash": d.hash, "publisher": identity.did(), "strict": strict}),
         ..Default::default()
     }
 }
@@ -655,6 +661,59 @@ fn write_out(folder: &Path, file: &Path, files: &Files, found: &Files, beside: O
 
 // ── add ──────────────────────────────────────────────────────────────────────
 
+/// Unpack bundle bytes (an `.xbundle` archive or a `.tar.gz` wrapping a signed bundle folder/file) into `Files`.
+fn read_source_bytes(bytes: &[u8], scratch: &Path) -> Result<Files, String> {
+    let limits = Limits { vector_files: 0, source_files: 0, ..Limits::STANDARD };
+    let cap = limits.tree_bytes + 1024 * (limits.files as u64 + 16);
+    if bytes.len() as u64 > cap {
+        return Err("it is larger than any bundle may be".into());
+    }
+    let dir = scratch.join("unpacked");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let extract_err = match archive::extract(bytes, &dir, &limits) {
+        Ok(unpacked) => {
+            return unpacked.paths.into_iter().map(|p| fs::read(dir.join(&p)).map(|b| (p.clone(), b)).map_err(|e| format!("{p}: {e}"))).collect();
+        }
+        Err(e) => e,
+    };
+    if !bytes.starts_with(&[0x1f, 0x8b]) {
+        return Err(format!("it is not a bundle file, or it was damaged on the way ({extract_err})"));
+    }
+    // Fall back to safe `.tar.gz` extraction (e.g., a GitHub Release archive holding a signed bundle folder or `.xbundle`).
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    crate::net_fetch::extract_tar_gz(bytes, &dir, cap, false).map_err(|e| format!("it is not a bundle file, or it was damaged on the way ({e})"))?;
+    let mut found_dirs = Vec::new();
+    let mut found_xbundles = Vec::new();
+    for entry in walkdir::WalkDir::new(&dir).max_depth(2).sort_by_file_name().into_iter().flatten() {
+        let p = entry.path();
+        if p.is_file() && p.file_name() == Some(std::ffi::OsStr::new(carry::SIG_JSON)) {
+            if let Some(parent) = p.parent() {
+                found_dirs.push(parent.to_path_buf());
+            }
+        }
+        if p.is_file() && p.extension().is_some_and(|ext| ext == "xbundle") {
+            found_xbundles.push(p.to_path_buf());
+        }
+    }
+    if found_dirs.len() + found_xbundles.len() > 1 {
+        return Err("the archive contains more than one bundle; send one bundle per archive".into());
+    }
+    if let Some(p) = found_xbundles.pop() {
+        let inner = fs::read(&p).map_err(|e| e.to_string())?;
+        let inner_dir = scratch.join("unpacked-inner");
+        let _ = fs::remove_dir_all(&inner_dir);
+        fs::create_dir_all(&inner_dir).map_err(|e| e.to_string())?;
+        let unpacked = archive::extract(inner.as_slice(), &inner_dir, &limits).map_err(|e| format!("it is not a bundle file, or it was damaged on the way ({e})"))?;
+        return unpacked.paths.into_iter().map(|rel| fs::read(inner_dir.join(&rel)).map(|b| (rel.clone(), b)).map_err(|e| format!("{rel}: {e}"))).collect();
+    }
+    match found_dirs.pop() {
+        Some(folder) => read_source(&folder, scratch),
+        None => Err("it is not a bundle file, and contains no signed bundle folder".into()),
+    }
+}
+
 /// The bundle at `source`, a folder or an `.xbundle` file, in memory.
 fn read_source(source: &Path, scratch: &Path) -> Result<Files, String> {
     if source.is_dir() {
@@ -672,24 +731,33 @@ fn read_source(source: &Path, scratch: &Path) -> Result<Files, String> {
     let cap = limits.tree_bytes + 1024 * (limits.files as u64 + 16);
     let mut bytes = Vec::new();
     fs::File::open(source).and_then(|f| f.take(cap + 1).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > cap {
-        return Err("it is larger than any bundle may be".into());
-    }
-    let dir = scratch.join("unpacked");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let unpacked = archive::extract(bytes.as_slice(), &dir, &limits).map_err(|e| format!("it is not a bundle file, or it was damaged on the way ({e})"))?;
-    unpacked.paths.into_iter().map(|p| fs::read(dir.join(&p)).map(|b| (p.clone(), b)).map_err(|e| format!("{p}: {e}"))).collect()
+    read_source_bytes(&bytes, scratch)
 }
 
 fn add(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
     const REFUSED: &str = "this bundle was refused; nothing was added";
     const NEXT: &str = "ask whoever sent it to make the file again and to send you the new one; do not repair it yourself";
-    let source = match fs::canonicalize(&ctx.args[1]) {
-        Ok(p) => p,
-        Err(e) => return fail(2, format!("{}: {e}", ctx.args[1]), "give the path of the .xbundle file you were sent"),
+    let raw_arg = ctx.args[1].trim();
+    let is_url = raw_arg.starts_with("https://") || raw_arg.starts_with("http://");
+    let source = if is_url {
+        if let Err(e) = crate::net_fetch::validate_https_url(raw_arg) {
+            return fail(2, format!("{e}; nothing was added"), "pass an https:// URL without embedded credentials, or a local file/folder path");
+        }
+        None
+    } else {
+        match fs::canonicalize(raw_arg) {
+            Ok(p) => Some(p),
+            Err(e) => return fail(2, format!("{raw_arg}: {e}"), "give the path of the .xbundle file, folder, or https:// URL you were sent"),
+        }
     };
-    let command = format!("delphi bundle add {}", quoted(&source));
+    let display_source = match &source {
+        Some(p) => p.display().to_string(),
+        None => raw_arg.to_string(),
+    };
+    let command = match &source {
+        Some(p) => format!("delphi bundle add {}", quoted(p)),
+        None => format!("delphi bundle add {}", quoted(Path::new(raw_arg))),
+    };
     let lib = match crate::cli::library(ctx) {
         Ok(l) => l,
         Err(e) => return fail(2, e, "pass `--library <dir>`"),
@@ -702,9 +770,21 @@ fn add(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
         Ok(s) => s,
         Err(e) => return fail(2, e, "check that you can write to the library folder"),
     };
-    let files = match read_source(&source, &scratch.dir) {
-        Ok(f) => f,
-        Err(e) => return refuse(REFUSED, &[e], NEXT),
+    let files = match &source {
+        Some(p) => match read_source(p, &scratch.dir) {
+            Ok(f) => f,
+            Err(e) => return refuse(REFUSED, &[e], NEXT),
+        },
+        None => {
+            let limits = Limits { vector_files: 0, source_files: 0, ..Limits::STANDARD };
+            let cap = (limits.tree_bytes + 1024 * (limits.files as u64 + 16)) as usize;
+            let step = crate::wait::start("fetching bundle over HTTPS", None);
+            let fetched = crate::net_fetch::get_bytes_with_progress(raw_arg, crate::net_fetch::ARCHIVE_TIMEOUT, cap, "bundle", &mut |done, total| step.bytes(done, total));
+            match fetched.and_then(|bytes| read_source_bytes(&bytes, &scratch.dir)) {
+                Ok(f) => f,
+                Err(e) => return refuse(REFUSED, &[e], NEXT),
+            }
+        }
     };
     let problems = carry::problems(&files);
     if !problems.is_empty() {
@@ -716,6 +796,20 @@ fn add(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
         Err(e) => return refuse(REFUSED, &[e], NEXT),
     };
     let m = &b.manifest;
+    if let Some(req) = m.compat_delphi.as_deref() {
+        let own = env!("CARGO_PKG_VERSION");
+        match delphi_bundle::compat_matches(req, own) {
+            Ok(true) => {}
+            Ok(false) => {
+                return refuse(
+                    REFUSED,
+                    &[format!("this bundle requires Delphi `{req}`, but this is Delphi {own}")],
+                    "update Delphi (`delphi update`), or ask the sender for a compatible version",
+                );
+            }
+            Err(e) => return refuse(REFUSED, &[e], NEXT),
+        }
+    }
     let version = number(&m.version);
     let pins = match load_pins(&lib.root) {
         Ok(p) => p,
@@ -779,11 +873,19 @@ fn add(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
         }
     };
     let page = files.keys().map(String::as_str).find(|p| p.starts_with("knowledge/") && ![carry::AGREED, carry::INDEX].contains(p)).unwrap_or(carry::MANIFEST);
-    let read_first = if source.is_dir() { format!("open the files in {}", source.display()) } else { format!("tar -xOf {} {page}", quoted(&source)) };
+    let is_dir = source.as_ref().is_some_and(|p| p.is_dir());
+    let read_first = match &source {
+        Some(p) if p.is_dir() => format!("open the files in {}", p.display()),
+        Some(p) => format!("tar -xOf {} {page}", quoted(p)),
+        None => "download it to a local folder and inspect before re-running".to_string(),
+    };
     let aged = if m.review_by < delphi_bundle::today() { "It is over a year old: ask whether there is a newer one.\n" } else { "" };
     let key = if old.is_none() { format!("Signed with the key of one computer, which does not prove whose it is: {}\n", b.signer) } else { String::new() };
     let replaced = old.as_ref().filter(|p| p.dir != dir).map(|p| format!("To be deleted afterwards: {}\n", bundles.join(&p.dir).display())).unwrap_or_default();
-    let relayed = crate::messaging::relay_shared(&format!("{} {title}, signed with {}", word(m.package), b.signer), if source.is_dir() { "bundle folder" } else { "bundle file" });
+    let relayed = crate::messaging::relay_shared(
+        &format!("{} {title}, signed with {}", word(m.package), b.signer),
+        if is_dir { "bundle folder" } else if is_url { "bundle URL" } else { "bundle file" },
+    );
     // The sender's own word on its final check, below what comes first by rule: who sent it, and another key (LAYER-5, LAYER-9, ROLE-12).
     let unchecked = if m.unchecked > 0 { final_check::told(m.unchecked) + "\n" } else { String::new() };
     let tools_preview = if m.package {
@@ -796,16 +898,19 @@ fn add(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
         replaces_note(&files, host.core_dir.as_deref()),
         asked_tools(&files),
         tools_preview,
-        source.display(),
+        display_source,
         dest.display()
     );
     let preview = escape(preview.as_bytes());
     let nothing = if old.is_none() { "nothing was added" } else { "nothing was changed" };
     if let Err(e) = approval.approve_as(&preview, words, &b.hash) {
-        return unanswered(preview, "yes", &e, nothing, &command);
+        return unanswered(preview, words, &e, nothing, &command);
     }
-    if read_source(&source, &scratch.dir).as_ref() != Ok(&files) {
-        return fail(1, format!("the bundle changed while you were reading; {nothing}"), format!("run `{command}` again and read the new list"));
+    // For local paths, re-read to detect mid-prompt changes; for HTTPS URLs, install the exact previewed in-memory bytes (no second fetch / TOCTOU).
+    if let Some(p) = &source {
+        if read_source(p, &scratch.dir).as_ref() != Ok(&files) {
+            return fail(1, format!("the bundle changed while you were reading; {nothing}"), format!("run `{command}` again and read the new list"));
+        }
     }
     let retry = || format!("check that you can write to the library folder, then run `{command}` again");
     if let Err(e) = crate::library_ignore::ensure(&lib.root) {
@@ -853,7 +958,8 @@ fn add(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
         // Rewrite old team-id `off` entries while their meaning is still clear, before a bundle of that name is added (LAYER-4).
         rewritten = pins.rewrite_team_off();
         pins.bundles.retain(|p| p.name != m.name);
-        pins.bundles.push(BundlePin { dir: dir.clone(), org: m.org.clone(), name: m.name.clone(), publisher: b.signer.clone(), version: m.version.clone(), hash: b.hash.clone(), package: m.package });
+        let source_pin = if is_url { Some(raw_arg.to_string()) } else { None };
+        pins.bundles.push(BundlePin { dir: dir.clone(), org: m.org.clone(), name: m.name.clone(), publisher: b.signer.clone(), version: m.version.clone(), hash: b.hash.clone(), package: m.package, source: source_pin });
         others = pins.organisations().filter(|p| p.name != m.name).count();
         pins.store(&lib.root).map_err(|e| Box::new(fail(2, format!("{e}; {nothing}"), retry())))
     });

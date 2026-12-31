@@ -26,6 +26,8 @@ pub struct Ctx {
     pub library: Option<PathBuf>,
     pub release: Option<PathBuf>,
     pub repo: Option<PathBuf>,
+    /// `setup --origin <owner/repo>` (HOST-12, HOST-19).
+    pub origin: Option<String>,
     pub project: Option<String>,
     /// Each `--project` as given: `import` takes several (LIB-9).
     pub projects: Vec<String>,
@@ -181,21 +183,21 @@ pub struct Command {
 pub const COMMANDS: &[Command] = &[
     Command {
         name: "setup",
-        usage: "setup [--library <folder>] [--host <name>] [--yes] | setup --check | setup --undo [--yes]",
+        usage: "setup [--library <folder>] [--host <name>] [--origin <owner/repo>] [--yes] | setup --check | setup --undo [--yes]",
         summary: "install Delphi and add it to Claude Code, Copilot CLI and Antigravity; check that; or take it out again",
         run: crate::setup::command,
     },
     Command {
         name: "update",
-        usage: "update [<folder>] [--yes] | update --back [--yes]",
-        summary: "change to a newer version from a release folder, or go back to the version before",
+        usage: "update [<folder>] [--repo <owner/repo>] [--yes] | update --back [--yes]",
+        summary: "update to the latest release from GitHub (origin repo of this install, or --repo), or from an optional local release folder, or go back",
         run: crate::update::command,
     },
     Command { name: "role", usage: "role list | role show <id> [--core] | role <id> [--added] | role <bundle>:<specialist>", summary: "list the served roles, or print a role's pack with what your organisation, your team and you add to it", run: role },
     Command { name: "settings", usage: "settings show [<skill or role>]", summary: "what applies here: the project, its organisation, every setting, what other levels add, and what is not used and why", run: crate::settings::run },
     Command {
         name: "share",
-        usage: "share start <folder> --name <team> [--project <name>] | share pull [<git-repository> <team-id> (<roster-file> | --fingerprint <hex>)] | share publish [--project <name>] | share verify",
+        usage: "share start <folder> --name <team> [--project <name>] | share pull [--all | <git-repository> <team-id> (<roster-file> | --fingerprint <hex>)] | share publish [--all | --team <id>] [--remove <project>] [--project <name>] | share verify",
         summary: "start, join or update a signed team git repository, publish by hand, or verify it",
         run: crate::share::command,
     },
@@ -270,6 +272,18 @@ pub const COMMANDS: &[Command] = &[
         usage: "status [--repo <dir>] | status --hook session-start|session-start-more --host <claude-code|copilot|antigravity>",
         summary: "where a folder stands, and the session-start hook",
         run: status_cmd,
+    },
+    Command {
+        name: "summary",
+        usage: "summary show | summary headline \"<text>\" [--from <id>] | summary slice (--wip|--planned) --work \"<name>\" [--size XS|S|M|L|XL --host <host> --status \"<update>\" | --remove] | summary digest \"<text>\" [--kind <kind>] [--major] | summary checkpoint --headline \"<text>\" --body-file <path|-> [--major] [--host <host>] | summary prune [--advance-epoch] | summary site-check [--path <docs/index.html>] [--write]",
+        summary: "checkpoint summaries, live Status board (headline, WIP/planned tables, since-last-prompt digest), and site count drift check",
+        run: crate::summary::command,
+    },
+    Command {
+        name: "overview",
+        usage: "overview [--mark-seen] [--text]",
+        summary: "library-root operator overview (<library>/index.html) and Python-free --text fallback across projects and joined teams",
+        run: crate::overview::command,
     },
     Command { name: "mcp", usage: "mcp", summary: "the stdio MCP server: check, capture, library_search, ask", run: mcp_cmd },
     Command { name: "quota", usage: "quota [--probe] [--host <name>] [--at <percent>]", summary: "read each host's own usage meter; Claude Code's needs one small model call, made only with --probe", run: quota_cmd },
@@ -371,7 +385,7 @@ fn command_help(name: &str, args: &[String]) -> Outcome {
         ("bundle", Some("start")) => "bundle start <folder> --name \"<name>\"",
         ("bundle", Some("take")) => "bundle take <folder> [<id or path>...]",
         ("bundle", Some("make")) => "bundle make <folder>",
-        ("bundle", Some("add")) => "bundle add <file|folder> [--all]",
+        ("bundle", Some("add")) => "bundle add <file|folder|https-url> [--all]",
         ("bundle", Some("remove")) => "bundle remove <name>",
         ("bundle", Some("tool")) => "bundle tool list | bundle tool approve <bundle>:<name> | bundle tool run <bundle>:<name> [--timeout <minutes>] [-- <args>...] | bundle tool revoke <bundle>:<name>",
         ("package", Some("take")) => "package take <folder> [<id or path>...] [--name \"<title>\"]",
@@ -389,8 +403,8 @@ fn command_help(name: &str, args: &[String]) -> Outcome {
         "message" => {
             "subcommands:\n  message sessions [--repo <dir>]\n  message send --to session:<id> --subject <text> --body-file <path|-> [--repo <dir>]\n  message reply <message-id> --subject <text> --body-file <path|-> [--repo <dir>]\n  message inbox [--since <sequence>] [--mark-read] [--repo <dir>]\n  message wait [--timeout <seconds>] [--interval <ms>] [--since <sequence>] [--repo <dir>]\n  message show [--project <dir>]\n  message tombstone (--message <id> | --session <id>) [--repo <dir>]\n  message hook session-start|prompt|messages|session-end|inbox-guard --host <claude-code|copilot|antigravity>\n\ncommand options: --to <target>  --subject <text>  --body-file <path|->  --since <n>  --timeout <seconds>  --interval <ms>  --mark-read  --message <id>  --session <id>  --host <host>  --repo <dir>  --project <dir>"
         }
-        "setup" => "command options: --library <folder> for a new library, else ~/Delphi  --host claude-code|copilot|antigravity for that one only  --yes goes ahead without asking  --check  --undo keeps the library and settings",
-        "update" => "command options: with no <folder>, the one the last version came from  --yes goes ahead without asking  --back returns to the version before; run again, it goes forward",
+        "setup" => "command options: --library <folder> for a new library, else ~/Delphi  --host claude-code|copilot|antigravity for that one only  --origin <owner/repo> records the GitHub repo that future `delphi update` checks  --yes goes ahead without asking  --check  --undo keeps the library and settings",
+        "update" => "command options: with no <folder>, fetches the latest release over plain HTTPS from the recorded origin repo (default jessevondoom/delphi)  --repo <owner/repo> overrides the GitHub repo for this run and saves it on success  <folder> uses a local release folder offline  --yes goes ahead without asking  --back returns to the version before; run again, it goes forward",
         "role" => "command options: --core (the pack alone)  --added (only what other levels add for the role)  --library <dir>  --release-dir <dir>",
         "skill" => "command options: --role <role>  --task-file <file>  --path <path>  --section <heading>  --hook <event>  --host <host>  --run  --release-dir <dir>",
         "check" => "command options: --answer  --draft <file> checks a draft against skill `demands:` entries (ARCH-5)  --request <file> adds request words for --draft matching  --strict adds notes for whoever validates the work  --finished looks for Delphi's own ids and phrases left in work for others  --of <file> the work a reply is about  --claims <list> the numbered claims its reader was given  --base <branch> stands for main in `check change`  --staged looks at what git is about to commit  --message <file> the commit's message, for --staged  --hook prints the git hook that runs it  --repo <dir>  --library <dir>  (to check a file or folder named `quote`, pass `./quote`; to check a quote on a web address, run `delphi quote <url> \"<words>\"`)",
@@ -1963,6 +1977,7 @@ pub fn parse_args(argv: &[String]) -> Result<(String, Ctx), String> {
             "--home" => ctx.home = Some(PathBuf::from(value(a)?)),
             "--library" => ctx.library = Some(PathBuf::from(value(a)?)),
             "--release-dir" => ctx.release = Some(PathBuf::from(value(a)?)),
+            "--origin" => ctx.origin = Some(value(a)?),
             "--repo" => ctx.repo = Some(PathBuf::from(value(a)?)),
             "--project" => {
                 ctx.projects.push(value(a)?);
@@ -2066,6 +2081,12 @@ pub fn parse_args(argv: &[String]) -> Result<(String, Ctx), String> {
             "--notes" => ctx.notes = Some(value(a)?),
             "--out" => ctx.out = Some(value(a)?),
             "--text" => ctx.text = true,
+            "--mark-seen" if command.as_deref() == Some("overview") => ctx.args.push("--mark-seen".into()),
+            "--settings" if command.as_deref() == Some("setup") => ctx.args.push("--settings".into()),
+            "--team" | "--remove" if command.as_deref() == Some("share") => {
+                ctx.args.push(a.to_string());
+                ctx.args.push(value(a)?);
+            }
             "--brand" => ctx.brand = Some(value(a)?),
             "--open" => ctx.open = true,
             "--dashboard" => ctx.dashboard = true,
@@ -2089,6 +2110,13 @@ pub fn parse_args(argv: &[String]) -> Result<(String, Ctx), String> {
             "--" => {
                 ctx.args.extend(argv[i + 1..].iter().cloned());
                 break;
+            }
+            "--work" | "--size" | "--kind" | "--headline" if command.as_deref() == Some("summary") => {
+                ctx.args.push(a.to_string());
+                ctx.args.push(value(a)?);
+            }
+            "--wip" | "--planned" | "--remove" | "--major" | "--write" | "--advance-epoch" if command.as_deref() == Some("summary") => {
+                ctx.args.push(a.to_string());
             }
             _ if a.starts_with("--") => return Err(format!("unknown option {}", a)),
             _ if command.is_none() => command = Some(a.to_string()),

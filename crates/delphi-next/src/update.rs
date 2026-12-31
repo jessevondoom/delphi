@@ -1,8 +1,13 @@
-//! `update` and `update --back` (HOST-19): change the installed version from a release folder the person names, or named last time.
-//! It looks nowhere else and uses no network. `setup` changes versions through the same code: [`refuse_older`], [`guard`], [`switch`],
-//! [`tell_new_version`] and [`finish`].
+//! `update` and `update --back` (HOST-19): change the installed version from GitHub Releases over plain HTTPS (the origin repo
+//! recorded at install time in `~/.local/share/delphi/origin`, defaulting to `jessevondoom/delphi`, or overridden with `--repo`),
+//! or from an optional local release folder for offline installs. `setup` changes versions through the same code: [`refuse_older`],
+//! [`guard`], [`switch`], [`tell_new_version`] and [`finish`].
 
 use crate::cli::{fail, Ctx, Outcome};
+use crate::net_fetch::{
+    self, parse_latest, parse_repo_slug, release_base_url, target_triple, verify_sha256, Staging,
+    ARCHIVE_CAP, ARCHIVE_TIMEOUT, DEFAULT_REPO, EXTRACTED_CAP, LATEST_FILE, MANIFEST_CAP, MANIFEST_TIMEOUT,
+};
 use crate::release::{self, Manifest, PROGRAM};
 use crate::setup::{self, done, Host, Line, Places, Screen, Seen, UNTOUCHED};
 use crate::wait;
@@ -15,6 +20,66 @@ use std::time::Duration;
 /// How long a program may take to say its version.
 const START: Duration = Duration::from_secs(10);
 const NOTES: usize = 40;
+
+/// Read an origin file at `path`.
+/// Defaults to `jessevondoom/delphi` only when the file does not exist; fails closed if unreadable or invalid.
+fn read_origin_at(path: &Path, shown: &str) -> Result<(String, bool), String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => parse_repo_slug(text.trim_end_matches(['\r', '\n']))
+            .map(|slug| (slug, true))
+            .map_err(|e| format!("{shown} is invalid ({e})")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((DEFAULT_REPO.to_string(), false)),
+        Err(e) => Err(format!("cannot read {shown}: {e}")),
+    }
+}
+
+/// Read the recorded origin repo (`~/.local/share/delphi/origin`).
+pub(crate) fn read_origin(p: &Places) -> Result<(String, bool), String> {
+    let path = p.origin();
+    read_origin_at(&path, &p.short(&path))
+}
+
+/// Record the origin repo (`<owner>/<repo>\n`) atomically in `~/.local/share/delphi/origin`.
+pub(crate) fn write_origin(p: &Places, slug: &str) -> Result<(), String> {
+    std::fs::create_dir_all(p.programs()).map_err(|e| format!("{}: {e}", p.short(&p.programs())))?;
+    crate::project::atomic_write(&p.origin(), format!("{slug}\n").as_bytes())
+}
+
+/// Manifest-first fetch from GitHub Releases (or a matching HTTPS base): fetches `LATEST.json`, compares
+/// `(version, build)` against the installed release, and downloads the tarball only when needed.
+fn fetch_latest_with(
+    base_url: &str,
+    target: &str,
+    installed_version: &str,
+    installed_build: Option<&str>,
+    staging: &Path,
+    mut fetch: impl FnMut(&str, Duration, usize, &str, &mut dyn FnMut(u64, Option<u64>)) -> Result<Vec<u8>, String>,
+) -> Result<Option<Arrival>, String> {
+    let base = base_url.trim_end_matches('/');
+    let manifest_bytes = {
+        let _step = wait::start("checking GitHub Releases", None).kept(UNTOUCHED);
+        fetch(&format!("{base}/{LATEST_FILE}"), MANIFEST_TIMEOUT, MANIFEST_CAP, LATEST_FILE, &mut |_, _| {})?
+    };
+    let manifest_text = String::from_utf8(manifest_bytes).map_err(|_| format!("{LATEST_FILE} is not valid UTF-8"))?;
+    let latest = parse_latest(&manifest_text)?;
+    let asset = latest.assets.get(target).ok_or_else(|| format!("release {} has no archive for {target}", latest.version))?;
+    if latest.version == installed_version && installed_build == Some(latest.build.as_str()) {
+        return Ok(None);
+    }
+    if compare(&latest.version, installed_version) == Ordering::Less {
+        return Err(format!("the latest published release ({}) is older than installed version {installed_version}", latest.version));
+    }
+    let archive_bytes = {
+        let step = wait::start("downloading the new version", None).kept(UNTOUCHED);
+        fetch(&format!("{base}/{}", asset.file), ARCHIVE_TIMEOUT, ARCHIVE_CAP, &asset.file, &mut |done, total| step.bytes(done, total))?
+    };
+    verify_sha256(&archive_bytes, &asset.sha256, &asset.file)?;
+    {
+        let _step = wait::start("unpacking the new version", None).kept(UNTOUCHED);
+        net_fetch::extract_tar_gz(&archive_bytes, staging, EXTRACTED_CAP, true)?;
+    }
+    find(staging)?.ok_or_else(|| format!("{} did not contain a release folder with {}", asset.file, release::FILE)).map(Some)
+}
 
 /// What installs and updates keep beside `versions/` in the program folder.
 impl Places {
@@ -38,7 +103,11 @@ impl Places {
     fn kept(&self) -> Vec<String> {
         std::fs::read_dir(self.versions()).into_iter().flatten().flatten().filter(|e| e.path().join(release::FILE).is_file()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| n != ".incoming").collect()
     }
-    /// The folder the last release came from: where `update` looks when none is named.
+    /// The GitHub repository (`<owner>/<repo>`) this install came from, when installed from the network.
+    pub(crate) fn origin(&self) -> PathBuf {
+        self.programs().join("origin")
+    }
+    /// The folder the last release came from: kept so `setup --undo` cleans up older installs.
     pub(crate) fn came_from(&self) -> PathBuf {
         self.programs().join("came-from")
     }
@@ -175,14 +244,6 @@ pub(crate) fn tell_new_version(p: &Places, screen: Screen, s: &Seen) {
     }
 }
 
-/// Remember the folder a release came from. The installed copy is no such place.
-pub(crate) fn remember(p: &Places, place: &Path) -> Result<(), String> {
-    if place.canonicalize().is_ok_and(|f| p.programs().canonicalize().is_ok_and(|own| f.starts_with(own))) {
-        return Ok(());
-    }
-    crate::project::atomic_write(&p.came_from(), format!("{}\n", place.display()).as_bytes())
-}
-
 /// The change is complete: keep the version in use and the one before, and nothing older.
 pub(crate) fn finish(p: &Places, screen: Screen) -> Result<(), String> {
     let (now, before) = (p.now(), p.before());
@@ -198,6 +259,7 @@ pub(crate) fn finish(p: &Places, screen: Screen) -> Result<(), String> {
     }
 }
 
+#[derive(Debug)]
 struct Arrival {
     folder: PathBuf,
     manifest: Manifest,
@@ -256,8 +318,8 @@ fn describe(folder: &Path, id: &str) -> String {
 }
 
 pub fn command(ctx: &Ctx) -> Outcome {
-    if ctx.args.len() > 1 || (ctx.back && !ctx.args.is_empty()) {
-        return fail(2, "usage: update [<folder>] [--yes] | update --back [--yes]", "run `delphi update --help`");
+    if ctx.args.len() > 1 || (ctx.back && (!ctx.args.is_empty() || ctx.repo.is_some())) {
+        return fail(2, "usage: update [<folder>] [--repo <owner/repo>] [--yes] | update --back [--yes]", "run `delphi update --help`");
     }
     let p = match Places::new(ctx) {
         Ok(p) => p,
@@ -277,26 +339,85 @@ pub(crate) const UNSIGNED: &str = "It is not signed: you are trusting where it c
 fn forward(ctx: &Ctx, p: &Places, screen: Screen, now: &str, unfinished: &str) -> Outcome {
     let have = format!("you have {}", describe(&p.current(), now));
     let named = ctx.args.first().map(|a| setup::typed(p, a));
-    // An update stopped after its rename is finished from the version in use: the folder may be gone by now.
+    // An update stopped after its rename is finished from the version in use: the folder or network may be gone by now.
     let resume = named.is_none() && unfinished.ends_with(&format!(" {now}"));
-    let place = match &named {
-        None if resume => p.current(),
-        Some(folder) => std::path::absolute(folder).unwrap_or(folder.clone()),
-        None => match std::fs::read_to_string(p.came_from()) {
-            Ok(t) if !t.trim().is_empty() => PathBuf::from(t.trim_end_matches('\n')),
-            _ => return fail(2, format!("setup did not note where this version came from, so there is nowhere to look; {have}"), "run `delphi update <folder>` with the folder of the new version"),
+    let mut _staging: Option<Staging> = None;
+    let mut new_origin: Option<String> = None;
+    let mut origin_changed_from: Option<String> = None;
+    let (new, from_label) = match &named {
+        None if resume => match find(&p.current()) {
+            Ok(Some(a)) => {
+                let label = p.short(&a.folder);
+                (a, label)
+            }
+            Ok(None) => return fail(2, format!("cannot find the version in use to finish updating; {have}"), "run `delphi update <folder>` with the folder of the new version"),
+            Err(e) => return fail(2, format!("cannot read the version in use: {e}; {have}"), "run `delphi update <folder>` with the folder of the new version"),
         },
+        Some(folder) => {
+            if ctx.repo.is_some() {
+                return fail(2, "give either a local <folder> or `--repo <owner/repo>`, not both", "run `delphi update --help`");
+            }
+            let place = std::path::absolute(folder).unwrap_or(folder.clone());
+            let shown = p.short(&place);
+            match find(&place) {
+                Ok(Some(a)) => {
+                    let label = p.short(&a.folder);
+                    (a, label)
+                }
+                Ok(None) => return fail(2, format!("{shown} is not a release folder and holds none; {have}"), "run `delphi update <folder>` with the folder of the new version"),
+                Err(e) => return fail(2, format!("cannot read {shown}: {e}; {have}"), "connect that place, or run `delphi update <folder>` with another one"),
+            }
+        }
+        None => {
+            let repo_slug = match ctx.repo.as_deref() {
+                Some(raw_repo) => {
+                    let Some(raw) = raw_repo.to_str() else {
+                        return fail(2, "invalid repository name", "pass `--repo <owner/repo>`");
+                    };
+                    let slug = match parse_repo_slug(raw) {
+                        Ok(s) => s,
+                        Err(e) => return fail(2, format!("{e}; {have}"), "pass `--repo <owner/repo>` or a local <folder>"),
+                    };
+                    if let Ok((old_slug, true)) = read_origin(p) {
+                        if old_slug != slug {
+                            origin_changed_from = Some(old_slug);
+                        }
+                    }
+                    new_origin = Some(slug.clone());
+                    slug
+                }
+                None => match read_origin(p) {
+                    Ok((slug, _)) => slug,
+                    Err(e) => return fail(2, format!("{e}; {have}"), "pass `delphi update --repo <owner/repo>` to set it, or `delphi update <folder>` offline"),
+                },
+            };
+            let source_label = format!("github.com/{repo_slug}");
+            let target = match target_triple() {
+                Ok(t) => t,
+                Err(e) => return fail(2, format!("{e}; {have}"), "run `delphi update <folder>` with a local release folder"),
+            };
+            let staging = match Staging::new("delphi-update") {
+                Ok(s) => s,
+                Err(e) => return fail(2, format!("{e}; {have}"), "check temporary folder space and try again"),
+            };
+            let installed_build = release::read(&p.current()).ok().map(|m| m.build);
+            let fetched = fetch_latest_with(&release_base_url(&repo_slug), target, version_of(now), installed_build.as_deref(), &staging.0, net_fetch::get_bytes_with_progress);
+            _staging = Some(staging);
+            match fetched {
+                Ok(Some(a)) => (a, format!("{source_label} (over HTTPS)")),
+                Ok(None) => {
+                    return Outcome {
+                        verdict: format!("nothing newer on {source_label}; {have}"),
+                        next: "run `delphi update` later, or `delphi update <folder>` for a local build".into(),
+                        word: Some("noted"),
+                        data: json!({"changed": false, "version": version_of(now), "origin": repo_slug}),
+                        ..Default::default()
+                    };
+                }
+                Err(e) => return fail(2, format!("could not update from {source_label}: {e}; {have}"), "try again when online, or run `delphi update <folder>` with a local release folder"),
+            }
+        }
     };
-    let shown = p.short(&place);
-    let new = match find(&place) {
-        Ok(Some(a)) => a,
-        Ok(None) => return fail(2, format!("{shown} is not a release folder and holds none; {have}"), "run `delphi update <folder>` with the folder of the new version"),
-        Err(e) => return fail(2, format!("cannot read {shown}: {e}; {have}"), "connect that place, or run `delphi update <folder>` with another one"),
-    };
-    let old = named.is_none() && compare(&new.manifest.version, version_of(now)).then_with(|| new.manifest.date.cmp(&release::read(&p.current()).map(|m| m.date).unwrap_or_default())) == Ordering::Less;
-    if named.is_none() && !resume && (new.id == now || old) {
-        return Outcome { verdict: format!("nothing newer in {shown}; {have}"), next: "run `delphi update <folder>` when you are given a new version".into(), word: Some("noted"), data: json!({"changed": false, "version": version_of(now)}), ..Default::default() };
-    }
     if let Err((why, next)) = refuse_older(p, &new.manifest) {
         return fail(2, why, next);
     }
@@ -305,10 +426,9 @@ fn forward(ctx: &Ctx, p: &Places, screen: Screen, now: &str, unfinished: &str) -
         release::verify(&new.folder).map_err(|f| format!("it is damaged: {}", f.join("; "))).and_then(|m| if m == new.manifest { starts(&new.folder.join(PROGRAM), &m).map_err(|e| format!("its program does not start: {e}")) } else { Err("it changed while it was read".into()) })
     };
     if let Err(e) = whole {
-        return fail(2, format!("{} cannot be installed; {e}. {UNTOUCHED}", p.short(&new.folder)), "get that folder again, then run the same command");
+        return fail(2, format!("{from_label} cannot be installed; {e}. {UNTOUCHED}"), "get that release again, then run the same command");
     }
     let same = new.id == now;
-    let place = (!resume).then_some(place.as_path());
     let text = if resume {
         "finish the update that was stopped".to_string()
     } else if same {
@@ -317,14 +437,18 @@ fn forward(ctx: &Ctx, p: &Places, screen: Screen, now: &str, unfinished: &str) -
         "put the new version in use, and keep the one you have now beside it".to_string()
     };
     let head = || {
-        screen.say(format!("Installed:  {}\nNew:        {}\nFrom:       {}\n{UNSIGNED}\n", describe(&p.current(), now), describe(&new.folder, &new.id), p.short(&new.folder)));
+        let switch_note = origin_changed_from
+            .as_deref()
+            .map(|old| format!("Origin:     changing from github.com/{old} to {from_label}\n"))
+            .unwrap_or_default();
+        screen.say(format!("Installed:  {}\nNew:        {}\nFrom:       {from_label}\n{switch_note}{UNSIGNED}\n", describe(&p.current(), now), describe(&new.folder, &new.id)));
         if !same {
             say_changes(screen, &new.folder, version_of(now));
         }
     };
     let what = if same { format!("Delphi {} is in order", new.manifest.version) } else { format!("Delphi is updated from {} to {}", version_of(now), new.manifest.version) };
     let from = (!resume).then_some(new.folder.as_path());
-    change(ctx, p, screen, &Change { now, id: &new.id, manifest: &new.manifest, from, place, how: "to", text: &text, what: &what }, &head)
+    change(ctx, p, screen, &Change { now, id: &new.id, manifest: &new.manifest, from, new_origin: new_origin.as_deref(), how: "to", text: &text, what: &what }, &head)
 }
 
 fn back(ctx: &Ctx, p: &Places, screen: Screen, now: &str, unfinished: &str) -> Outcome {
@@ -345,7 +469,7 @@ fn back(ctx: &Ctx, p: &Places, screen: Screen, now: &str, unfinished: &str) -> O
     let text = if resume { "finish going back, which was stopped" } else { "put that version in use, and keep the one you have now beside it" };
     let head = || screen.say(format!("Installed:  {}\nBack to:    {}\n", describe(&p.current(), now), describe(&folder, &id)));
     let what = if resume { format!("Delphi {} is in use", manifest.version) } else { format!("Delphi is back from {} to {}", version_of(now), manifest.version) };
-    change(ctx, p, screen, &Change { now, id: &id, manifest: &manifest, from: None, place: None, how: "back", text, what: &what }, &head)
+    change(ctx, p, screen, &Change { now, id: &id, manifest: &manifest, from: None, new_origin: None, how: "back", text, what: &what }, &head)
 }
 
 struct Change<'a> {
@@ -353,7 +477,7 @@ struct Change<'a> {
     id: &'a str,
     manifest: &'a Manifest,
     from: Option<&'a Path>,
-    place: Option<&'a Path>,
+    new_origin: Option<&'a str>,
     how: &'a str,
     text: &'a str,
     what: &'a str,
@@ -383,7 +507,7 @@ fn change(ctx: &Ctx, p: &Places, screen: Screen, c: &Change, head: &dyn Fn()) ->
         if !screen.person {
             return Outcome { verdict: "this is only the plan; nothing was changed".into(), next: "run the same command with --yes to do it, or in a terminal to be asked".into(), word: Some("noted"), data: json!({"changed": false}), ..Default::default() };
         }
-        if screen.choose("Go ahead? [y = yes, n = no]", "yn", UNTOUCHED) == 'n' {
+        if screen.choose_default("Go ahead? [y/N]", "yn", Some('n'), UNTOUCHED) == 'n' {
             return Outcome { verdict: "nothing was changed".into(), next: "nothing".into(), word: Some("noted"), ..Default::default() };
         }
         screen.say("");
@@ -396,8 +520,10 @@ fn change(ctx: &Ctx, p: &Places, screen: Screen, c: &Change, head: &dyn Fn()) ->
         return fail(2, e, "run `delphi setup --check` to see that all is well, and tell whoever gave you the new version");
     }
     screen.say(format!("  done     version {} is in use", c.manifest.version));
-    if let Some(Err(e)) = c.place.map(|place| remember(p, place)) {
-        screen.say(format!("  note     the folder it came from could not be noted: {e}"));
+    if let Some(slug) = c.new_origin {
+        if let Err(e) = write_origin(p, slug) {
+            screen.say(format!("  note     could not record origin github.com/{slug}: {e}"));
+        }
     }
     let mut troubles: Vec<(Host, String)> = Vec::new();
     for s in &seen {
@@ -437,7 +563,7 @@ pub(crate) fn open_sessions(hosts: &[Host]) -> String {
         text.push_str("In an open Claude Code session, typing /reload-plugins is enough.\n");
     }
     if hosts.contains(&Host::Antigravity) {
-        text.push_str("For Antigravity, first run: agy server restart   (this ends what its open sessions are doing)\n");
+        text.push_str("For Antigravity, first run: agy server restart   (this ends what its open sessions and any remote-control clients are doing)\n");
     }
     text
 }
@@ -464,6 +590,7 @@ pub fn status_line(ctx: &Ctx) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
 
     #[test]
     fn host_19_versions_compare_by_number_and_a_trial_comes_before_its_release() {
@@ -471,5 +598,62 @@ mod tests {
             assert_eq!((compare(a, b), compare(b, a), compare(a, a)), (Ordering::Less, Ordering::Greater, Ordering::Equal), "{a} {b}");
         }
         assert_eq!(version_of("0.2.0-dev-0123456789ab"), "0.2.0-dev");
+    }
+
+    #[test]
+    fn host_19_origin_defaults_when_absent_and_fails_closed_when_corrupt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("origin");
+        assert_eq!(read_origin_at(&path, "origin").unwrap(), (DEFAULT_REPO.to_string(), false));
+        crate::project::atomic_write(&path, b"alice/delphi-fork\n").unwrap();
+        assert_eq!(read_origin_at(&path, "origin").unwrap(), ("alice/delphi-fork".to_string(), true));
+        std::fs::write(&path, "not-a-valid-slug\n").unwrap();
+        assert!(read_origin_at(&path, "origin").is_err());
+    }
+
+    #[test]
+    fn host_19_manifest_first_skips_tarball_when_current_and_verifies_hash_when_newer() {
+        let manifest_json = format!(r#"{{"version":"0.8.0","build":"abc123","date":"2026-12-30","assets":{{"aarch64-apple-darwin":{{"file":"delphi.tar.gz","sha256":"{}"}}}}}}"#, "0".repeat(64));
+        let hits = RefCell::new(Vec::new());
+        let staging = tempfile::tempdir().unwrap();
+        let res = fetch_latest_with("https://example.test/rel", "aarch64-apple-darwin", "0.8.0", Some("abc123"), staging.path(), |url, _, _, _, _| {
+            hits.borrow_mut().push(url.to_string());
+            Ok(manifest_json.as_bytes().to_vec())
+        })
+        .unwrap();
+        assert!(res.is_none());
+        assert_eq!(hits.borrow().as_slice(), ["https://example.test/rel/LATEST.json"]);
+
+        let bad = fetch_latest_with("https://example.test/rel", "aarch64-apple-darwin", "0.7.0", Some("old"), staging.path(), |url, _, _, _, _| {
+            if url.ends_with(LATEST_FILE) {
+                Ok(manifest_json.as_bytes().to_vec())
+            } else {
+                Ok(b"corrupt".to_vec())
+            }
+        });
+        assert!(bad.unwrap_err().contains("checksum mismatch"));
+    }
+
+    #[test]
+    fn host_19_release_copy_replaces_directory_at_file_path_and_sets_mode_before_rename() {
+        let from = tempfile::tempdir().unwrap();
+        let to = tempfile::tempdir().unwrap();
+        std::fs::write(from.path().join("delphi"), b"#!/bin/sh\necho ok\n").unwrap();
+        std::fs::write(from.path().join("note.txt"), b"hello").unwrap();
+        release::write(from.path(), "0.9.0", "new111", "2026-12-30").unwrap();
+        let manifest = release::verify(from.path()).unwrap();
+        // Put a conflicting directory where note.txt should go.
+        std::fs::create_dir_all(to.path().join("note.txt/sub")).unwrap();
+        release::copy(from.path(), to.path(), &manifest).unwrap();
+        assert!(to.path().join("note.txt").is_file());
+        assert!(!to.path().join(".arriving").exists());
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(to.path().join("delphi")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0o111);
+        // Strip execute bit on matching-hash binary; repair must restore 0o755.
+        std::fs::set_permissions(to.path().join("delphi"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        release::copy(from.path(), to.path(), &manifest).unwrap();
+        let mode_after = std::fs::metadata(to.path().join("delphi")).unwrap().permissions().mode();
+        assert_eq!(mode_after & 0o755, 0o755);
     }
 }

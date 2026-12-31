@@ -256,24 +256,27 @@ fn rev_1_5_text_that_looks_like_a_page_stays_text() {
     for f in [&page, &w.reviews().join("index.html")] {
         let html = std::fs::read_to_string(f).unwrap();
         assert!(!html.contains("alert(1)</script>") && !html.contains("<!-- /*DATA"), "{}", f.display());
+        // Allow only the inline data:image/svg+xml favicon `<link>` (zero network requests); refuse all other `<link`, `@import`, and non-fragment `url(`.
+        let allowed_favicon = r#"<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3CclipPath id='t'%3E%3Ccircle cx='18' cy='12' r='9.5'/%3E%3C/clipPath%3E%3CclipPath id='b'%3E%3Ccircle cx='12.5' cy='22' r='9.5'/%3E%3C/clipPath%3E%3C/defs%3E%3Ccircle cx='18' cy='12' r='9.5' fill='%2300AEEF'/%3E%3Ccircle cx='12.5' cy='22' r='9.5' fill='%23EC008C'/%3E%3Ccircle cx='23.5' cy='22' r='9.5' fill='%23FFF200'/%3E%3Cg clip-path='url(%23t)'%3E%3Ccircle cx='12.5' cy='22' r='9.5' fill='%235B3EFF'/%3E%3Ccircle cx='23.5' cy='22' r='9.5' fill='%2300C853'/%3E%3C/g%3E%3Cg clip-path='url(%23b)'%3E%3Ccircle cx='23.5' cy='22' r='9.5' fill='%23FF5C1A'/%3E%3C/g%3E%3Cg clip-path='url(%23t)'%3E%3Cg clip-path='url(%23b)'%3E%3Ccircle cx='23.5' cy='22' r='9.5' fill='%236D28D9'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">"#;
+        let checked_html = html.replace(allowed_favicon, "");
         for loads in ["<link", "@import"] {
-            assert!(!html.contains(loads), "{} holds {loads}", f.display());
+            assert!(!checked_html.contains(loads), "{} holds {loads}", f.display());
         }
         // Allow only the dashboard template's validated `data:` <img> URI; refuse any other `src=`.
         let allowed_img_src = r#"<img src="${esc(img.data_uri)}" alt="${alt}">"#;
         let allowed_img_guard = r#"/^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(img.data_uri)"#;
         let is_index = f.file_name().and_then(|n| n.to_str()) == Some("index.html");
-        let mut src_rest = html.as_str();
+        let mut src_rest = checked_html.as_str();
         while let Some(i) = src_rest.find("src=") {
             let allowed = is_index
                 && src_rest[..i].ends_with("<img ")
                 && src_rest[i..].starts_with(&allowed_img_src[5..])
-                && html.contains(allowed_img_guard);
+                && checked_html.contains(allowed_img_guard);
             let snippet: String = src_rest[i..].chars().take(60).collect();
             assert!(allowed, "{} holds unexpected src= near {snippet:?}", f.display());
             src_rest = &src_rest[i + 4..];
         }
-        let mut rest = html.as_str();
+        let mut rest = checked_html.as_str();
         while let Some(i) = rest.find("url(") {
             rest = &rest[i + 4..];
             let end = rest.find(')').unwrap_or_else(|| panic!("{} has unclosed url(", f.display()));
