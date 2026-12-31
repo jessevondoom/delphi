@@ -405,9 +405,17 @@ fn write_project_file(folder: &Path, pf: &ProjectFile) -> Result<(), String> {
     let toml_list = |items: &[String]| format!("[{}]", items.iter().map(|s| toml_string(s)).collect::<Vec<_>>().join(", "));
     let organisation = pf.organisation.as_ref().map(|o| format!("organisation = {}\n", toml_string(o))).unwrap_or_default();
     let index_note = pf.index_note.map(|v| format!("index_note = {v}\n")).unwrap_or_default();
-    let share_teams = (!pf.share_teams.is_empty()).then(|| format!("share_teams = {}\n", toml_list(&pf.share_teams))).unwrap_or_default();
+    let share_teams = if !pf.share_teams.is_empty() {
+        format!("share_teams = {}\n", toml_list(&pf.share_teams))
+    } else {
+        String::new()
+    };
     let share_mode = pf.share_mode.as_ref().map(|m| format!("share_mode = {}\n", toml_string(m))).unwrap_or_default();
-    let share_docs = (!pf.share_docs.is_empty()).then(|| format!("share_docs = {}\n", toml_list(&pf.share_docs))).unwrap_or_default();
+    let share_docs = if !pf.share_docs.is_empty() {
+        format!("share_docs = {}\n", toml_list(&pf.share_docs))
+    } else {
+        String::new()
+    };
     let text = format!(
         "id = {}\nname = {}\nseparate = {}\n{organisation}{index_note}{share_teams}{share_mode}{share_docs}",
         toml_string(&pf.id),

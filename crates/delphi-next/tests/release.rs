@@ -101,7 +101,17 @@ fn installed() -> (tempfile::TempDir, PathBuf, PathBuf) {
 
 fn run(program: &Path, args: &[&str]) -> (String, String, Option<i32>) {
     let home = tempfile::tempdir().unwrap();
-    let out = Command::new(program).args(args).current_dir(home.path()).env("HOME", home.path()).env("DELPHI_NEXT_HOME", home.path()).output().unwrap();
+    let mut attempt = 0;
+    let out = loop {
+        match Command::new(program).args(args).current_dir(home.path()).env("HOME", home.path()).env("DELPHI_NEXT_HOME", home.path()).output() {
+            Ok(o) => break o,
+            Err(e) if e.raw_os_error() == Some(26) && attempt < 10 => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => panic!("failed to run {}: {e}", program.display()),
+        }
+    };
     (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap(), out.status.code())
 }
 
