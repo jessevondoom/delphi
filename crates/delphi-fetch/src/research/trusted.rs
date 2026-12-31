@@ -149,7 +149,8 @@ pub struct TrustedList {
 
 /// Is `host` covered by the entry `pat` (`example.org` covers itself and its subdomains; `*.gov` covers any host ending `.gov`)?
 fn covers(pat: &str, host: &str) -> bool {
-    let (pat, host) = (pat.trim().to_ascii_lowercase(), host.to_ascii_lowercase());
+    let pat = pat.trim().trim_end_matches('.').to_ascii_lowercase();
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
     match pat.strip_prefix("*.") {
         Some(rest) => host.ends_with(&format!(".{}", rest)),
         None => host == pat || host.ends_with(&format!(".{}", pat)),

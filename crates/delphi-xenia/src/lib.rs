@@ -114,7 +114,8 @@ pub fn is_utc_timestamp(s: &str) -> bool {
     if !(0..4).chain(5..7).chain(8..10).chain(11..13).chain(14..16).chain(17..19).all(digit) {
         return false;
     }
-    (1..=12).contains(&num(5, 2)) && (1..=31).contains(&num(8, 2)) && num(11, 2) < 24 && num(14, 2) < 60 && num(17, 2) < 60
+    let (year, month, day) = (num(0, 4) as i64, num(5, 2) as i64, num(8, 2) as i64);
+    (1..=12).contains(&month) && (1..=time::days_in_month(year, month)).contains(&day) && num(11, 2) < 24 && num(14, 2) < 60 && num(17, 2) < 60
 }
 
 #[cfg(test)]
@@ -140,5 +141,9 @@ mod tests {
         assert!(!is_utc_timestamp("2026-10-24T24:00:03Z"));
         assert!(!is_utc_timestamp("2026-10-24T09:00:03z"));
         assert!(!is_utc_timestamp("+026-10-24T09:00:03Z"));
+        assert!(!is_utc_timestamp("2026-02-29T00:00:00Z"));
+        assert!(!is_utc_timestamp("2026-02-31T00:00:00Z"));
+        assert!(!is_utc_timestamp("2026-04-31T00:00:00Z"));
+        assert!(is_utc_timestamp("2028-02-29T00:00:00Z"));
     }
 }

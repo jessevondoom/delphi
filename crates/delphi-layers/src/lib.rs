@@ -278,6 +278,17 @@ pub struct Loaded {
 }
 
 impl Loaded {
+    /// The source label of a full extension name (`<source>:<rest>`), matching the longest known
+    /// `Source::label` prefix so multi-team labels like `team:<id>` are not cut at the first `:`.
+    fn source_of<'a>(&'a self, name: &'a str) -> &'a str {
+        self.sources
+            .iter()
+            .map(|s| s.label.as_str())
+            .filter(|label| name == *label || name.strip_prefix(*label).is_some_and(|rest| rest.starts_with(':')))
+            .max_by_key(|label| label.len())
+            .unwrap_or_else(|| name.split(':').next().unwrap_or_default())
+    }
+
     /// What was meant for this role and is not used: a file that was refused, or a whole level that was set aside, each with the reason.
     /// What the operator switched off is not among them.
     pub fn missing(&self, role: &str) -> Vec<(String, String)> {
@@ -293,10 +304,10 @@ impl Loaded {
         let mut refused: Vec<&Refused> = self.refused.iter().collect();
         refused.sort_by_key(|r| (r.layer.is_some(), std::cmp::Reverse(r.layer)));
         for r in refused {
-            let source = r.name.split(':').next().unwrap_or_default();
+            let source = self.source_of(&r.name);
             let gone = r.layer.is_some_and(|l| self.set_aside(l, source));
             let meant = r.layer.is_none() || r.roles.iter().any(|x| x == role || x == "*");
-            if meant && here(r.layer, source) && !gone && !self.pins.is_off(&r.name) {
+            if meant && here(r.layer, source) && !gone && !self.pins.is_off(&r.name) && !self.pins.is_off(source) {
                 out.push((r.name.clone(), r.reason.clone()));
             }
         }
@@ -344,7 +355,7 @@ impl Loaded {
                 if path != skill_rel && path != dir_rel {
                     return false;
                 }
-                let source = r.name.split(':').next().unwrap_or_default();
+                let source = self.source_of(&r.name);
                 let reaches = layer != Layer::Org || self.applying.as_deref() == Some(source);
                 reaches && !self.set_aside(layer, source) && !self.pins.is_off(&r.name) && !self.pins.is_off(source)
             })
@@ -684,7 +695,7 @@ fn named(kind: Kind, name: &str, l: &Loaded) -> Result<Item, String> {
     if let Some(r) = l.refused.iter().find(|r| r.name == name) {
         return Err(format!("`{}` is refused: {}", name, r.reason));
     }
-    let source = name.split(':').next().unwrap_or_default();
+    let source = l.source_of(name);
     if let Some(Status::Skipped(why)) = l.sources.iter().find(|s| s.label == source).map(|s| &s.status) {
         return Err(format!("`{}` is not used now: {}", source, why));
     }
@@ -768,4 +779,54 @@ pub fn search(words: &[&str], stack: &Stack) -> Vec<Hit> {
 /// The library root's pins path, for a caller that wants to show it.
 pub fn pins_path(library: &Path) -> PathBuf {
     library.join(PINS_FILE)
+}
+
+#[cfg(test)]
+mod multi_team_source_tests {
+    use super::*;
+
+    #[test]
+    fn multi_team_label_prefixes_are_matched_in_missing_and_named() {
+        let mut l = Loaded::default();
+        l.sources.push(Source {
+            layer: Layer::Team,
+            label: "team:alpha".into(),
+            detail: "alpha at /tmp/alpha".into(),
+            dir: PathBuf::from("/tmp/alpha"),
+            signer: None,
+            hash: None,
+            status: Status::Skipped("snapshot expired".into()),
+        });
+        l.sources.push(Source {
+            layer: Layer::Team,
+            label: "team:beta".into(),
+            detail: "beta at /tmp/beta".into(),
+            dir: PathBuf::from("/tmp/beta"),
+            signer: Some("did:key:z1".into()),
+            hash: None,
+            status: Status::Served,
+        });
+        l.pins.off.push("team:beta".into());
+        l.refused.push(Refused {
+            layer: Some(Layer::Team),
+            name: "team:alpha:bad-skill".into(),
+            rel: "skills/bad-skill/SKILL.md".into(),
+            reason: "bad frontmatter".into(),
+            roles: vec!["builder".into()],
+        });
+        l.refused.push(Refused {
+            layer: Some(Layer::Team),
+            name: "team:beta:muted-skill".into(),
+            rel: "skills/muted-skill/SKILL.md".into(),
+            reason: "should be hidden because team:beta is off".into(),
+            roles: vec!["builder".into()],
+        });
+        assert_eq!(l.source_of("team:alpha:bad-skill"), "team:alpha");
+        assert_eq!(l.source_of("team:beta:muted-skill"), "team:beta");
+        assert!(l.set_aside(Layer::Team, "team:alpha"));
+        let missing = l.missing("builder");
+        assert_eq!(missing, vec![("team:alpha".to_string(), "snapshot expired".to_string())]);
+        let err = named(Kind::Skill, "team:alpha:missing", &l).unwrap_err();
+        assert!(err.contains("`team:alpha` is not used now: snapshot expired"), "{err}");
+    }
 }

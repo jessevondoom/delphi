@@ -8,6 +8,7 @@ use std::collections::HashSet;
 
 pub const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 pub const MAX_CHUNKS: u64 = 100_000;
+pub const MAX_DIM: usize = 65_536;
 /// More than this share of a cache's keys unreachable from the bundle's own text means it was built from other text.
 const UNREACHABLE_ERROR: f64 = 0.01;
 const MAGIC: &[u8; 8] = b"DLPHVEC1";
@@ -28,20 +29,36 @@ pub fn read_header(bytes: &[u8]) -> Result<Header, String> {
         return Err("not a DLPHVEC1 file".into());
     }
     let n = u64::from_le_bytes(bytes[8..16].try_into().unwrap()) as usize;
-    let head: Value = serde_json::from_slice(bytes.get(16..16usize.saturating_add(n)).ok_or("truncated header")?).map_err(|e| format!("header is not JSON: {}", e))?;
+    let body_at = 16usize.checked_add(n).ok_or("truncated header")?;
+    let head: Value = serde_json::from_slice(bytes.get(16..body_at).ok_or("truncated header")?).map_err(|e| format!("header is not JSON: {}", e))?;
     let text = |k: &str| head[k].as_str().map(String::from).ok_or_else(|| format!("header lacks {}", k));
-    Ok(Header { model_id: text("model_id")?, format: text("format")?, dim: head["dim"].as_u64().ok_or("header lacks dim")? as usize, count: head["count"].as_u64().ok_or("header lacks count")? as usize, body_at: 16 + n })
+    let dim = usize::try_from(head["dim"].as_u64().ok_or("header lacks dim")?).map_err(|_| "header dim is out of range")?;
+    if dim == 0 || dim > MAX_DIM {
+        return Err(format!("header dim {} is outside 1..={}", dim, MAX_DIM));
+    }
+    let count = usize::try_from(head["count"].as_u64().ok_or("header lacks count")?).map_err(|_| "header count is out of range")?;
+    Ok(Header { model_id: text("model_id")?, format: text("format")?, dim, count, body_at })
 }
 
 /// Every entry key of a cache, walking the length-prefixed windows without keeping the vectors.
 pub fn read_keys(bytes: &[u8], h: &Header) -> Result<Vec<[u8; 32]>, String> {
-    let mut rest = &bytes[h.body_at..];
+    if h.dim == 0 || h.dim > MAX_DIM {
+        return Err(format!("invalid dim {} (must be in 1..={})", h.dim, MAX_DIM));
+    }
+    if h.count as u64 > MAX_CHUNKS {
+        return Err(format!("entry count {} exceeds cap {}", h.count, MAX_CHUNKS));
+    }
+    let mut rest = bytes.get(h.body_at..).ok_or("truncated")?;
     let mut keys = Vec::with_capacity(h.count);
     for _ in 0..h.count {
         if rest.len() < 33 {
             return Err("truncated".into());
         }
-        let need = 33 + rest[32] as usize * h.dim * 4;
+        let need = (rest[32] as usize)
+            .checked_mul(h.dim)
+            .and_then(|n| n.checked_mul(4))
+            .and_then(|n| n.checked_add(33))
+            .ok_or("entry size overflow")?;
         if rest.len() < need {
             return Err("truncated".into());
         }
@@ -151,5 +168,39 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pack_header(json: &str) -> Vec<u8> {
+        let mut out = Vec::from(MAGIC.as_slice());
+        out.extend_from_slice(&(json.len() as u64).to_le_bytes());
+        out.extend_from_slice(json.as_bytes());
+        out
+    }
+
+    #[test]
+    fn read_header_rejects_zero_and_oversized_dim() {
+        let zero = pack_header(r#"{"model_id":"m","format":"f","dim":0,"count":0}"#);
+        assert!(read_header(&zero).unwrap_err().contains("dim"));
+        let huge = pack_header(&format!(r#"{{"model_id":"m","format":"f","dim":{},"count":0}}"#, MAX_DIM + 1));
+        assert!(read_header(&huge).unwrap_err().contains("dim"));
+        let ok = pack_header(r#"{"model_id":"m","format":"f","dim":8,"count":0}"#);
+        assert_eq!(read_header(&ok).unwrap().dim, 8);
+    }
+
+    #[test]
+    fn read_keys_rejects_overflow_and_excess_count() {
+        let mut bytes = vec![0u8; 40];
+        bytes[32] = 255;
+        let overflow = Header { model_id: "m".into(), format: "f".into(), dim: usize::MAX / 2, count: 1, body_at: 0 };
+        assert!(read_keys(&bytes, &overflow).is_err());
+        let too_many = Header { model_id: "m".into(), format: "f".into(), dim: 4, count: (MAX_CHUNKS as usize) + 1, body_at: 0 };
+        assert!(read_keys(&bytes, &too_many).unwrap_err().contains("exceeds cap"));
+        let bad_body = Header { model_id: "m".into(), format: "f".into(), dim: 4, count: 1, body_at: 999 };
+        assert!(read_keys(&bytes, &bad_body).is_err());
     }
 }

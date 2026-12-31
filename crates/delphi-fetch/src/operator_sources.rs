@@ -321,27 +321,35 @@ pub fn rejects(home: &Path, host: &str) -> bool {
         }
 }
 
+const BAD_URL: &str = "URL host could not be parsed";
+
 /// Why a Delphi-run tool's fetch of `url` must not go out (`specs/098` §20.11 F2), or `None`: its host or a parent the operator
-/// rejected, or a list that does not parse or cannot be read (every fetch is refused: Delphi's own paths keep OD-7; the host's hook
-/// reads [`host_fetch_refusal_reason`] instead). A URL with no host Delphi can read passes unless the list is broken.
+/// rejected, a list that does not parse or cannot be read (every fetch is refused: Delphi's own paths keep OD-7; the host's hook
+/// reads [`host_fetch_refusal_reason`] instead), or an `http(s)` URL whose host cannot be parsed (fail closed).
 pub fn url_refusal(home: &Path, url: &str) -> Option<&'static str> {
     match fetch_host(url) {
         Some(h) => fetch_refusal(home, &h),
-        None => matches!(standing(home), Standing::Broken { .. }).then_some(UNREADABLE),
+        None if matches!(standing(home), Standing::Broken { .. }) => Some(UNREADABLE),
+        None if is_http_like(url) => Some(BAD_URL),
+        None => None,
     }
 }
 
-/// The host a host tool's fetch of `url` reaches, read as a browser reads it: an `http` or `https` scheme in any case, the authority
-/// up to the first `/`, `\\`, `?` or `#`, any `user:password@` dropped, then the same shape rules as triage (IDNA, no port).
+fn is_http_like(url: &str) -> bool {
+    let cleaned: String = url.trim().chars().filter(|c| !matches!(c, '\t' | '\r' | '\n')).take(10).collect();
+    let lower = cleaned.to_ascii_lowercase();
+    lower.starts_with("http:") || lower.starts_with("https:")
+}
+
+/// The host a host tool's fetch of `url` reaches, parsed with WHATWG rules (`reqwest::Url::parse`, which strips `\t`, `\r`, `\n`,
+/// handles `\` as `/`, drops `user:password@`, and normalizes case/IDNA).
 fn fetch_host(url: &str) -> Option<String> {
-    let u = url.trim();
-    let (scheme, rest) = u.split_once("://")?;
-    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
         return None;
     }
-    let authority = rest.split(['/', '\\', '?', '#']).next()?;
-    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    crate::hosts::host_of(&format!("https://{host}/"))
+    let host = parsed.host_str()?;
+    crate::hosts::host_of(&format!("https://{host}/")).or_else(|| Some(canonical(host)))
 }
 
 /// The usual reason for a rejected host: the entry of `hosts` that covers `h` and how to reverse it.
@@ -351,11 +359,14 @@ fn rejected_reason(hosts: &[String], h: &str) -> String {
 }
 
 /// The reason a Delphi-run tool is told when [`url_refusal`] refuses `url`: the rejected entry that covers it and how to reverse it,
-/// or the broken list.
+/// an unparseable `http(s)` host, or the broken list.
 pub fn url_refusal_reason(home: &Path, url: &str) -> Option<String> {
     let why = url_refusal(home, url)?;
     if why == UNREADABLE {
         return Some("denied by Delphi: the operator's source list does not parse, so every web fetch is denied until it is fixed".into());
+    }
+    if why == BAD_URL {
+        return Some("denied by Delphi: the URL's host could not be parsed".into());
     }
     let h = fetch_host(url)?;
     Some(rejected_reason(&blocked_hosts(home).unwrap_or_default(), &h))
@@ -757,6 +768,15 @@ mod tests {
         assert_eq!(url_refusal_reason(home.path(), "https://www.a.example/").as_deref(), Some("denied by Delphi: the operator rejected this host; `delphi sources unblock a.example` reverses it"));
         for u in ["HTTPS://a.example/", "https://user:pw@a.example/", "https://x.example@www.a.example/", "https://a.example\\@b.example/"] {
             assert_eq!(url_refusal(home.path(), u), Some(REJECTED), "{u}");
+        }
+        // WHATWG strips \t, \r, \n inside URLs; these must still resolve to a.example and be refused.
+        for u in ["https://a.\texample/x", "https://a.e\rx\nample/x", "https://\ta.example/"] {
+            assert_eq!(url_refusal(home.path(), u), Some(REJECTED), "{u}");
+        }
+        // Unparseable http(s) URLs fail closed even while the list is valid.
+        for u in ["https://[invalid]/", "https://bad host/", "http://"] {
+            assert_eq!(url_refusal(home.path(), u), Some(BAD_URL), "{u}");
+            assert!(url_refusal_reason(home.path(), u).unwrap().contains("could not be parsed"), "{u}");
         }
         for u in ["https://aa.example/", "https://a.example.org/", "https://a.example@b.example/", "https://b.example/?a.example", "not a url", ""] {
             assert_eq!(url_refusal(home.path(), u), None, "{u}");

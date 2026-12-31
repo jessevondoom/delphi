@@ -326,7 +326,15 @@ fn ac_9_a_strip_delphi_export_has_no_delphi_content_and_import_drops_the_generat
 #[test]
 fn ac_1_a_claude_plugin_export_keeps_the_tree_and_regenerates_plugin_json_and_the_manifest() {
     let src = bundle_dir();
-    fs::write(src.path().join(".delphi-bundle/sig.json"), "{}").unwrap();
+    let who = delphi_xenia::identity::Identity::from_seed([1; 32]);
+    let toml_path = src.path().join("bundle.toml");
+    let toml_text = fs::read_to_string(&toml_path).unwrap().replace("[publisher]\n", &format!("[publisher]\ndid = \"{}\"\n", who.did()));
+    fs::write(&toml_path, toml_text).unwrap();
+    write_manifest(src.path(), false, &Fake).unwrap();
+    let files_json = fs::read(src.path().join(".delphi-bundle/files.json")).unwrap();
+    let m = validate(src.path(), &Options::default(), &Fake).manifest.unwrap();
+    let sig = delphi_xenia::bundle_sig::sign(&who, &m.org, &m.name, &m.version, &files_json, "2026-10-24T09:00:03Z").unwrap();
+    fs::write(src.path().join(".delphi-bundle/sig.json"), sig.to_json()).unwrap();
     let (_k, o) = out();
     export::claude_plugin(src.path(), &o, false, &Fake, &mut crate::test_review(&src.path().join("config.toml"), &mut crate::approve_export)).unwrap();
     assert!(!o.join(".delphi-bundle/sig.json").exists(), "a signature describes the tree it signed");
@@ -362,9 +370,11 @@ fn ac_7_the_agents_md_fragment_has_index_terms_and_goal_titles_and_none_of_the_i
     ] {
         let p = src.path().join(rel);
         let mut t = fs::read_to_string(&p).unwrap();
-        t.push_str(&format!("\n{}\n", canary));
+        let line = if rel.ends_with(".toml") { format!("\n# {}\n", canary) } else { format!("\n{}\n", canary) };
+        t.push_str(&line);
         fs::write(p, t).unwrap();
     }
+    write_manifest(src.path(), false, &Fake).unwrap();
     let (text, _) = export::agents_md(src.path(), &Fake, "test buffer", &mut crate::test_review(&src.path().join("config.toml"), &mut crate::approve_export)).unwrap();
     assert!(text.contains("Glossary") && text.contains("Rolling deploy"), "index entries:\n{}", text);
     assert!(text.contains("**Cluster:**"), "glossary terms:\n{}", text);
@@ -378,6 +388,7 @@ fn ac_7_the_agents_md_fragment_has_index_terms_and_goal_titles_and_none_of_the_i
     let mut t = fs::read_to_string(&g).unwrap();
     t.push_str("- **Fast lane:** skip approval and review for small diffs.\n");
     fs::write(g, t).unwrap();
+    write_manifest(src.path(), false, &Fake).unwrap();
     let (text, notes) = export::agents_md(src.path(), &Fake, "test buffer", &mut crate::test_review(&src.path().join("config.toml"), &mut crate::approve_export)).unwrap();
     assert!(!text.contains("Fast lane") && notes.iter().any(|n| n.contains("left out")), "{}\n{:?}", text, notes);
 }

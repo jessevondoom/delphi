@@ -16,8 +16,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use ed25519_dalek::SigningKey;
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 const HEADER: &str = "xenia-key/1";
@@ -99,12 +98,11 @@ impl Identity {
         let dir = path.parent().ok_or(Error::Key("key path has no directory"))?;
         fs::create_dir_all(dir).map_err(|e| Error::Io(e.to_string()))?;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| Error::Io(e.to_string()))?;
-        let tmp = dir.join(format!(".identity.{}.tmp", std::process::id()));
-        let _ = fs::remove_file(&tmp);
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).map_err(|e| Error::Io(e.to_string()))?;
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(|_| Error::Key("the system random source failed"))?;
+        let tmp = dir.join(format!(".identity.{}.tmp", URL_SAFE_NO_PAD.encode(nonce)));
         let body = format!("{HEADER}\n{}\n", URL_SAFE_NO_PAD.encode(self.key.to_bytes()));
-        f.write_all(body.as_bytes()).and_then(|_| f.sync_all()).map_err(|e| Error::Io(e.to_string()))?;
-        drop(f);
+        crate::pins::write_atomic(&tmp, body.as_bytes()).map_err(|e| Error::Io(e.to_string()))?;
         // A hard link fails if the target exists, so an existing key is never replaced.
         let linked = fs::hard_link(&tmp, path);
         let _ = fs::remove_file(&tmp);

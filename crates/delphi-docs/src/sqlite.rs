@@ -27,8 +27,8 @@ fn open(bytes: &[u8]) -> Result<Connection, DocError> {
     let bad = |e: rusqlite::Error| DocError(format!("not a readable SQLite database ({})", e));
     let mut conn = Connection::open_in_memory().map_err(bad)?;
     conn.deserialize_read_exact("main", Cursor::new(bytes), bytes.len(), true).map_err(bad)?;
-    let _ = conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true);
-    let _ = conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false);
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true).map_err(bad)?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false).map_err(bad)?;
     conn.execute_batch("PRAGMA query_only = ON;").map_err(bad)?;
     // the first read is where a damaged header shows up
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())).map_err(bad)?;
@@ -137,7 +137,8 @@ pub fn extract(bytes: &[u8], req: &Request, limits: &Limits) -> Result<Extract, 
     if let Some(q) = &req.query {
         let (table, n, more) = run_query(&conn, q)?;
         let mut text = format!("SQLite query · {} row{}{}\n{}", n, if n == 1 { "" } else { "s" }, if more { format!(" shown (first {}; add LIMIT/OFFSET for more)", MAX_ROWS) } else { String::new() }, table);
-        if text.len() > limits.max_output {
+        let output_cut = text.len() > limits.max_output;
+        if output_cut {
             let mut c = limits.max_output;
             while !text.is_char_boundary(c) {
                 c -= 1;
@@ -145,7 +146,7 @@ pub fn extract(bytes: &[u8], req: &Request, limits: &Limits) -> Result<Extract, 
             text.truncate(c);
         }
         let loss = if more { vec![format!("more than {} rows matched; only the first {} are shown", MAX_ROWS, MAX_ROWS)] } else { vec![] };
-        return Ok(Extract { format: Format::Sqlite, text, unit: Unit::Line, total_units: Some(n), truncated: more, loss, supported: true });
+        return Ok(Extract { format: Format::Sqlite, text, unit: Unit::Line, total_units: Some(n), truncated: more || output_cut, loss, supported: true });
     }
     // the schema view
     let _watch = Watchdog::start(&conn);

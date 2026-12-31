@@ -41,6 +41,8 @@ pub struct Registries {
     pub limit: Duration,
     /// How long to leave a registry alone that says "too many", before it is asked that once more.
     pub again: Duration,
+    /// True only for `Registries::stand_in()` test doubles on localhost.
+    pub stand_in: bool,
 }
 
 impl Default for Registries {
@@ -57,6 +59,7 @@ impl Default for Registries {
             crossref: one("Crossref", "https://api.crossref.org", 500),
             limit: Duration::from_secs(20),
             again: Duration::from_secs(5),
+            stand_in: false,
         }
     }
 }
@@ -65,7 +68,7 @@ impl Registries {
     /// All three at one address, with no pause: for a stand-in.
     pub fn stand_in(base: &str) -> Registries {
         let one = |name| Registry { name, base: base.into(), pause: Duration::ZERO };
-        Registries { arxiv: one("arXiv"), pubmed: one("PubMed"), crossref: one("Crossref"), limit: Duration::from_secs(5), again: Duration::ZERO }
+        Registries { arxiv: one("arXiv"), pubmed: one("PubMed"), crossref: one("Crossref"), limit: Duration::from_secs(5), again: Duration::ZERO, stand_in: true }
     }
 
     fn of(&self, id: &Id) -> &Registry {
@@ -530,7 +533,7 @@ const KEPT: &str = "What was learned until then is in the records of the library
 
 /// Ask about every paper, and write what is learned of each as soon as its registries have been asked. What could not be written.
 fn ask<'a>(papers: &mut [Paper], registries: &'a Registries, list: &'a List, lib: Option<&Library>) -> Result<Vec<String>, String> {
-    let http = HttpTransport::named(CLIENT)?;
+    let http = HttpTransport::named(CLIENT)?.allow_private(registries.stand_in).respect_proxy(true);
     let line = |registry: &'a Registry| Line { http: &http, list, purpose: list.registry(registry.name, &registry.base), registry, limit: registries.limit, again: registries.again, last: None, failures: 0, closed: None, moved: None, sent: false };
     let mut asking = Asking { arxiv: line(&registries.arxiv), pubmed: line(&registries.pubmed), crossref: line(&registries.crossref), answers: vec![] };
     let mut order: Vec<usize> = (0..papers.len()).collect();

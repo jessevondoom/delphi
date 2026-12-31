@@ -20,13 +20,16 @@ impl Origin {
 /// GUARD-4. Only a readable file named by its plain relative path, spelled as on disk, can be more than `external`: `Sources/x.md` or
 /// `pages/../sources/x.md` would otherwise slip past the folder test.
 pub fn origin(root: &std::path::Path, rel: &str) -> Origin {
-    let rel = rel.trim_start_matches("./");
-    if std::path::Path::new(rel).is_absolute() {
+    let rel = rel.strip_prefix("./").unwrap_or(rel);
+    if std::path::Path::new(rel).is_absolute() || rel.is_empty() {
+        return Origin::External;
+    }
+    let parts: Vec<&str> = rel.split('/').collect();
+    if parts.iter().any(|p| p.is_empty() || *p == "." || *p == ".." || p.contains('\\')) {
         return Origin::External;
     }
     let named_as_on_disk = root.canonicalize().is_ok_and(|root| root.join(rel).canonicalize().is_ok_and(|real| real == root.join(rel)));
     let path = root.join(rel);
-    let parts: Vec<&str> = rel.split('/').collect();
     let folder = match parts.as_slice() {
         [top, _, kind, ..] if top.eq_ignore_ascii_case("projects") => *kind,
         [top, ..] => *top,
@@ -101,6 +104,13 @@ mod tests {
             "projects/unfiled/Pages/plan.md",
             "projects/unfiled/pages/../pages/plan.md",
             ".//projects/unfiled/sources/tide.md",
+            "projects//unfiled/sources/tide.md",
+            "projects/./unfiled/sources/tide.md",
+            "projects/unfiled/./sources/tide.md",
+            "projects/unfiled/sources//tide.md",
+            "projects\\unfiled\\sources\\tide.md",
+            "projects/unfiled/pages//plan.md",
+            "projects/./unfiled/pages/plan.md",
         ] {
             assert_eq!(origin(t.path(), rel), Origin::External, "{rel}");
         }
