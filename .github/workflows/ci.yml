@@ -11,7 +11,46 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.detect.outputs.full }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: detect
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="origin/${{ github.base_ref }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          FILES="$(git diff --name-only "$BASE"...HEAD)"
+          if [ -z "$FILES" ]; then
+            echo "full=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          FULL=false
+          while IFS= read -r f; do
+            case "$f" in
+              docs/*) ;;
+              spec/*|roles/*|skills/*|plugins/*|dashboard/*|charter/*) FULL=true; break ;;
+              *.md) ;;
+              *) FULL=true; break ;;
+            esac
+          done <<< "$FILES"
+          echo "full=$FULL" >> "$GITHUB_OUTPUT"
+          echo "Changed files (full CI=$FULL):"
+          echo "$FILES"
   gate:
+    needs: [changes]
+    if: needs.changes.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -29,10 +68,20 @@ jobs:
         env:
           CARGO_BUILD_JOBS: 4
   ci-gate:
-    needs: [gate]
+    needs: [changes, gate]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "$RESULT" = success
+      - run: |
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            exit 1
+          fi
+          if [ "$FULL" = "false" ]; then
+            echo "Docs/markdown-only change; full CI skipped."
+            exit 0
+          fi
+          test "$GATE_RESULT" = "success"
         env:
-          RESULT: ${{ needs.gate.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          FULL: ${{ needs.changes.outputs.full }}
+          GATE_RESULT: ${{ needs.gate.result }}
