@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 36" width="180" height="36" role="img" aria-label="Delphi">
+  <defs>
+    <clipPath id="dtc"><circle cx="18" cy="12" r="9.5"/></clipPath>
+    <clipPath id="dtm"><circle cx="12.5" cy="22" r="9.5"/></clipPath>
+  </defs>
+  <circle cx="18" cy="12" r="9.5" fill="#00AEEF"/>
+  <circle cx="12.5" cy="22" r="9.5" fill="#EC008C"/>
+  <circle cx="23.5" cy="22" r="9.5" fill="#FFF200"/>
+  <g clip-path="url(#dtc)">
+    <circle cx="12.5" cy="22" r="9.5" fill="#5B3EFF"/>
+    <circle cx="23.5" cy="22" r="9.5" fill="#00C853"/>
+  </g>
+  <g clip-path="url(#dtm)">
+    <circle cx="23.5" cy="22" r="9.5" fill="#FF5C1A"/>
+  </g>
+  <g clip-path="url(#dtc)">
+    <g clip-path="url(#dtm)">
+      <circle cx="23.5" cy="22" r="9.5" fill="#6D28D9"/>
+    </g>
+  </g>
+  <text x="44" y="23.5" fill="#5C6370" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600" letter-spacing="4.5">DELPHI</text>
+</svg>
