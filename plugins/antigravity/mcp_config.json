@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "delphi": {
+    "tools": {
       "command": "/bin/sh",
       "args": ["mcp-launcher.sh"]
     }

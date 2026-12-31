@@ -131,16 +131,32 @@ pub fn copy(from: &Path, to: &Path, manifest: &Manifest) -> Result<(), String> {
     for rel in manifest.files.keys().map(String::as_str).chain([FILE]) {
         let (source, target) = (from.join(rel), to.join(rel));
         if manifest.files.get(rel).is_some_and(|hash| std::fs::read(&target).is_ok_and(|b| sha256_hex(&b) == *hash)) {
+            if rel == PROGRAM {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).map_err(|e| at(&target, e))?;
+            }
             continue;
         }
         let tmp = to.join(".arriving");
-        std::fs::copy(&source, &tmp).map_err(|e| at(&source, e))?;
-        std::fs::create_dir_all(target.parent().unwrap_or(to)).map_err(|e| at(&target, e))?;
-        std::fs::rename(&tmp, &target).map_err(|e| at(&target, e))?;
+        let copy_one = || -> Result<(), String> {
+            std::fs::copy(&source, &tmp).map_err(|e| at(&source, e))?;
+            if rel == PROGRAM {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| at(&tmp, e))?;
+            }
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| at(parent, e))?;
+            }
+            if target.is_dir() {
+                std::fs::remove_dir_all(&target).map_err(|e| at(&target, e))?;
+            }
+            std::fs::rename(&tmp, &target).map_err(|e| at(&target, e))
+        };
+        if let Err(e) = copy_one() {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
     }
-    use std::os::unix::fs::PermissionsExt;
-    let program = to.join(PROGRAM);
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).map_err(|e| at(&program, e))?;
     match verify(to) {
         Ok(copied) if copied == *manifest => Ok(()),
         Ok(_) => Err("the folder changed while it was copied".into()),

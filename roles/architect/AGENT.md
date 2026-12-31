@@ -5,7 +5,7 @@ role: "Architect: Designs Systems, Programmes, Organisations & Specs"
 default_access_scope:
   read: ["*"]
   write: []
-  execute: ["delphi check", "delphi library search"]
+  execute: ["delphi check", "delphi library search", "delphi spec show"]
 ---
 
 # Architect

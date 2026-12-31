@@ -155,8 +155,17 @@ impl Screen {
     }
     /// One of `keys`, by first letter; an ended input is the last of them, which is always "no".
     pub(crate) fn choose(self, question: &str, keys: &str, kept: &str) -> char {
+        self.choose_default(question, keys, None, kept)
+    }
+    /// One of `keys`, with an optional Enter default; EOF always returns the last key (safe "no").
+    pub(crate) fn choose_default(self, question: &str, keys: &str, default: Option<char>, kept: &str) -> char {
         loop {
             let Some(answer) = self.ask(question, kept) else { return keys.chars().last().unwrap_or('n') };
+            if answer.is_empty() {
+                if let Some(d) = default {
+                    return d;
+                }
+            }
             match answer.to_lowercase().chars().next().filter(|c| keys.contains(*c)) {
                 Some(c) => return c,
                 None => self.say(format!("Please type one of these letters, then press Enter: {}", keys.chars().map(String::from).collect::<Vec<_>>().join(", "))),
@@ -473,8 +482,15 @@ pub(crate) fn stopped_outcome() -> Outcome {
 }
 
 pub fn command(ctx: &Ctx) -> Outcome {
+    if ctx.args.len() == 1 && ctx.args[0] == "--settings" {
+        let p = match Places::new(ctx) {
+            Ok(p) => p,
+            Err(e) => return fail(2, e, "open a new terminal window and try again"),
+        };
+        return settings_wizard(&p, Screen::new(ctx));
+    }
     if !ctx.args.is_empty() || (ctx.check && ctx.undo) {
-        return fail(2, "usage: setup [--library <folder>] [--host <name>] [--yes] | setup --check | setup --undo [--yes]", "run `delphi setup --help`");
+        return fail(2, "usage: setup [--library <folder>] [--host <name>] [--yes] | setup --check | setup --settings | setup --undo [--yes]", "run `delphi setup --help`");
     }
     let only = match ctx.host.as_deref().map(|h| Host::parse(h).ok_or(h)) {
         None => None,
@@ -492,6 +508,105 @@ pub fn command(ctx: &Ctx) -> Outcome {
         undo(ctx, &p, screen)
     } else {
         install(ctx, &p, screen, only)
+    }
+}
+
+/// Interactive models & carriers settings wizard (`setup --settings`).
+/// Explicitly omits `theme` (keeps `greek` default per D-121). Never stores API keys in `config.toml`.
+fn settings_wizard(p: &Places, screen: Screen) -> Outcome {
+    let claude_cli = on_path("claude").is_some();
+    let copilot_cli = on_path("copilot").is_some();
+    let agy_cli = on_path("agy").is_some();
+    let has_anthropic_key = std::env::var_os("ANTHROPIC_API_KEY").is_some_and(|v| !v.is_empty());
+    let has_gemini_key = std::env::var_os("GEMINI_API_KEY").is_some_and(|v| !v.is_empty());
+
+    let mut summary = String::new();
+    summary.push_str(&format!("Config file: {}\n", p.short(&p.config)));
+    summary.push_str("Detected CLIs:\n");
+    summary.push_str(&format!("  claude:  {}\n", if claude_cli { "found" } else { "not found" }));
+    summary.push_str(&format!("  copilot: {}\n", if copilot_cli { "found" } else { "not found" }));
+    summary.push_str(&format!("  agy:     {}\n", if agy_cli { "found" } else { "not found" }));
+    summary.push_str("Detected API key env vars (values are never read into config.toml):\n");
+    summary.push_str(&format!("  ANTHROPIC_API_KEY: {}\n", if has_anthropic_key { "set" } else { "unset" }));
+    summary.push_str(&format!("  GEMINI_API_KEY:    {}\n", if has_gemini_key { "set" } else { "unset" }));
+
+    let mut table: toml::Table = match std::fs::read_to_string(&p.config) {
+        Ok(text) => match text.parse() {
+            Ok(t) => t,
+            Err(e) => return fail(2, format!("cannot parse {}: {}", p.short(&p.config), e.message()), "fix config.toml before running `delphi setup --settings`"),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+        Err(e) => return fail(2, format!("cannot read {}: {e}", p.short(&p.config)), "fix config.toml permissions before running `delphi setup --settings`"),
+    };
+    let cur_family = table.get("author_family").and_then(toml::Value::as_str).unwrap_or("(unset)").to_string();
+    summary.push_str(&format!("Current author_family: {cur_family}\n"));
+
+    if !screen.person {
+        summary.push_str("\nRun `delphi setup --settings` at an interactive terminal to update author_family and carriers.\n");
+        return Outcome {
+            code: 0,
+            verdict: "settings summary shown (non-interactive)".into(),
+            text: summary,
+            next: "run `delphi setup --settings` in a terminal to edit settings".into(),
+            data: json!({
+                "claude_cli": claude_cli,
+                "copilot_cli": copilot_cli,
+                "agy_cli": agy_cli,
+                "anthropic_key_set": has_anthropic_key,
+                "gemini_key_set": has_gemini_key,
+                "author_family": cur_family,
+            }),
+            ..Default::default()
+        };
+    }
+
+    screen.say(&summary);
+    let default_family = if cur_family != "(unset)" {
+        cur_family.as_str()
+    } else if agy_cli {
+        "gemini"
+    } else {
+        "claude"
+    };
+    let chosen_family = screen
+        .ask(&format!("Author model family? (e.g. claude, gemini; Enter keeps `{default_family}`):"), UNTOUCHED)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| default_family.to_string());
+    if !chosen_family.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return fail(2, format!("invalid author_family `{chosen_family}`"), "use letters, digits, `-`, or `_`");
+    }
+    table.insert("author_family".into(), toml::Value::String(chosen_family.clone()));
+
+    let mut carriers = table.get("carriers").and_then(toml::Value::as_table).cloned().unwrap_or_default();
+    if has_anthropic_key {
+        let pick = screen.choose_default("Configure `claude = \"anthropic-api\"` (reads ANTHROPIC_API_KEY from env)? [Y/n]", "yn", Some('y'), UNTOUCHED);
+        if pick == 'y' {
+            carriers.insert("claude".into(), toml::Value::String("anthropic-api".into()));
+        }
+    }
+    if has_gemini_key {
+        let pick = screen.choose_default("Configure `gemini = \"gemini-api\"` (reads GEMINI_API_KEY from env)? [Y/n]", "yn", Some('y'), UNTOUCHED);
+        if pick == 'y' {
+            carriers.insert("gemini".into(), toml::Value::String("gemini-api".into()));
+        }
+    }
+    if !carriers.is_empty() {
+        table.insert("carriers".into(), toml::Value::Table(carriers));
+    }
+    let rendered = toml::to_string_pretty(&table).map_err(|e| e.to_string()).unwrap_or_default();
+    if rendered.is_empty() {
+        return fail(1, "could not serialize config.toml", "check config.toml manually");
+    }
+    if let Err(e) = crate::project::atomic_write(&p.config, rendered.as_bytes()) {
+        return fail(1, e, "check config directory permissions");
+    }
+    Outcome {
+        code: 0,
+        verdict: format!("updated author_family to `{chosen_family}` in {}", p.short(&p.config)),
+        text: format!("Saved {}\nauthor_family = \"{chosen_family}\"\n(theme stays on the default `greek` per D-121.)\n", p.short(&p.config)),
+        next: "run `delphi status` to verify settings".into(),
+        data: json!({"author_family": chosen_family, "config": p.config.display().to_string()}),
+        ..Default::default()
     }
 }
 
@@ -605,10 +720,17 @@ fn install(ctx: &Ctx, p: &Places, screen: Screen, only: Option<Host>) -> Outcome
     if let Some(h) = only.filter(|_| seen.is_empty()) {
         return fail(2, format!("{} was not found: there is no command `{}`. {UNTOUCHED}", h.name(), h.program()), format!("install {}, then run setup again", h.name()));
     }
+    let origin = match ctx.origin.as_deref() {
+        Some(raw) => match crate::net_fetch::parse_repo_slug(raw) {
+            Ok(slug) => Some(slug),
+            Err(e) => return fail(2, format!("{e}. {UNTOUCHED}"), "pass `--origin <owner/repo>` or omit it for a local install"),
+        },
+        None => None,
+    };
     let mut left_out: Vec<Host> = Vec::new();
     screen.say(format!("Delphi setup, version {}. Nothing changes until you say yes.\n", manifest.version));
     loop {
-        plan(p, screen, &shelf, &seen, &left_out, &id, &from);
+        plan(p, screen, &shelf, &seen, &left_out, &id, &from, origin.as_deref());
         if ctx.yes {
             break;
         }
@@ -627,7 +749,7 @@ fn install(ctx: &Ctx, p: &Places, screen: Screen, only: Option<Host>) -> Outcome
         Ok(g) => g,
         Err(e) => return fail(2, e, "wait until it has finished, then run setup again"),
     };
-    if let Err(e) = place(p, screen, &from, &id, &manifest, &shelf) {
+    if let Err(e) = place(p, screen, &from, &id, &manifest, &shelf, origin.as_deref()) {
         return fail(2, format!("setup stopped: {e}. Claude Code, Copilot CLI and Antigravity were told nothing in this run"), "correct that, then run setup again; it goes on from here");
     }
     let mut troubles: Vec<(Host, String)> = Vec::new();
@@ -650,7 +772,7 @@ fn install(ctx: &Ctx, p: &Places, screen: Screen, only: Option<Host>) -> Outcome
         }
     }
 
-    if let Err(e) = update::remember(p, &from).and_then(|()| update::finish(p, screen)) {
+    if let Err(e) = update::finish(p, screen) {
         return fail(2, format!("setup stopped: {e}"), "correct that, then run setup again; it goes on from here");
     }
 
@@ -665,6 +787,7 @@ fn install(ctx: &Ctx, p: &Places, screen: Screen, only: Option<Host>) -> Outcome
     screen.say(std::mem::take(&mut out.text).trim_end());
     if screen.person {
         old_library(p, screen, &shelf.root);
+        permissions_step(p, screen, &hosts);
     }
     // As after `update`: with another version in use, the sessions that are open need a word.
     if now.is_some_and(|n| n != id) {
@@ -673,9 +796,13 @@ fn install(ctx: &Ctx, p: &Places, screen: Screen, only: Option<Host>) -> Outcome
     out
 }
 
-fn plan(p: &Places, screen: Screen, shelf: &Shelf, seen: &[Seen], left_out: &[Host], id: &str, from: &Path) {
+#[allow(clippy::too_many_arguments)]
+fn plan(p: &Places, screen: Screen, shelf: &Shelf, seen: &[Seen], left_out: &[Host], id: &str, from: &Path, origin: Option<&str>) {
     let found: Vec<String> = seen.iter().map(|s| format!("{} {}", s.host.name(), s.version).trim().to_string()).collect();
     screen.say(format!("Found:    {}", if found.is_empty() { "none of Claude Code, Copilot CLI and Antigravity".into() } else { found.join(", ") }));
+    if let Some(repo) = origin {
+        screen.say(format!("Origin:   github.com/{repo}"));
+    }
     let note = match (shelf.kept, shelf.root.exists()) {
         (true, true) => "the one you have; it is kept as it is",
         (true, false) => "named in your settings, but the folder is not there now; setup does not make it",
@@ -740,9 +867,13 @@ fn change(p: &Places, screen: Screen, shelf: &mut Shelf, seen: &[Seen], left_out
 }
 
 /// Everything on our side: the program, its links, the library and the settings.
-fn place(p: &Places, screen: Screen, from: &Path, id: &str, manifest: &Manifest, shelf: &Shelf) -> Result<(), String> {
+fn place(p: &Places, screen: Screen, from: &Path, id: &str, manifest: &Manifest, shelf: &Shelf, origin: Option<&str>) -> Result<(), String> {
     let io = |path: &Path, e: std::io::Error| format!("{}: {e}", p.short(path));
     update::switch(p, id, Some(from), manifest, "to")?;
+    if let Some(repo) = origin {
+        update::write_origin(p, repo)?;
+        screen.say(format!("  done     origin recorded as github.com/{repo}"));
+    }
     screen.say(format!("  done     the program is in {}", p.short(&p.programs())));
     let bin = p.command();
     std::fs::create_dir_all(bin.parent().unwrap_or(&p.home)).map_err(|e| io(&bin, e))?;
@@ -1036,7 +1167,7 @@ fn remove_program(p: &Places, ours: bool) -> Result<Vec<PathBuf>, String> {
             gone(&entry.path(), std::fs::remove_dir_all(entry.path()))?;
         }
     }
-    for file in [p.record(), p.came_from(), p.unfinished(), p.lock_file()] {
+    for file in [p.record(), p.origin(), p.came_from(), p.unfinished(), p.lock_file()] {
         gone(&file, std::fs::remove_file(&file))?;
     }
     if ours {
@@ -1050,4 +1181,221 @@ fn remove_program(p: &Places, ours: bool) -> Result<Vec<PathBuf>, String> {
         }
     }
     Ok(stays)
+}
+
+// ── Optional safe read-only host permissions (HOST-12, D-101, D-112, D-113) ──
+
+/// Single declarative allowlist of strictly read-only MCP tools (server key `"tools"`, D-112)
+/// and read-only CLI subcommands. Never includes `delphi *`, `bundle tool`, `bundle add`,
+/// `setup`, `update`, `ask`, `capture`, `share`, `import`, or any write command.
+const READ_ONLY_MCP_TOOLS: &[&str] = &["library_search", "check"];
+const READ_ONLY_CLI_SUBCOMMANDS: &[&str] = &[
+    "status",
+    "library search",
+    "library read",
+    "library map",
+    "library made",
+    "library relied-on",
+    "library health",
+    "decision list",
+    "open list",
+    "role",
+    "skill list",
+    "skill find",
+    "skill show",
+    "settings show",
+    "check",
+    "spec show",
+    "help",
+];
+
+fn host_rules(host: Host) -> Vec<String> {
+    match host {
+        Host::Claude => READ_ONLY_MCP_TOOLS
+            .iter()
+            .map(|t| format!("mcp__plugin_delphi_tools__{t}"))
+            .chain(READ_ONLY_CLI_SUBCOMMANDS.iter().map(|c| format!("Bash(delphi {c} *)")))
+            .collect(),
+        Host::Antigravity => READ_ONLY_MCP_TOOLS
+            .iter()
+            .map(|t| format!("mcp(delphi_tools/{t})"))
+            .collect(),
+        Host::Copilot => READ_ONLY_CLI_SUBCOMMANDS
+            .iter()
+            .map(|c| format!("--allow-tool 'shell(delphi {c}:*)'"))
+            .collect(),
+    }
+}
+
+fn host_settings_path(p: &Places, host: Host) -> Option<PathBuf> {
+    match host {
+        Host::Claude => Some(p.home.join(".claude/settings.json")),
+        Host::Antigravity => Some(p.home.join(".gemini/antigravity-cli/settings.json")),
+        Host::Copilot => None,
+    }
+}
+
+fn print_pasteable_rules(p: &Places, screen: Screen, hosts: &[Host]) {
+    screen.say("\nSafe read-only allowlist (never includes `delphi *` or `bundle tool`):");
+    for &h in hosts {
+        let rules = host_rules(h);
+        match host_settings_path(p, h) {
+            Some(path) => screen.say(format!("\n  {} ({}):", h.name(), p.short(&path))),
+            None => screen.say(format!("\n  {} (pass via --allow-tool or interactive 'don't ask again'):", h.name())),
+        }
+        for r in rules {
+            screen.say(format!("    {r}"));
+        }
+    }
+    screen.say("");
+}
+
+/// Fail-closed JSON merge for `permissions.allow`. Returns `Ok(None)` when already present,
+/// or `Ok(Some((added_rules, new_json_text)))`. Refuses symlinks, non-object roots, invalid JSON,
+/// or non-array `permissions.allow`.
+fn merge_allow_rules(path: &Path, rules: &[String]) -> Result<Option<(Vec<String>, String)>, String> {
+    let mut root: serde_json::Map<String, Value> = match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Ok(m) if m.file_type().is_symlink() => return Err(format!("{} is a symlink; refusing to modify", path.display())),
+        Ok(_) => {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            match serde_json::from_str::<Value>(&text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))? {
+                Value::Object(map) => map,
+                _ => return Err(format!("{} root must be a JSON object", path.display())),
+            }
+        }
+        Err(e) => return Err(format!("cannot inspect {}: {e}", path.display())),
+    };
+    let perms = root.entry("permissions").or_insert_with(|| json!({}));
+    let perms_obj = perms.as_object_mut().ok_or_else(|| format!("{}: `permissions` must be an object", path.display()))?;
+    let allow = perms_obj.entry("allow").or_insert_with(|| json!([]));
+    let allow_arr = allow.as_array_mut().ok_or_else(|| format!("{}: `permissions.allow` must be an array", path.display()))?;
+    if allow_arr.iter().any(|v| !v.is_string()) {
+        return Err(format!("{}: `permissions.allow` contains a non-string entry", path.display()));
+    }
+    let mut added = Vec::new();
+    for rule in rules {
+        if !allow_arr.iter().any(|v| v.as_str() == Some(rule.as_str())) {
+            allow_arr.push(Value::String(rule.clone()));
+            added.push(rule.clone());
+        }
+    }
+    if added.is_empty() {
+        return Ok(None);
+    }
+    let rendered = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())? + "\n";
+    Ok(Some((added, rendered)))
+}
+
+fn permissions_step(p: &Places, screen: Screen, hosts: &[Host]) {
+    if hosts.is_empty() {
+        return;
+    }
+    screen.say("\nOptional: allow Delphi's read-only tools without prompting every time?");
+    screen.say("  Covers ONLY read-only lookup and check tools (`library_search`, `check`,");
+    screen.say("  `status`, `library search/read/...`, `decision list`, `open list`, `role`,");
+    screen.say("  `skill list/find/show`, `settings show`, `spec show`, `help`).");
+    screen.say("  Never allows `delphi *`, `bundle tool`, `bundle add`, `setup`, `update`, `ask`, or `capture`.\n");
+    screen.say("  [1] Print pasteable rules for my host(s)   (default — touches no host files)");
+    screen.say("  [2] Apply to detected host settings JSON   (backup copy, atomic merge)");
+    screen.say("  [3] Skip");
+    match screen.choose_default("\nChoice [1/2/3] (Enter = 1):", "123", Some('1'), "Host settings were not changed.") {
+        '1' => print_pasteable_rules(p, screen, hosts),
+        '2' => {
+            for &h in hosts {
+                let Some(path) = host_settings_path(p, h) else {
+                    screen.say(format!("  note     {}: automatic merge is not configured for this host; printing rules instead.", h.name()));
+                    print_pasteable_rules(p, screen, &[h]);
+                    continue;
+                };
+                let rules = host_rules(h);
+                match merge_allow_rules(&path, &rules) {
+                    Ok(None) => screen.say(format!("  ok       {}: read-only rules already present", h.name())),
+                    Ok(Some((added, rendered))) => {
+                        screen.say(format!("\n  {} ({}):", h.name(), p.short(&path)));
+                        for r in &added {
+                            screen.say(format!("    + {r}"));
+                        }
+                        if screen.choose_default("  Apply these rules? [y/N]", "yn", Some('n'), "Host settings were not changed.") == 'y' {
+                            let res = (|| -> Result<(), String> {
+                                if let Some(parent) = path.parent() {
+                                    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+                                }
+                                if path.exists() {
+                                    let bak = path.with_file_name("settings.json.delphi.bak");
+                                    std::fs::copy(&path, &bak).map_err(|e| format!("backup {}: {e}", bak.display()))?;
+                                }
+                                crate::project::atomic_write(&path, rendered.as_bytes())
+                            })();
+                            match res {
+                                Ok(()) => screen.say(format!("  done     {}: updated (backup: settings.json.delphi.bak)", h.name())),
+                                Err(e) => {
+                                    screen.say(format!("  FAILED   {}: {e}; printing rules instead.", h.name()));
+                                    print_pasteable_rules(p, screen, &[h]);
+                                }
+                            }
+                        } else {
+                            screen.say(format!("  skipped  {}", h.name()));
+                        }
+                    }
+                    Err(e) => {
+                        screen.say(format!("  note     {}: {e}; printing rules instead.", h.name()));
+                        print_pasteable_rules(p, screen, &[h]);
+                    }
+                }
+            }
+        }
+        _ => screen.say("  skipped  you can re-run `delphi setup` any time."),
+    }
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+
+    #[test]
+    fn host_12_allowlist_forbids_broad_and_mutating_commands_and_uses_tools_key() {
+        for forbidden in ["delphi *", "bundle tool", "bundle add", "bundle remove", "bundle make", "setup", "update", "ask", "capture", "share", "import", "decision save", "finding save", "open add", "message"] {
+            assert!(!READ_ONLY_CLI_SUBCOMMANDS.contains(&forbidden), "forbidden CLI command in allowlist: {forbidden}");
+        }
+        let cc = host_rules(Host::Claude);
+        assert!(cc.iter().any(|r| r == "mcp__plugin_delphi_tools__library_search"));
+        assert!(!cc.iter().any(|r| r.contains("delphi_delphi")));
+        let agy = host_rules(Host::Antigravity);
+        assert!(agy.iter().any(|r| r == "mcp(delphi_tools/library_search)"));
+        assert!(!agy.iter().any(|r| r.contains("delphi_delphi")));
+    }
+
+    #[test]
+    fn host_12_merge_allow_rules_preserves_keys_is_idempotent_and_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{"model":"keep-me","permissions":{"allow":["existing"]}}"#).unwrap();
+        let rules = vec!["mcp(delphi_tools/library_search)".to_string(), "mcp(delphi_tools/check)".to_string()];
+        let (added, rendered) = merge_allow_rules(&path, &rules).unwrap().unwrap();
+        assert_eq!(added.len(), 2);
+        assert!(rendered.contains("keep-me") && rendered.contains("existing"));
+        std::fs::write(&path, &rendered).unwrap();
+        assert!(merge_allow_rules(&path, &rules).unwrap().is_none());
+
+        // Corrupt JSON fails closed.
+        let bad = dir.path().join("bad.json");
+        std::fs::write(&bad, "{ not json").unwrap();
+        assert!(merge_allow_rules(&bad, &rules).is_err());
+
+        // Non-object root fails closed.
+        let arr = dir.path().join("arr.json");
+        std::fs::write(&arr, "[]").unwrap();
+        assert!(merge_allow_rules(&arr, &rules).is_err());
+
+        // Non-array permissions.allow fails closed.
+        let wrong = dir.path().join("wrong.json");
+        std::fs::write(&wrong, r#"{"permissions":{"allow":"oops"}}"#).unwrap();
+        assert!(merge_allow_rules(&wrong, &rules).is_err());
+
+        // Symlink fails closed.
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(merge_allow_rules(&link, &rules).is_err());
+    }
 }

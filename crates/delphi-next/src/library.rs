@@ -408,8 +408,8 @@ impl Library {
     pub(crate) fn all_files(&self) -> Vec<String> {
         let mut excluded = vec![self.root.join(delphi_layers::BUNDLES_DIR), self.root.join(delphi_layers::DEFAULT_USER_DIR)];
         if let Ok(pins) = delphi_layers::Pins::load(&self.root) {
-            excluded.extend(pins.user_dir);
-            excluded.extend(pins.team.map(|t| t.dir));
+            excluded.extend(pins.user_dir.clone());
+            excluded.extend(pins.all_teams().into_iter().map(|t| t.dir.clone()));
         }
         let excluded: Vec<_> = excluded.iter().filter_map(|p| p.canonicalize().ok()).collect();
         let mut out = Vec::new();

@@ -82,6 +82,14 @@ const ROWS: &[Row] = &[
     ("spec review", &["spec", "review", "--dashboard"], 0, "ok", "reviews/index.html", "dashboard"),
     ("spec compile", &["spec", "compile", "--release-dir", "{t}/release"], 0, "ok", "rules: 1", "rules"),
     ("spec show", &["spec", "show", "GOV-9"], 0, "ok", "**GOV-9 (", "text"),
+    ("summary show", &["summary", "show"], 0, "ok", "status board for work-", "board"),
+    ("summary headline", &["summary", "headline", "First headline"], 0, "ok", "headline updated: First headline", ""),
+    ("summary slice", &["summary", "slice", "--wip", "--work", "One slice", "--size", "S", "--host", "local", "--status", "active"], 0, "ok", "updated slice `One slice`", ""),
+    ("summary digest", &["summary", "digest", "Checked one item"], 0, "ok", "added normal digest entry", ""),
+    ("summary checkpoint", &["summary", "checkpoint", "--headline", "Milestone"], 0, "ok", "checkpoint saved:", "id"),
+    ("summary prune", &["summary", "prune"], 0, "ok", "pruned status board", ""),
+    ("summary site-check", &["summary", "site-check", "--path", "{t}/no-site.html"], 2, "error", "no-site.html", ""),
+    ("overview", &["overview"], 0, "ok", "overview:", "page"),
     ("lines", &["lines"], 0, "noted", "delphi-next", "crates"),
     ("mcp", &["mcp"], 2, "error", "a host starts this server", ""),
 ];
@@ -117,6 +125,7 @@ const SUCCESS_ELSEWHERE: &[(&str, &str)] = &[
     ("share publish", "share_5_share_7_publish_requires_a_terminal_preview_guards_then_signs_and_pushes"),
     ("share pull", "share_1_share_2_share_3_share_4_share_8_pull_pins_and_verifies_a_git_team_without_touching_personal_files"),
     ("share verify", "share_12_start_creates_first_snapshot_and_a_second_library_joins_pulls_and_verifies"),
+    ("summary site-check", "none"),
     ("mcp", "host_2_host_6_the_mcp_server_lists_four_tools_and_calls_the_plain_commands"),
 ];
 
@@ -316,7 +325,7 @@ fn arch_8_the_settings_file_has_only_the_keys_the_rules_name() {
     for (file, text) in &sources {
         let text = text.split("#[cfg(test)]").next().unwrap();
         for body in text.split("\nfn ").flat_map(|p| p.split("\npub fn ")).flat_map(|p| p.split("\npub(crate) fn ")) {
-            let settings = ["config_path(", "p.config", "config: &Path", "fn settings"].iter().any(|w| body.contains(w)) || body.starts_with("settings(path");
+            let settings = ["config_path(", "p.config", "config: &Path", "fn settings"].iter().any(|w| body.contains(w)) || body.starts_with("settings(path") || body.starts_with("settings_with_env(path");
             if !settings || !body.contains("toml::Table") {
                 continue;
             }

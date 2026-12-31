@@ -7,6 +7,7 @@
 //! fails closed: no org or team content is served (see `lib.rs`).
 
 use crate::team::TEAM_LABEL;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const PINS_FILE: &str = ".local/layers.toml";
@@ -25,6 +26,8 @@ pub struct BundlePin {
     pub hash: String,
     /// One person's findings, not an organisation's bundle (SHARE-13): it applies to no project.
     pub package: bool,
+    /// Optional HTTPS URL this bundle was fetched from when added via `bundle add <https-url>`.
+    pub source: Option<String>,
 }
 
 /// The joined team repository: its id, where it sits, and the roster pinned at the join (SHARE-1).
@@ -72,10 +75,13 @@ pub struct ToolPin {
 pub struct Pins {
     pub bundles: Vec<BundlePin>,
     pub tools: Vec<ToolPin>,
+    /// Legacy single-team pin (`[team]`). Mutually exclusive with `teams` (`[teams.<id>]`, SHARE-14).
     pub team: Option<TeamPin>,
+    /// Multi-team pins keyed by `<team-id>` (`[teams.<id>]`, SHARE-14).
+    pub teams: BTreeMap<String, TeamPin>,
     /// The user layer's directory; `<library>/.local/user` when unset.
     pub user_dir: Option<PathBuf>,
-    /// Extensions switched off: a bundle's name (`acme-platform`), `team`, `user`, or one full name (`acme-platform:migration-plan`,
+    /// Extensions switched off: a bundle's name (`acme-platform`), `team`, `team:<id>`, `user`, or one full name (`acme-platform:migration-plan`,
     /// `team:deploy`). The team's id stands for `team` too, as it did before 0.8 ([`Pins::off_by`]).
     pub off: Vec<String>,
 }
@@ -108,6 +114,41 @@ fn place(library: &Path, p: &str) -> PathBuf {
 }
 
 impl Pins {
+    /// Every joined team pin, whether stored under legacy `[team]` or multi-team `[teams.<id>]` (SHARE-14).
+    pub fn all_teams(&self) -> Vec<&TeamPin> {
+        if !self.teams.is_empty() {
+            self.teams.values().collect()
+        } else {
+            self.team.iter().collect()
+        }
+    }
+
+    /// Look up a joined team pin by its `<team-id>` (SHARE-14).
+    pub fn team_by_id(&self, id: &str) -> Option<&TeamPin> {
+        if let Some(pin) = self.teams.get(id) {
+            return Some(pin);
+        }
+        self.team.as_ref().filter(|t| t.id == id)
+    }
+
+    /// Store or update a team pin. When no team or only the same team is pinned, keeps legacy `[team]` form;
+    /// once a second distinct team is joined, promotes both into `[teams.<id>]` (SHARE-14).
+    pub fn set_team(&mut self, pin: TeamPin) {
+        if !self.teams.is_empty() {
+            self.teams.insert(pin.id.clone(), pin);
+            self.team = None;
+            return;
+        }
+        match self.team.take() {
+            None => self.team = Some(pin),
+            Some(existing) if existing.id == pin.id => self.team = Some(pin),
+            Some(existing) => {
+                self.teams.insert(existing.id.clone(), existing);
+                self.teams.insert(pin.id.clone(), pin);
+            }
+        }
+    }
+
     /// The team's id when an `off` entry naming it can still mean the team without clashing with a reserved word or an installed bundle
     /// (LAYER-4). Before 0.8 no team could have such a name, so every existing `off` list keeps working.
     fn legacy_team_id(&self) -> Option<&str> {
@@ -176,7 +217,10 @@ impl Pins {
     pub fn parse(text: &str, library: &Path) -> Result<Pins, String> {
         let root: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("{} does not parse: {}", PINS_FILE, e.message()))?;
         // `allow_agents` and `waive_effect` do nothing any more. A file that still has them stays readable; the next write leaves them out.
-        only(&root, &["off", "waive_effect", "allow_agents", "bundle", "tool", "team", "user"], PINS_FILE)?;
+        only(&root, &["off", "waive_effect", "allow_agents", "bundle", "tool", "team", "teams", "user"], PINS_FILE)?;
+        if root.contains_key("team") && root.contains_key("teams") {
+            return Err(format!("{PINS_FILE}: `[team]` and `[teams]` cannot both be present (SHARE-14)"));
+        }
         let mut p = Pins::default();
         if let Some(v) = root.get("off") {
             p.off = strings(v, "off")?;
@@ -186,13 +230,23 @@ impl Pins {
             for (i, b) in list.iter().enumerate() {
                 let what = format!("bundle[{}]", i);
                 let t = b.as_table().ok_or_else(|| format!("{} is not a table", what))?;
-                only(t, &["dir", "org", "name", "publisher", "version", "hash", "package"], &what)?;
+                only(t, &["dir", "org", "name", "publisher", "version", "hash", "package", "source"], &what)?;
                 let package = match t.get("package") {
                     None => false,
                     Some(v) => v.as_bool().ok_or_else(|| format!("{what}.package is not true or false"))?,
                 };
+                let source = match t.get("source") {
+                    None => None,
+                    Some(v) => {
+                        let s = v.as_str().ok_or_else(|| format!("{what}.source is not a string"))?;
+                        if !s.starts_with("https://") || s.contains(char::is_control) {
+                            return Err(format!("{what}.source must be an https:// URL"));
+                        }
+                        Some(s.to_string())
+                    }
+                };
                 let field = |k: &str| string(t, k, &what);
-                let pin = BundlePin { dir: field("dir")?, org: field("org")?, name: field("name")?, publisher: field("publisher")?, version: field("version")?, hash: field("hash")?, package };
+                let pin = BundlePin { dir: field("dir")?, org: field("org")?, name: field("name")?, publisher: field("publisher")?, version: field("version")?, hash: field("hash")?, package, source };
                 if pin.dir.contains(['/', '\\']) || pin.dir.starts_with('.') {
                     return Err(format!("{}.dir `{}` must be one directory name under bundles/", what, pin.dir));
                 }
@@ -262,6 +316,36 @@ impl Pins {
             }
             p.team = Some(TeamPin { id: string(t, "id", "team")?, dir: place(library, &string(t, "dir", "team")?), roster, accepted_head });
         }
+        if let Some(v) = root.get("teams") {
+            let map = v.as_table().ok_or("[teams] is not a table")?;
+            for (tid, entry) in map {
+                if !delphi_xenia::is_slug(tid, 32) {
+                    return Err(format!("teams.{tid}: team id must be a lowercase slug of at most 32 characters"));
+                }
+                let what = format!("teams.{tid}");
+                let t = entry.as_table().ok_or_else(|| format!("[{what}] is not a table"))?;
+                only(t, &["id", "dir", "roster", "accepted_head"], &what)?;
+                let id = match t.get("id") {
+                    Some(_) => {
+                        let inner = string(t, "id", &what)?;
+                        if inner != *tid {
+                            return Err(format!("{what}.id `{inner}` does not match table key `{tid}`"));
+                        }
+                        inner
+                    }
+                    None => tid.clone(),
+                };
+                let roster = strings(t.get("roster").ok_or_else(|| format!("{what} has no `roster`"))?, &format!("{what}.roster"))?;
+                if roster.is_empty() || roster.iter().any(|d| !d.starts_with("did:key:")) {
+                    return Err(format!("{what}.roster must list at least one did:key, and only did:key values"));
+                }
+                let accepted_head = t.get("accepted_head").map(|_| string(t, "accepted_head", &what)).transpose()?;
+                if accepted_head.as_deref().is_some_and(|h| h.len() != 40 && h.len() != 64) {
+                    return Err(format!("{what}.accepted_head is not a full git object id"));
+                }
+                p.teams.insert(tid.clone(), TeamPin { id, dir: place(library, &string(t, "dir", &what)?), roster, accepted_head });
+            }
+        }
         if let Some(v) = root.get("user") {
             let t = v.as_table().ok_or("[user] is not a table")?;
             only(t, &["dir"], "user")?;
@@ -328,7 +412,17 @@ impl Pins {
         if !self.off.is_empty() {
             out.push_str(&format!("off = {}\n", list(&self.off)));
         }
-        if let Some(team) = &self.team {
+        if !self.teams.is_empty() {
+            for (tid, team) in &self.teams {
+                out.push_str(&format!("\n[teams.{tid}]\n"));
+                out.push_str(&format!("id = {}\n", quoted(&team.id)));
+                out.push_str(&format!("dir = {}\n", quoted(&place(library, &team.dir))));
+                out.push_str(&format!("roster = {}\n", list(&team.roster)));
+                if let Some(head) = &team.accepted_head {
+                    out.push_str(&format!("accepted_head = {}\n", quoted(head)));
+                }
+            }
+        } else if let Some(team) = &self.team {
             out.push_str("\n[team]\n");
             out.push_str(&format!("id = {}\n", quoted(&team.id)));
             out.push_str(&format!("dir = {}\n", quoted(&place(library, &team.dir))));
@@ -351,6 +445,9 @@ impl Pins {
             out.push_str(&format!("hash = {}\n", quoted(&bundle.hash)));
             if bundle.package {
                 out.push_str("package = true\n");
+            }
+            if let Some(src) = &bundle.source {
+                out.push_str(&format!("source = {}\n", quoted(src)));
             }
         }
         for tool in &self.tools {
@@ -388,6 +485,31 @@ impl Pins {
         let mut file = options.open(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
         file.write_all(self.render(library).as_bytes()).and_then(|_| file.sync_all()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
         std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {}", path.display(), e))
+    }
+}
+
+#[cfg(test)]
+mod share_14_tests {
+    use super::*;
+
+    #[test]
+    fn multi_team_pins_round_trip_and_forbid_coexistence() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pins = Pins::default();
+        let a = TeamPin { id: "alpha".into(), dir: tmp.path().join("alpha"), roster: vec!["did:key:z1".into()], accepted_head: Some("a".repeat(40)) };
+        let b = TeamPin { id: "beta".into(), dir: tmp.path().join("beta"), roster: vec!["did:key:z2".into()], accepted_head: Some("b".repeat(40)) };
+        pins.set_team(a.clone());
+        assert!(pins.team.is_some() && pins.teams.is_empty());
+        pins.set_team(b.clone());
+        assert!(pins.team.is_none() && pins.teams.len() == 2);
+        let rendered = pins.render(tmp.path());
+        let parsed = Pins::parse(&rendered, tmp.path()).unwrap();
+        assert_eq!(parsed.all_teams().len(), 2);
+        assert_eq!(parsed.team_by_id("alpha").unwrap().accepted_head.as_deref(), a.accepted_head.as_deref());
+        assert_eq!(parsed.team_by_id("beta").unwrap().accepted_head.as_deref(), b.accepted_head.as_deref());
+
+        let both = format!("[team]\nid = \"alpha\"\ndir = \"alpha\"\nroster = [\"did:key:z1\"]\n\n[teams.beta]\nid = \"beta\"\ndir = \"beta\"\nroster = [\"did:key:z2\"]\n");
+        assert!(Pins::parse(&both, tmp.path()).is_err());
     }
 }
 

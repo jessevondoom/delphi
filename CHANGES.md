@@ -2,6 +2,49 @@
 
 Newest first. Each version says what is different for the person using it.
 
+## 0.9.0
+
+Adds multi-team Xenia updates, a library-root operator overview page, anti-surveillance sharing controls, and interactive model/carrier setup (`setup --settings`).
+
+**Xenia team updates (`SHARE-14`, `SHARE-15`, `SHARE-16`)**
+- Join more than one team repository under `[teams.<id>]` in `.local/layers.toml` (with `team:<team-id>:<name>` qualification and `off = ["team"]` / `off = ["team:<team-id>"]` support).
+- Opt projects in per team with `share_teams`, `share_mode = "sweep" | "manual"`, and explicit `share_docs` paths in `.delphi-project` (preserved across rewrites).
+- Project updates into `updates/<operator-slug>/<project-id>/` (`status.md`, `summaries/`, `pointers.md`, `docs/`) with anti-surveillance filtering (no `prompt_epoch`, local host, `normal` digest entries, or `session-end` receipts) and strict data-only `[unchecked team note]` provenance for `docs/` and `pointers.md`.
+- `delphi share pull --all` fetches, verifies snapshot signatures, tree blob hashes, and `accepted_head` ancestry *before* fast-forwarding, continuing across healthy teams on failure.
+- `delphi share publish --all` / `--team <id>` runs a fetch preflight, skips `manual` and `separate` projects, applies `.local/share-holdback.toml` exclusions, validates `--remove <project>` ids, prints per-project outbound manifests with git-history reminders, and requires terminal confirmation per team.
+- New `team-updates` skill for outbound `"update the team"` preparation and quiet conditional session-start / `"catch me up"` digests.
+
+**Operator overview (`REV-8`) & role voice (`ROLE-10`)**
+- `delphi overview [--mark-seen] [--text]` builds `<library>/index.html` offline above per-project dashboards, with Pulse, Projects & Teams tables (`[! N unpushed]` vs `[· N new]`), calm zero-team state, default-omit `separate` projects, `.local/overview-seen.toml` (`0600`) read cursors, HTML/JS escaping, safe URL scheme allowlisting, and a Python-free `--text` fallback.
+- Roles speak in first person (`I`) when writing under their header (`ROLE-10`, `W-4`).
+
+**Setup & GitHub page**
+- `delphi setup --settings` detects installed CLIs and API key env vars (without storing keys in `config.toml`) and interactively updates `author_family` and `carriers`, keeping `greek` as the default `theme` (`D-121`). Fails closed on unreadable or invalid `config.toml`.
+- Added mobile-only (`<= 720px`) layouts for Sections 02 and 05 in `docs/index.html` without changing desktop.
+
+## 0.8.1
+
+Easier to install, update, share and read every day, with plain HTTPS support end to end and a clearer Status page.
+
+**Install, update and bundles over HTTPS**
+- `scripts/install.sh` installs Delphi from GitHub Releases over plain HTTPS and checks its SHA-256 against `LATEST.json`. Pass `--repo <owner/repo>` (or set `DELPHI_REPO`) to install from a fork; a local folder still works as before.
+- `delphi update` tracks the GitHub Releases source or fork you installed from, and can still update from a local folder when you give one.
+- `delphi bundle add` now accepts an HTTPS address as well as a local file. Bundles carry `org/name` identity, full semver versions, and a `compat.delphi` compatibility check.
+- `delphi setup` now offers an interactive three-option read-only permission prompt, so you can choose what Delphi is allowed to read up front.
+- `scripts/release.sh` handles cutting releases with zero-config defaults for Delphi, or an optional `spec/release.toml` for semver, calver or custom schemes. `scripts/pack.sh` now matches `CHANGES.md` headings literally.
+
+**Direct HTTPS API carriers for second-family reads**
+- `delphi ask` can now call the Anthropic and Gemini APIs directly over HTTPS (`anthropic-api` and `gemini-api`), reading API keys from environment variables only (`ANTHROPIC_API_KEY` / `GEMINI_API_KEY`) and sending credentials in headers rather than URLs or files.
+
+**Status page and review clarity**
+- `delphi summary` and the redesigned Status page now show a checkpoint headline, tables of work in progress and planned work, a digest of what changed since your last prompt (keeping the last 3 major items), and an expandable Project log with **Show more**.
+- The Status page is now checked as part of `site-check` under Hades ownership, and a reusable visual review card template (`dashboard/visual_card_template.html`) is available for clearer visual reviews.
+
+**Roles, plugin naming and reliability**
+- The MCP server key has been renamed from `delphi_delphi` to `delphi_tools` (`delphi:tools`), and all 36 plugin worker files have been regenerated. Run `delphi setup` and reload open sessions so hosts pick up the new name.
+- Tightened the orchestrator's role boundary and quieted intermediate chatter in favor of small summary updates when warranted.
+- `delphi-guard` now rejects absolute paths in `origin()`, the field guide benchmark numbers were updated for `0.8.0`, and several test portability issues are fixed.
+
 ## 0.8.0
 
 Delphi made again: commands and plugins over plain files, with no background service, terminal interface or app. It replaces 0.7.

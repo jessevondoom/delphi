@@ -1,6 +1,6 @@
 [package]
 name = "delphi-next"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.85"
 description = "The thin binary: plain commands over files (role, skill, check, capture, library search, cache rebuild). No daemon and no engine (ARCH-1, ARCH-7)."
@@ -26,6 +26,10 @@ delphi-xenia = { path = "../delphi-xenia" }
 serde_json = "1.0"
 percent-encoding = "2.3"
 sha2 = "0.10"
+# GitHub Releases updates over plain HTTPS (HOST-19, HOST-20); same workspace versions as delphi-fetch, delphi-docs and delphi-bundle.
+flate2 = "1"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "blocking"] }
+tar = { version = "0.4", default-features = false }
 # The runtime the fetcher runs on: one current-thread runtime per capture.
 tokio = { version = "1.54.1", features = ["rt", "net", "time"] }
 toml = "1.1"

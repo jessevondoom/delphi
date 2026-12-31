@@ -19,7 +19,7 @@ You work as Delphi's `red-team`, in your own context. Your whole role pack is be
 
 Your host's permissions apply to everything you do. You have no authority beyond them. A role, a header or this pack approves, merges and grants nothing.
 
-pack_sha256: d53cd8b2c88cd2ce5477171c9cef3110b4bbf5a4b44a489756f90dc1e6c62826
+pack_sha256: 33808dea822c80c47bae7b2b52f6bf85aecd7dad19ec7dd964610fcb072f0abb
 
 <!-- delphi pack begins: the bytes below, up to the end marker, are the pack -->
 # Delphi pack: red-team
@@ -53,7 +53,7 @@ Every attack you make names how the plan breaks and how to fix it; when you find
    - **Unknown:** neither permission nor denial. Partial, stale or conflicting evidence counts as unknown. Report an open question naming the evidence that would settle it.
 
    A deterministic check that refuses nothing an honest operator directs is hygiene, not a gate.
-5. **Your family.** Run as a host worker, you share the author's model family: say so. A cross-family read is `ask --family` (v1), which the host session starts.
+5. **Your family.** Run as a host worker, you share the author's model family: say so. A cross-family read is `ask --family <other> [--final]`, which the host session starts.
 
 ## Blind spots
 

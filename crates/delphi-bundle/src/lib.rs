@@ -53,6 +53,47 @@ pub use files::{build_files_json, bundle_hash, BUNDLE_HASH_PREFIX};
 pub use manifest::{msg9_bad_char, parse_tools, plugin_json, prereg_missing, sha256_hex, today, valid_tool_entry, valid_tool_name, verified_tool_entries_from_files, Extension, Manifest, ToolDecl, PREREG_HEADINGS, REQUESTED_ACCESS_LABEL, TOOL_ACCESS_VALUES};
 pub use prereg::{digest as prereg_digest, pin as prereg_pin, section as prereg_section};
 pub use relax::{no_relaxation, no_relaxation_doc, relaxes_instruction};
+
+/// Check whether `version` satisfies a `compat.delphi` semver requirement.
+pub fn compat_matches(req: &str, version: &str) -> Result<bool, String> {
+    let parsed_req = semver::VersionReq::parse(req).map_err(|e| format!("invalid `compat.delphi` requirement `{req}`: {e}"))?;
+    let parsed_ver = semver::Version::parse(version).map_err(|e| format!("invalid Delphi version `{version}`: {e}"))?;
+    Ok(parsed_req.matches(&parsed_ver))
+}
+
+/// Compute the next version string for `bundle make`.
+/// Supports full semver: `N.0.0` bumps major to `(N+1).0.0`; other valid semver bumps patch (`M.m.(p+1)`).
+pub fn next_bundle_version(current: Option<&str>) -> Result<String, String> {
+    let Some(raw) = current else {
+        return Ok("1.0.0".into());
+    };
+    let v = semver::Version::parse(raw).map_err(|_| "the version is not valid semver (e.g. 1.0.0 or 1.2.3). Fix or delete the `version` line".to_string())?;
+    if v.major >= 1_000_000 {
+        return Err("the version number is too large. Delete the line that starts with `version`".into());
+    }
+    if v.minor == 0 && v.patch == 0 && v.pre.is_empty() {
+        Ok(format!("{}.0.0", v.major + 1))
+    } else {
+        Ok(format!("{}.{}.{}", v.major, v.minor, v.patch + 1))
+    }
+}
+
+#[cfg(test)]
+mod semver_tests {
+    use super::*;
+
+    #[test]
+    fn compat_and_next_bundle_version_behave_as_specified() {
+        assert!(compat_matches(">=0.8.0", "0.8.0").unwrap());
+        assert!(!compat_matches(">=0.9.0", "0.8.0").unwrap());
+        assert!(compat_matches("invalid", "0.8.0").is_err());
+
+        assert_eq!(next_bundle_version(None).unwrap(), "1.0.0");
+        assert_eq!(next_bundle_version(Some("1.0.0")).unwrap(), "2.0.0");
+        assert_eq!(next_bundle_version(Some("1.2.3")).unwrap(), "1.2.4");
+        assert!(next_bundle_version(Some("not-semver")).is_err());
+    }
+}
 pub use summary::{inspect, Inspected, Summary};
 
 /// The structured ids a bundle directory promises to keep stable (knowledge, skills, agents, goals, perspectives),

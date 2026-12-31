@@ -394,8 +394,23 @@ pub fn load(stack: &Stack) -> Loaded {
     l.items.extend(o.items);
     l.refused.extend(o.refused);
     l.records.extend(o.records);
-    if let Some(pin) = &pins.team {
-        let t = team::load(pin, &stack.library);
+    let all_teams = pins.all_teams();
+    let multi_team = all_teams.len() > 1;
+    for pin in all_teams {
+        let label = if multi_team { format!("{}:{}", team::TEAM_LABEL, pin.id) } else { team::TEAM_LABEL.to_string() };
+        if pins.is_off(team::TEAM_LABEL) || pins.is_off(&format!("{}:{}", team::TEAM_LABEL, pin.id)) {
+            l.sources.push(Source {
+                layer: Layer::Team,
+                label,
+                detail: format!("{} at {}", pin.id, pin.dir.display()),
+                dir: pin.dir.clone(),
+                signer: None,
+                hash: None,
+                status: Status::Off,
+            });
+            continue;
+        }
+        let t = team::load_with_label(pin, &stack.library, &label);
         l.sources.extend(t.sources);
         l.items.extend(t.items);
         l.refused.extend(t.refused);

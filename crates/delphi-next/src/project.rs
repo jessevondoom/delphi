@@ -122,6 +122,12 @@ pub struct ProjectFile {
     pub organisation: Option<String>,
     /// Whether index-note auto-rewrite is enabled (LIB-18, LIB-20); defaults to enabled when absent.
     pub index_note: Option<bool>,
+    /// Team ids this project opts in to for `share publish` sweeps (SHARE-14).
+    pub share_teams: Vec<String>,
+    /// Publishing mode: `"sweep"` (default) or `"manual"` (SHARE-14).
+    pub share_mode: Option<String>,
+    /// Explicit relative POSIX Markdown file paths allowed in `docs/` projection (SHARE-14, SHARE-15).
+    pub share_docs: Vec<String>,
 }
 
 /// One `[projects.<id>]` entry in `.local/projects.toml`.
@@ -325,7 +331,68 @@ pub fn read_project_file(path: &Path) -> Result<ProjectFile, String> {
         None => None,
         Some(v) => Some(v.as_bool().ok_or_else(|| "`index_note` must be true or false".to_string())?),
     };
-    Ok(ProjectFile { id: id.to_string(), name: name.to_string(), separate, organisation, index_note })
+    let share_teams = match table.get("share_teams") {
+        None => Vec::new(),
+        Some(v) => {
+            let list = v.as_array().ok_or("`share_teams` must be a list of team slugs")?;
+            let mut out = Vec::with_capacity(list.len());
+            for item in list {
+                let s = item.as_str().ok_or("`share_teams` must be a list of team slugs")?;
+                if !delphi_xenia::is_slug(s, 32) {
+                    return Err(format!("`share_teams` entry `{s}` is not a valid team slug"));
+                }
+                if !out.iter().any(|x| x == s) {
+                    out.push(s.to_string());
+                }
+            }
+            out
+        }
+    };
+    let share_mode = match table.get("share_mode") {
+        None => None,
+        Some(v) => {
+            let s = v.as_str().ok_or("`share_mode` must be \"sweep\" or \"manual\"")?;
+            if s != "sweep" && s != "manual" {
+                return Err("`share_mode` must be \"sweep\" or \"manual\"".into());
+            }
+            Some(s.to_string())
+        }
+    };
+    let share_docs = match table.get("share_docs") {
+        None => Vec::new(),
+        Some(v) => {
+            let list = v.as_array().ok_or("`share_docs` must be a list of relative Markdown paths")?;
+            let mut out = Vec::with_capacity(list.len());
+            for item in list {
+                let s = item.as_str().ok_or("`share_docs` must be a list of relative Markdown paths")?;
+                validate_share_doc_path(s)?;
+                if !out.iter().any(|x| x == s) {
+                    out.push(s.to_string());
+                }
+            }
+            out
+        }
+    };
+    Ok(ProjectFile { id: id.to_string(), name: name.to_string(), separate, organisation, index_note, share_teams, share_mode, share_docs })
+}
+
+/// Validate one `share_docs` entry (SHARE-14): explicit relative POSIX `.md` file path, no globs, no `..`, no hidden components.
+pub fn validate_share_doc_path(rel: &str) -> Result<(), String> {
+    if rel.is_empty() || rel.starts_with('/') || rel.contains('\\') || rel.contains(char::is_control) {
+        return Err(format!("`share_docs` path `{rel}` must be a relative POSIX path"));
+    }
+    if rel.contains(['*', '?', '[', ']']) {
+        return Err(format!("`share_docs` path `{rel}` cannot contain globs in v1"));
+    }
+    if !rel.ends_with(".md") {
+        return Err(format!("`share_docs` path `{rel}` must be a .md file"));
+    }
+    for part in rel.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.starts_with('.') {
+            return Err(format!("`share_docs` path `{rel}` has a forbidden component `{part}`"));
+        }
+    }
+    Ok(())
 }
 
 /// Whether index-note auto-rewrite is disabled for `folder` (`index_note = false` in `.delphi-project`) (LIB-18, LIB-20).
@@ -335,14 +402,21 @@ pub fn index_note_disabled(folder: &Path) -> bool {
 }
 
 fn write_project_file(folder: &Path, pf: &ProjectFile) -> Result<(), String> {
+    let toml_list = |items: &[String]| format!("[{}]", items.iter().map(|s| toml_string(s)).collect::<Vec<_>>().join(", "));
     let organisation = pf.organisation.as_ref().map(|o| format!("organisation = {}\n", toml_string(o))).unwrap_or_default();
     let index_note = pf.index_note.map(|v| format!("index_note = {v}\n")).unwrap_or_default();
+    let share_teams = (!pf.share_teams.is_empty()).then(|| format!("share_teams = {}\n", toml_list(&pf.share_teams))).unwrap_or_default();
+    let share_mode = pf.share_mode.as_ref().map(|m| format!("share_mode = {}\n", toml_string(m))).unwrap_or_default();
+    let share_docs = (!pf.share_docs.is_empty()).then(|| format!("share_docs = {}\n", toml_list(&pf.share_docs))).unwrap_or_default();
     let text = format!(
-        "id = {}\nname = {}\nseparate = {}\n{organisation}{index_note}",
+        "id = {}\nname = {}\nseparate = {}\n{organisation}{index_note}{share_teams}{share_mode}{share_docs}",
         toml_string(&pf.id),
         toml_string(&pf.name),
         pf.separate,
     );
+    if text.len() > MAX_FILE_BYTES {
+        return Err(format!("{FILE} would exceed {MAX_FILE_BYTES} bytes"));
+    }
     atomic_write(&folder.join(FILE), text.as_bytes())
 }
 
@@ -834,6 +908,9 @@ pub fn start(library_root: &Path, folder: &Path, opts: &StartOptions) -> Result<
                 separate,
                 organisation: opts.organisation.clone(),
                 index_note: opts.minimal.then_some(false),
+                share_teams: Vec::new(),
+                share_mode: None,
+                share_docs: Vec::new(),
             };
             write_project_file(&real, &pf).map_err(|e| Refused::new(e, "check the folder's permissions"))?;
             reg.projects.insert(id.clone(), Entry { name: name.clone(), separate, folders: vec![real.clone()] });
@@ -861,6 +938,9 @@ pub fn start(library_root: &Path, folder: &Path, opts: &StartOptions) -> Result<
                 separate,
                 organisation: opts.organisation.clone().or_else(|| organisation_of(entry, as_id)),
                 index_note: opts.minimal.then_some(false),
+                share_teams: Vec::new(),
+                share_mode: None,
+                share_docs: Vec::new(),
             };
             write_project_file(&real, &pf).map_err(|e| Refused::new(e, "check the folder's permissions"))?;
             if !entry.folders.iter().any(|f| same_path(f, &real)) {
@@ -902,7 +982,16 @@ pub fn start(library_root: &Path, folder: &Path, opts: &StartOptions) -> Result<
             prepare_library(library_root).map_err(|e| Refused::new(e, "check the library folder's permissions"))?;
             let _lock = lock_registry(library_root).map_err(|e| Refused::new(e, "retry `delphi project start`"))?;
             let mut reg = load_or_init_registry(library_root).map_err(|e| Refused::new(e, "fix or restore `.local/projects.toml` in the library"))?;
-            let updated = ProjectFile { id: id.clone(), name: new_name.clone(), separate: new_separate, organisation: organisation(&proj_dir), index_note: new_index_note };
+            let updated = ProjectFile {
+                id: id.clone(),
+                name: new_name.clone(),
+                separate: new_separate,
+                organisation: organisation(&proj_dir),
+                index_note: new_index_note,
+                share_teams: pf.share_teams.clone(),
+                share_mode: pf.share_mode.clone(),
+                share_docs: pf.share_docs.clone(),
+            };
             write_project_file(&proj_dir, &updated).map_err(|e| Refused::new(e, "check the folder's permissions"))?;
             let final_separate = if let Some(entry) = reg.projects.get_mut(&id) {
                 update_folders_for(entry, &id, &proj_dir);
@@ -940,7 +1029,17 @@ pub fn start(library_root: &Path, folder: &Path, opts: &StartOptions) -> Result<
             let new_id = unique_id(&proj_dir, &reg).map_err(|e| Refused::new(e, "retry `delphi project start --new`"))?;
             let new_name = opts.name.clone().unwrap_or_else(|| default_name(&proj_dir));
             let new_separate = separate || opts.separate;
-            let pf = ProjectFile { id: new_id.clone(), name: new_name.clone(), separate: new_separate, organisation: organisation(&proj_dir), index_note: index_note(&proj_dir) };
+            let existing_share = read_project_file(&proj_dir.join(FILE)).ok();
+            let pf = ProjectFile {
+                id: new_id.clone(),
+                name: new_name.clone(),
+                separate: new_separate,
+                organisation: organisation(&proj_dir),
+                index_note: index_note(&proj_dir),
+                share_teams: existing_share.as_ref().map(|p| p.share_teams.clone()).unwrap_or_default(),
+                share_mode: existing_share.as_ref().and_then(|p| p.share_mode.clone()),
+                share_docs: existing_share.map(|p| p.share_docs).unwrap_or_default(),
+            };
             write_project_file(&proj_dir, &pf).map_err(|e| Refused::new(e, "check the folder's permissions"))?;
             reg.projects.insert(new_id.clone(), Entry { name: new_name.clone(), separate: new_separate, folders: vec![proj_dir.clone()] });
             write_registry(library_root, &reg).map_err(|e| Refused::new(e, "check the library folder's permissions"))?;
@@ -965,7 +1064,17 @@ pub fn start(library_root: &Path, folder: &Path, opts: &StartOptions) -> Result<
             let new_name = opts.name.clone().unwrap_or(name);
             let new_separate = separate || opts.separate;
             if opts.name.is_some() || opts.separate || opts.organisation.is_some() || opts.minimal {
-                let pf = ProjectFile { id: id.clone(), name: new_name.clone(), separate: new_separate, organisation: organisation(&proj_dir), index_note: index_note(&proj_dir) };
+                let existing_share = read_project_file(&proj_dir.join(FILE)).ok();
+                let pf = ProjectFile {
+                    id: id.clone(),
+                    name: new_name.clone(),
+                    separate: new_separate,
+                    organisation: organisation(&proj_dir),
+                    index_note: index_note(&proj_dir),
+                    share_teams: existing_share.as_ref().map(|p| p.share_teams.clone()).unwrap_or_default(),
+                    share_mode: existing_share.as_ref().and_then(|p| p.share_mode.clone()),
+                    share_docs: existing_share.map(|p| p.share_docs).unwrap_or_default(),
+                };
                 write_project_file(&proj_dir, &pf).map_err(|e| Refused::new(e, "check the folder's permissions"))?;
             }
             update_folders_for(entry, &id, &proj_dir);
@@ -994,7 +1103,17 @@ pub fn start(library_root: &Path, folder: &Path, opts: &StartOptions) -> Result<
             let new_name = opts.name.clone().unwrap_or(name);
             let new_separate = separate || opts.separate;
             if opts.name.is_some() || opts.separate || opts.organisation.is_some() || opts.minimal {
-                let pf = ProjectFile { id: id.clone(), name: new_name.clone(), separate: new_separate, organisation: organisation(&proj_dir), index_note: index_note(&proj_dir) };
+                let existing_share = read_project_file(&proj_dir.join(FILE)).ok();
+                let pf = ProjectFile {
+                    id: id.clone(),
+                    name: new_name.clone(),
+                    separate: new_separate,
+                    organisation: organisation(&proj_dir),
+                    index_note: index_note(&proj_dir),
+                    share_teams: existing_share.as_ref().map(|p| p.share_teams.clone()).unwrap_or_default(),
+                    share_mode: existing_share.as_ref().and_then(|p| p.share_mode.clone()),
+                    share_docs: existing_share.map(|p| p.share_docs).unwrap_or_default(),
+                };
                 write_project_file(&proj_dir, &pf).map_err(|e| Refused::new(e, "check the folder's permissions"))?;
             }
             reg.projects.insert(id.clone(), Entry { name: new_name.clone(), separate: new_separate, folders: vec![proj_dir.clone()] });

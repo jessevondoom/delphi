@@ -130,9 +130,9 @@ pub(crate) struct Team {
     pub records: Vec<Record>,
 }
 
-pub(crate) fn load(pin: &TeamPin, library: &Path) -> Team {
+pub(crate) fn load_with_label(pin: &TeamPin, library: &Path, label: &str) -> Team {
     let mut t = Team { sources: Vec::new(), items: Vec::new(), refused: Vec::new(), records: Vec::new() };
-    let source = |status: Status, signer: Option<String>, hash: Option<String>| Source { layer: Layer::Team, label: TEAM_LABEL.into(), detail: format!("{} at {}", pin.id, pin.dir.display()), dir: pin.dir.clone(), signer, hash, status };
+    let source = |status: Status, signer: Option<String>, hash: Option<String>| Source { layer: Layer::Team, label: label.into(), detail: format!("{} at {}", pin.id, pin.dir.display()), dir: pin.dir.clone(), signer, hash, status };
     if !std::fs::symlink_metadata(&pin.dir).is_ok_and(|m| m.is_dir()) {
         t.sources.push(source(Status::Skipped("joined, but the team directory is missing".into()), None, None));
         return t;
@@ -165,15 +165,15 @@ pub(crate) fn load(pin: &TeamPin, library: &Path) -> Team {
     }
     let (files, links) = scan::walk(&pin.dir, &[SNAPSHOT_DIR]);
     for l in links {
-        t.refused.push(Refused { layer: Some(Layer::Team), name: name_of(TEAM_LABEL, &l), roles: meant_in(&pin.dir, &l, None), rel: l, reason: "unreadable entry or symbolic link; never followed".into() });
+        t.refused.push(Refused { layer: Some(Layer::Team), name: name_of(label, &l), roles: meant_in(&pin.dir, &l, None), rel: l, reason: "unreadable entry or symbolic link; never followed".into() });
     }
     for rel in listed.keys() {
         if !files.iter().any(|f| &f.rel == rel) {
-            t.refused.push(Refused { layer: Some(Layer::Team), name: name_of(TEAM_LABEL, rel), roles: meant_in(&pin.dir, rel, None), rel: rel.clone(), reason: "listed in the signed snapshot but missing".into() });
+            t.refused.push(Refused { layer: Some(Layer::Team), name: name_of(label, rel), roles: meant_in(&pin.dir, rel, None), rel: rel.clone(), reason: "listed in the signed snapshot but missing".into() });
         }
     }
     for f in files {
-        let refuse = |why: String, t: &mut Team| t.refused.push(Refused { layer: Some(Layer::Team), name: name_of(TEAM_LABEL, &f.rel), roles: meant_in(&pin.dir, &f.rel, std::fs::read_to_string(&f.path).ok().as_deref()), rel: f.rel.clone(), reason: why });
+        let refuse = |why: String, t: &mut Team| t.refused.push(Refused { layer: Some(Layer::Team), name: name_of(label, &f.rel), roles: meant_in(&pin.dir, &f.rel, std::fs::read_to_string(&f.path).ok().as_deref()), rel: f.rel.clone(), reason: why });
         let bytes = match scan::regular_bytes(&f.path) {
             Ok(bytes) => bytes,
             Err(e) => {
@@ -203,7 +203,8 @@ pub(crate) fn load(pin: &TeamPin, library: &Path) -> Team {
             refuse(format!("external: {}; never served as instructions", why), &mut t);
         }
         let Some((kind, bare)) = crate::user::classify(&f.rel) else {
-            t.records.push(Record { layer: Layer::Team, source: TEAM_LABEL.into(), rel: f.rel.clone(), path: f.path.clone(), origin, sender: None, text: String::from_utf8_lossy(&bytes).into_owned() });
+            // Projected docs/ and pointers.md under updates/**/ are strictly data-only (SHARE-15, GUARD-10).
+            t.records.push(Record { layer: Layer::Team, source: label.into(), rel: f.rel.clone(), path: f.path.clone(), origin, sender: None, text: String::from_utf8_lossy(&bytes).into_owned() });
             continue;
         };
         if origin == Origin::External {
@@ -211,9 +212,9 @@ pub(crate) fn load(pin: &TeamPin, library: &Path) -> Team {
         }
         let text = String::from_utf8_lossy(&bytes).to_string();
         let roles = meant_for(&f.rel, Some(&text));
-        match crate::user::item(Layer::Team, TEAM_LABEL, &format!("{} at {}", pin.id, pin.dir.display()), kind, &bare, &f.rel, text, signer.clone(), origin) {
+        match crate::user::item(Layer::Team, label, &format!("{} at {}", pin.id, pin.dir.display()), kind, &bare, &f.rel, text, signer.clone(), origin) {
             Ok(item) => t.items.push(item),
-            Err(why) => t.refused.push(Refused { layer: Some(Layer::Team), name: format!("{}:{}", TEAM_LABEL, bare), rel: f.rel.clone(), reason: why, roles }),
+            Err(why) => t.refused.push(Refused { layer: Some(Layer::Team), name: format!("{}:{}", label, bare), rel: f.rel.clone(), reason: why, roles }),
         }
     }
     t

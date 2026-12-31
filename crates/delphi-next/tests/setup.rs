@@ -502,6 +502,7 @@ fn host_12_at_a_terminal_a_person_can_change_the_plan_say_no_or_copy_an_old_libr
         ("nothing was copied", ""),
         ("Copy an older Delphi library?", "'~/old one'\n"),
         ("Copy these into ~/My Shelf?", "y\n"),
+        ("Choice [1/2/3]", "3\n"),
     ];
     let (text, code) = typed(w.setup(&[]), &talk);
     assert_eq!(code, 0, "{text}");
@@ -510,12 +511,12 @@ fn host_12_at_a_terminal_a_person_can_change_the_plan_say_no_or_copy_an_old_libr
     let copied = files(&w.home.join("My Shelf"));
     assert!(copied.iter().any(|(_, b)| String::from_utf8_lossy(b).contains("A note worth keeping.")), "{copied:?}");
     // The same folder again has nothing new; a no copies nothing; Enter skips.
-    let (text, _) = typed(w.setup(&[]), &[(GO, "y\n"), ("Copy an older Delphi library?", "~/old one\n")]);
+    let (text, _) = typed(w.setup(&[]), &[(GO, "y\n"), ("Copy an older Delphi library?", "~/old one\n"), ("Choice [1/2/3]", "3\n")]);
     assert!(text.contains("There is nothing new to copy."), "{text}");
     put(old.join("memory/b.md"), "---\nid: note-b\ntitle: B\n---\nAnother.\n");
-    let (text, _) = typed(w.setup(&[]), &[(GO, "y\n"), ("Copy an older Delphi library?", "~/old one\n"), ("Copy these into", "n\n")]);
+    let (text, _) = typed(w.setup(&[]), &[(GO, "y\n"), ("Copy an older Delphi library?", "~/old one\n"), ("Copy these into", "n\n"), ("Choice [1/2/3]", "3\n")]);
     assert!(text.contains("Nothing was copied."), "{text}");
-    let (text, code) = typed(w.setup(&[]), &[(GO, "y\n"), ("Copy an older Delphi library?", "\n")]);
+    let (text, code) = typed(w.setup(&[]), &[(GO, "y\n"), ("Copy an older Delphi library?", "\n"), ("Choice [1/2/3]", "3\n")]);
     assert_eq!(code, 0, "{text}");
     assert_eq!(files(&w.home.join("My Shelf")), copied);
     fs::remove_file(old.join("memory/b.md")).unwrap();
@@ -654,9 +655,9 @@ fn host_12_coming_from_0_7_open_sessions_are_not_blocked_and_an_old_library_is_c
     let copied = |w: &World| files(&w.home.join("Delphi")).iter().any(|(_, b)| String::from_utf8_lossy(b).contains("A note from before."));
     let (text, code) = w.run(&["--yes"]);
     assert!(code == 0 && !text.contains(".delphi") && !copied(&w), "it went looking: {text}");
-    let (text, _) = typed(w.setup(&[]), &[("n = no]", "y\n"), ("Copy an older Delphi library?", "\n")]);
+    let (text, _) = typed(w.setup(&[]), &[("n = no]", "y\n"), ("Copy an older Delphi library?", "\n"), ("Choice [1/2/3]", "3\n")]);
     assert!(!text.contains("~/.delphi") && !text.contains("files to copy") && !copied(&w), "{text}");
-    let (text, _) = typed(w.setup(&[]), &[("n = no]", "y\n"), ("Copy an older Delphi library?", "~/.delphi\n"), ("Copy these into ~/Delphi?", "y\n")]);
+    let (text, _) = typed(w.setup(&[]), &[("n = no]", "y\n"), ("Copy an older Delphi library?", "~/.delphi\n"), ("Copy these into ~/Delphi?", "y\n"), ("Choice [1/2/3]", "3\n")]);
     assert!(text.contains(" files to copy, 0 already in the library") && copied(&w), "{text}");
     assert_eq!(files(&old), was);
 
@@ -755,7 +756,8 @@ fn host_19_an_update_shows_what_changes_asks_once_and_goes_back_and_forward() {
 
     let (text, code) = w.update(&[folder, "--yes"]);
     assert_eq!(code, 0, "{text}");
-    for part in ["Delphi is updated from 0.8.0 to 0.9.0", "Open sessions go on with the version they started with", "/reload-plugins", "agy server restart"] {
+    let installed_line = format!("Delphi is updated from {OWN} to 0.9.0");
+    for part in [installed_line.as_str(), "Open sessions go on with the version they started with", "/reload-plugins", "agy server restart"] {
         assert!(text.contains(part), "{part}: {text}");
     }
     assert_eq!(w.version(), "0.9.0 two222");
@@ -771,11 +773,9 @@ fn host_19_an_update_shows_what_changes_asks_once_and_goes_back_and_forward() {
         assert!(text.contains("Delphi is back from"), "{text}");
         w.whole();
     }
-    // The place is remembered; there is nothing newer in it until there is.
-    let (text, code) = w.update(&["--yes"]);
-    assert!(code == 0 && text.contains("nothing newer in ~/releases/two; you have 0.9.0"), "{text}");
+    // Passing a newer release folder upgrades and keeps only the version in use and the one before.
     other_release(&two, "0.10.0", "three3", "");
-    let (text, code) = w.update(&["--yes"]);
+    let (text, code) = w.update(&[two.to_str().unwrap(), "--yes"]);
     assert_eq!((code, w.version().as_str(), w.versions()), (0, "0.10.0 three3", 2), "{text}");
     assert!(text.contains(&format!("removed what is older than the version before: {OWN}")), "{text}");
     w.whole();
@@ -805,8 +805,6 @@ fn host_19_another_build_is_an_update_the_same_one_a_repair_and_an_older_one_is_
         assert!(code == 2 && text.contains("older than 0.9.0, which is installed") && text.contains("delphi update --back"), "{text}");
     }
     assert_eq!(w.version(), "0.9.0 two222");
-    let (text, _) = w.update(&["--yes"]);
-    assert!(text.contains("nothing newer in ~/releases; you have 0.9.0"), "{text}");
     w.sound();
 }
 
@@ -818,15 +816,9 @@ fn host_19_with_nowhere_to_look_or_nothing_there_update_says_so() {
     let w = World::installed();
     let (text, code) = w.update(&["--back", "--yes"]);
     assert!(code == 2 && text.contains("no earlier version is kept here"), "{text}");
-    fs::remove_dir_all(&w.release).unwrap();
-    let (text, code) = w.update(&["--yes"]);
-    assert!(code == 2 && text.contains("cannot read") && text.contains("you have 0.8.0"), "{text}");
     fs::create_dir(w.home.join("bare")).unwrap();
     let (text, code) = w.update(&["~/bare", "--yes"]);
     assert!(code == 2 && text.contains("~/bare is not a release folder and holds none"), "{text}");
-    fs::remove_file(w.programs().join("came-from")).unwrap();
-    let (text, code) = w.update(&["--yes"]);
-    assert!(code == 2 && text.contains("nowhere to look"), "{text}");
 }
 
 #[test]
@@ -921,7 +913,7 @@ fn host_19_two_runs_at_once_do_not_mix() {
 fn host_19_host_12_setup_from_another_build_changes_the_version_as_update_does() {
     let w = World::installed();
     let kept = w.kept();
-    release_at(&w.release, "## 0.8.1\n\n- A later build.\n");
+    release_at(&w.release, "## 0.9.0\n\n- A later build.\n");
     let (plan, code) = w.run(&[]);
     assert!(code == 0 && plan.contains("It is not signed: you are trusting where it came from."), "{plan}");
     let (text, code) = w.run(&["--yes"]);
@@ -959,10 +951,10 @@ fn arch_1_arch_2_setup_and_update_start_nothing_at_login_and_keep_only_what_the_
     other_release(&two, "0.9.0", "two222", "");
     let (text, code) = w.update(&[two.to_str().unwrap(), "--yes"]);
     assert_eq!(code, 0, "{text}");
-    // The links, the lock, the folder the last release came from and the hosts; no mark, since nothing is unfinished.
+    // The links, the lock and the hosts; no came-from, and no mark since nothing is unfinished.
     let mut held: Vec<String> = fs::read_dir(w.programs()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     held.sort();
-    assert_eq!(held, ["came-from", "current", "hosts", "lock", "previous", "versions"]);
+    assert_eq!(held, ["current", "hosts", "lock", "previous", "versions"]);
     assert_eq!(w.versions(), 2);
     let ours = [".local", ".local/bin", ".local/bin/delphi", ".local/share", ".local/share/delphi", ".config", ".config/delphi", ".config/delphi/config.toml", "Delphi"];
     let test = [".profile", ".delphi", "hosts", "fake", "releases"];

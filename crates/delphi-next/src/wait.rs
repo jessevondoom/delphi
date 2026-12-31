@@ -32,6 +32,8 @@ const PARTS: &str = "Files already written are whole; run the same command again
 /// Every command of `cli::COMMANDS`, by name; a form that differs from its command is listed before it. A test fails when one is missing.
 pub const SPEEDS: &[(&str, Speed)] = &[
     ("update", Slow("updating Delphi", "A working version is in use; run the same command again to finish.")),
+    ("summary", Quick),
+    ("overview", Quick),
     ("setup", Slow("setting up Delphi", "No program is left half set up; run the same command again to finish.")),
     ("role", Slow("reading the role and what your library adds to it", AGAIN)),
     ("settings", Slow("reading what applies here", AGAIN)),
@@ -126,6 +128,8 @@ struct Doing {
     since: Instant,
     /// Done, and of how many.
     count: Option<(u64, u64)>,
+    /// Bytes downloaded, and optional total from Content-Length.
+    bytes: Option<(u64, Option<u64>)>,
     /// When a program this step waits for was last seen running.
     beat: Option<Instant>,
     said: bool,
@@ -172,6 +176,16 @@ fn thousands(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+fn format_bytes(n: u64) -> String {
+    if n >= 1024 * 1024 {
+        format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
+    } else if n >= 1024 {
+        format!("{:.0} KB", n as f64 / 1024.0)
+    } else {
+        format!("{n} B")
+    }
 }
 
 fn span(d: Duration, second: Duration) -> String {
@@ -238,6 +252,10 @@ impl State {
         let spent = step.and_then(|s| s.limit).map_or(spent.clone(), |limit| format!("{spent} of up to {}", span(limit, self.second)));
         let sign = match step {
             Some(s) if s.beat.is_some_and(|b| now.saturating_duration_since(b) < self.second.max(POLL * 10)) => "still running".to_string(),
+            Some(Doing { bytes: Some((done, total)), .. }) => match total {
+                Some(t) if *t > 0 => format!("{} of {}", format_bytes(*done), format_bytes(*t)),
+                _ => format_bytes(*done),
+            },
             Some(Doing { count: Some((done, total)), .. }) => {
                 let stalled = if *done == self.seen.0 { format!(", stalled for {}", span(quiet, self.second)) } else { String::new() };
                 format!("{} of {} files{stalled}", thousands(*done), thousands(*total))
@@ -401,7 +419,7 @@ pub fn start(what: impl Into<String>, limit: Option<Duration>) -> Step {
     let Some(s) = held.as_mut() else { return Step(None) };
     s.next_id += 1;
     let id = s.next_id;
-    s.steps.push(Doing { id, what, limit, kept: String::new(), since: Instant::now(), count: None, beat: None, said: false });
+    s.steps.push(Doing { id, what, limit, kept: String::new(), since: Instant::now(), count: None, bytes: None, beat: None, said: false });
     Step(Some(id))
 }
 
@@ -423,6 +441,10 @@ impl Step {
 
     pub fn count(&self, done: usize, total: usize) {
         self.with(|s, at| s.steps[at].count = Some((done as u64, total as u64)));
+    }
+
+    pub fn bytes(&self, done: u64, total: Option<u64>) {
+        self.with(|s, at| s.steps[at].bytes = Some((done, total)));
     }
 
     /// The limit passed: say what was waited for, what is kept and what to run next.
@@ -784,7 +806,7 @@ mod tests {
 
     fn step(s: &mut State, what: &str, limit: Option<u64>, since: Instant) {
         s.next_id += 1;
-        s.steps.push(Doing { id: s.next_id, what: what.into(), limit: limit.map(Duration::from_secs), kept: String::new(), since, count: None, beat: None, said: false });
+        s.steps.push(Doing { id: s.next_id, what: what.into(), limit: limit.map(Duration::from_secs), kept: String::new(), since, count: None, bytes: None, beat: None, said: false });
     }
 
     /// Every line of the first `secs` seconds, ticking ten times a second.

@@ -1,17 +1,19 @@
 #!/bin/bash
 # Make one release folder: the program and every file a person who uses Delphi needs, listed with their hashes in RELEASE.json.
-#   scripts/pack.sh [--dirty] [<out folder>]      default: target/pack/delphi-<version>-<build>
+#   scripts/pack.sh [--dirty] [--archive] [<out folder>]      default: target/pack/delphi-<version>-<build>
+# With --archive, also writes delphi-<version>-<target>.tar.gz and updates LATEST.json beside the release folder.
 # It refuses a tree with uncommitted changes unless told --dirty, and replaces a folder only when that folder is an intact release.
 # It installs and publishes nothing. Its last step tries the packed program itself.
 set -eu
 say() { echo "pack: $*"; }
 die() { echo "pack: $*" >&2; exit 1; }
 
-dirty="" out=""
+dirty="" archive="" out=""
 for a in "$@"; do
   case $a in
     --dirty) dirty=1 ;;
-    -*) echo "usage: scripts/pack.sh [--dirty] [<out folder>]" >&2; exit 2 ;;
+    --archive) archive=1 ;;
+    -*) echo "usage: scripts/pack.sh [--dirty] [--archive] [<out folder>]" >&2; exit 2 ;;
     *) [ -z "$out" ] || die "name one out folder only"; out=$a ;;
   esac
 done
@@ -25,7 +27,7 @@ export PATH
 command -v cargo >/dev/null 2>&1 || die "cargo not found, on PATH or in ~/.cargo/bin"
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/delphi-next/Cargo.toml | head -1)
-grep -q "^## $version\$" CHANGES.md || die "CHANGES.md has no part headed '## $version'"
+grep -Fqx "## $version" CHANGES.md || die "CHANGES.md has no part headed '## $version'"
 build=$(git rev-parse --short=12 HEAD)
 if [ -n "$(git status --porcelain)" ]; then
   [ -n "$dirty" ] || die "there are uncommitted changes. Commit them, or pass --dirty for a folder marked as such"
@@ -74,6 +76,20 @@ look() { # <what it is> <text> [grep options]
   what=$1 text=$2; shift 2
   [ -n "$text" ] || return 0
   hits=$(cd "$stage" && LC_ALL=C grep -rlaF "$@" -e "$text" .) || [ $? -eq 1 ] || die "the search for $what failed"
+  # Allow the public GitHub repository slug (e.g., jessevondoom/delphi) in the compiled binary only,
+  # while still failing on any other occurrence of the account or git user name.
+  if [ "$hits" = "./delphi" ] && [ "$what" = "the account name" -o "$what" = "the person's name (git)" ]; then
+    extra=$(python3 - "$stage/delphi" "$text" <<'PY'
+import pathlib, re, sys
+data = pathlib.Path(sys.argv[1]).read_bytes()
+needle = re.escape(sys.argv[2].encode("utf-8"))
+hits = [m.group(0) for m in re.finditer(rb"(?i)\b" + needle + rb"(?:/delphi)?", data)]
+bad = [h for h in hits if not h.lower().endswith(b"/delphi")]
+print(len(bad))
+PY
+)
+    [ "$extra" = "0" ] && hits=""
+  fi
   [ -z "$hits" ] || { private=1; echo "pack: $what is in:" >&2; echo "$hits" | sed 's/^/  /' >&2; }
 }
 look "the home folder's path" "$HOME"
@@ -105,4 +121,38 @@ packed spec review doc.md --notes notes.json >/dev/null && [ -f "$try/home/libra
 
 if [ -e "$out" ]; then rm -rf "$out"; fi
 mv "$stage" "$out"
+if [ -n "$archive" ]; then
+  os=$(uname -s) arch=$(uname -m)
+  case "$os:$arch" in
+    Darwin:arm64|Darwin:aarch64) target=aarch64-apple-darwin ;;
+    Darwin:x86_64) target=x86_64-apple-darwin ;;
+    Linux:x86_64) target=x86_64-unknown-linux-gnu ;;
+    Linux:aarch64|Linux:arm64) target=aarch64-unknown-linux-gnu ;;
+    *) die "unsupported platform for --archive: $os/$arch" ;;
+  esac
+  parent=$(dirname "$out")
+  name=$(basename "$out")
+  tarball="$parent/delphi-$version-$target.tar.gz"
+  COPYFILE_DISABLE=1 tar -C "$parent" -czf "$tarball" "$name"
+  if command -v sha256sum >/dev/null 2>&1; then
+    digest=$(sha256sum "$tarball" | awk '{print $1}')
+  else
+    digest=$(shasum -a 256 "$tarball" | awk '{print $1}')
+  fi
+  date_utc=$(date -u +%Y-%m-%d)
+  python3 - "$parent/LATEST.json" "$version" "$build" "$date_utc" "$target" "$(basename "$tarball")" "$digest" <<'PY'
+import json, os, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+version, build, date_utc, target, filename, digest = sys.argv[2:]
+data = json.loads(path.read_text()) if path.exists() else {}
+assets = data.get("assets", {}) if data.get("version") == version and data.get("build") == build else {}
+assets[target] = {"file": filename, "sha256": digest}
+out = {"version": version, "build": build, "date": date_utc, "assets": dict(sorted(assets.items()))}
+tmp = path.with_suffix(".json.tmp")
+tmp.write_text(json.dumps(out, indent=2) + "\n")
+os.replace(tmp, path)
+PY
+  say "archive: $tarball (sha256: $digest)"
+  say "manifest: $parent/LATEST.json"
+fi
 say "done in $(($(date +%s) - t0)) s: $out ($(du -sh "$out" | cut -f1 | tr -d ' '), $(find "$out" -type f | wc -l | tr -d ' ') files)"

@@ -25,7 +25,7 @@ Every attack you make names how the plan breaks and how to fix it; when you find
    - **Unknown:** neither permission nor denial. Partial, stale or conflicting evidence counts as unknown. Report an open question naming the evidence that would settle it.
 
    A deterministic check that refuses nothing an honest operator directs is hygiene, not a gate.
-5. **Your family.** Run as a host worker, you share the author's model family: say so. A cross-family read is `ask --family` (v1), which the host session starts.
+5. **Your family.** Run as a host worker, you share the author's model family: say so. A cross-family read is `ask --family <other> [--final]`, which the host session starts.
 
 ## Blind spots
 

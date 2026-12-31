@@ -168,14 +168,331 @@ impl Approval for AskPerson {
 pub fn command_with(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
     match ctx.args.first().map(String::as_str) {
         Some("start") => crate::share_start::start(ctx, approval),
+        Some("pull") if ctx.all => pull_all(ctx),
         Some("pull") => pull(ctx, approval),
+        Some("publish") if ctx.all || ctx.args.iter().any(|a| a == "--team") => publish_all(ctx, approval),
         Some("publish") => publish(ctx, approval),
         Some("verify") => verify(ctx),
         _ => fail(
             2,
-            "usage: share start <folder> --name <team> | share pull [<git-repository> <team-id> (<roster-file> | --fingerprint <hex>)] | share publish | share verify",
+            "usage: share start <folder> --name <team> | share pull [--all | <git-repository> <team-id> (<roster-file> | --fingerprint <hex>)] | share publish [--all | --team <id>] | share verify",
             "run `delphi help`",
         ),
+    }
+}
+
+/// Verify a candidate remote commit in `dir` against `pin` before fast-forwarding (`SHARE-16`, `SHARE-3`).
+/// Verifies both the Xenia snapshot signature AND every blob in the candidate git tree against `.delphi-team/files.txt`.
+fn verify_commit_against_pin(dir: &Path, rev: &str, pin: &TeamPin) -> Result<String, String> {
+    let files_bytes = git_output(Command::new("git").current_dir(dir).args(["cat-file", "blob", &format!("{rev}:{}", delphi_layers::SNAPSHOT_FILES)]))
+        .map_err(|e| format!("cannot read snapshot files at {rev}: {e}"))?;
+    if !files_bytes.status.success() {
+        return Err(format!("candidate commit {rev} has no {}", delphi_layers::SNAPSHOT_FILES));
+    }
+    let sig_bytes = git_output(Command::new("git").current_dir(dir).args(["cat-file", "blob", &format!("{rev}:{}", delphi_layers::SNAPSHOT_SIG)]))
+        .map_err(|e| format!("cannot read snapshot signature at {rev}: {e}"))?;
+    if !sig_bytes.status.success() {
+        return Err(format!("candidate commit {rev} has no {}", delphi_layers::SNAPSHOT_SIG));
+    }
+    let signed = delphi_xenia::team_sig::verify(&pin.id, &files_bytes.stdout, &sig_bytes.stdout)
+        .map_err(|e| format!("candidate snapshot signature failed: {e}"))?;
+    if !pin.roster.contains(&signed.kid) {
+        return Err(format!("candidate snapshot signer `{}` is not in the pinned roster", signed.kid));
+    }
+    let files_text = std::str::from_utf8(&files_bytes.stdout).map_err(|_| "candidate files.txt is not UTF-8".to_string())?;
+    let expected = listed(files_text);
+    let tree_list = git(Some(dir), &["ls-tree", "-rz", "--name-only", rev])?;
+    let actual_paths: BTreeSet<String> = tree_list
+        .split_terminator('\0')
+        .filter(|p| *p != delphi_layers::SNAPSHOT_FILES && *p != delphi_layers::SNAPSHOT_SIG)
+        .map(String::from)
+        .collect();
+    let expected_paths: BTreeSet<String> = expected.keys().cloned().collect();
+    if actual_paths != expected_paths {
+        return Err(format!("candidate commit {rev} tree differs from signed snapshot"));
+    }
+    for (path, expected_hash) in &expected {
+        let blob = git_output(Command::new("git").current_dir(dir).args(["cat-file", "blob", &format!("{rev}:{path}")]))
+            .map_err(|e| format!("cannot read {path} at {rev}: {e}"))?;
+        if !blob.status.success() || delphi_xenia::hash::of(&blob.stdout) != *expected_hash {
+            return Err(format!("candidate file `{path}` at {rev} does not match its signed hash"));
+        }
+    }
+    Ok(signed.kid)
+}
+
+/// `share pull --all`: fetch and verify each already-joined team before fast-forwarding (`SHARE-16`).
+fn pull_all(ctx: &Ctx) -> Outcome {
+    let lib = match library(ctx) {
+        Ok(l) => l,
+        Err(o) => return *o,
+    };
+    let mut pins = match Pins::load(&lib.root) {
+        Ok(p) => p,
+        Err(e) => return fail(2, e, "fix .local/layers.toml"),
+    };
+    let targets: Vec<TeamPin> = pins.all_teams().into_iter().cloned().collect();
+    if targets.is_empty() {
+        return Outcome {
+            code: 0,
+            verdict: "no joined teams to pull".into(),
+            text: "No joined teams yet. Join with: delphi share pull <repo> <team-id> --fingerprint <hex>\n".into(),
+            next: "none".into(),
+            data: json!({"teams": []}),
+            ..Default::default()
+        };
+    }
+    let mut results = Vec::new();
+    let mut lines = Vec::new();
+    let mut any_failed = false;
+    for pin in targets {
+        let tid = pin.id.clone();
+        if let Err(e) = git(Some(&pin.dir), &["fetch", "--quiet", "origin"]) {
+            any_failed = true;
+            lines.push(format!("- {tid}: failed (fetch: {e})"));
+            results.push(json!({"team": tid, "status": "failed", "reason": e}));
+            continue;
+        }
+        let remote_head = match git(Some(&pin.dir), &["rev-parse", "FETCH_HEAD"]) {
+            Ok(h) => h,
+            Err(e) => {
+                any_failed = true;
+                lines.push(format!("- {tid}: failed ({e})"));
+                results.push(json!({"team": tid, "status": "failed", "reason": e}));
+                continue;
+            }
+        };
+        if let Err(e) = verify_commit_against_pin(&pin.dir, &remote_head, &pin) {
+            any_failed = true;
+            lines.push(format!("- {tid}: refused as external without modifying checkout ({e})"));
+            results.push(json!({"team": tid, "status": "refused", "reason": e}));
+            continue;
+        }
+        // Check ancestry against accepted_head before advancing the checkout (SHARE-3, SHARE-16).
+        if let Some(accepted) = &pin.accepted_head {
+            if let Err(e) = git(Some(&pin.dir), &["merge-base", "--is-ancestor", accepted, &remote_head]) {
+                any_failed = true;
+                lines.push(format!("- {tid}: refused (candidate commit does not descend from accepted_head: {e})"));
+                results.push(json!({"team": tid, "status": "refused", "reason": "non-fast-forward ancestry"}));
+                continue;
+            }
+        }
+        if let Err(e) = git(Some(&pin.dir), &["merge", "--ff-only", &remote_head]) {
+            any_failed = true;
+            lines.push(format!("- {tid}: failed (fast-forward: {e})"));
+            results.push(json!({"team": tid, "status": "failed", "reason": e}));
+            continue;
+        }
+        match verify_team(&pin, &lib.root) {
+            Ok(verified) => {
+                show_instruction_changes(&pin, &verified);
+                pins.set_team(TeamPin { roster: verified.roster.clone(), accepted_head: Some(verified.head.clone()), ..pin });
+                if let Err(e) = pins.store(&lib.root) {
+                    any_failed = true;
+                    lines.push(format!("- {tid}: failed to save pins ({e})"));
+                    results.push(json!({"team": tid, "status": "failed", "reason": e}));
+                } else {
+                    lines.push(format!("- {tid}: accepted at {}", verified.head));
+                    results.push(json!({"team": tid, "status": "accepted", "head": verified.head, "signer": verified.signer}));
+                }
+            }
+            Err(e) => {
+                any_failed = true;
+                lines.push(format!("- {tid}: refused as external ({e})"));
+                results.push(json!({"team": tid, "status": "refused", "reason": e}));
+            }
+        }
+    }
+    let _ = crate::overview::write_index(&lib.root);
+    let text = lines.join("\n") + "\n";
+    Outcome {
+        code: if any_failed { 1 } else { 0 },
+        verdict: if any_failed { "one or more teams failed to pull".into() } else { "all joined teams pulled and verified".into() },
+        text,
+        next: if any_failed { "inspect refused/failed teams before trusting their content".into() } else { "run `delphi overview` to inspect updates".into() },
+        data: json!({"teams": results}),
+        ..Default::default()
+    }
+}
+
+/// `share publish --all` / `--team <id>`: preflight fetch, hold-back exclusions, per-project manifest,
+/// terminal confirmation per team repo, and per-team outcome table (`SHARE-14`, `SHARE-15`, `SHARE-16`, `D-120`).
+fn publish_all(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
+    let lib = match library(ctx) {
+        Ok(l) => l,
+        Err(o) => return *o,
+    };
+    let pins = match Pins::load(&lib.root) {
+        Ok(p) => p,
+        Err(e) => return fail(2, e, "fix .local/layers.toml"),
+    };
+    let mut only_team: Option<String> = None;
+    let mut remove_projects: Vec<String> = Vec::new();
+    let mut i = 1;
+    while i < ctx.args.len() {
+        match ctx.args[i].as_str() {
+            "--team" if i + 1 < ctx.args.len() => {
+                only_team = Some(ctx.args[i + 1].clone());
+                i += 2;
+            }
+            "--remove" if i + 1 < ctx.args.len() => {
+                let rem = &ctx.args[i + 1];
+                if !crate::project::valid_id(rem) {
+                    return fail(2, format!("invalid project id `{rem}` for --remove"), "pass a valid project id (no slashes or `..`)");
+                }
+                remove_projects.push(rem.clone());
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    let targets: Vec<TeamPin> = pins
+        .all_teams()
+        .into_iter()
+        .filter(|p| only_team.as_deref().is_none_or(|t| t == p.id))
+        .cloned()
+        .collect();
+    if targets.is_empty() {
+        return fail(2, "no matching joined team", "join a team first with `delphi share pull <repo> <team-id> --fingerprint <hex>`");
+    }
+    let holdback = match crate::team_updates::Holdback::load(&lib.root) {
+        Ok(h) => h,
+        Err(e) => return fail(2, e, "fix .local/share-holdback.toml"),
+    };
+    let reg = match crate::project::load_registry(&lib.root) {
+        Ok(r) => r,
+        Err(e) => return fail(2, e, "fix .local/projects.toml"),
+    };
+    let operator_slug = std::env::var("DELPHI_OPERATOR")
+        .ok()
+        .filter(|s| delphi_xenia::is_slug(s, 32))
+        .unwrap_or_else(|| "operator".into());
+
+    let mut lines = Vec::new();
+    let mut outcomes = Vec::new();
+    let mut any_failed = false;
+
+    for pin in targets {
+        let tid = pin.id.clone();
+        // Preflight fetch so stale accepted_head fails fast before prompting (SHARE-16).
+        if let Err(e) = git(Some(&pin.dir), &["fetch", "--quiet", "origin"]) {
+            any_failed = true;
+            lines.push(format!("- {tid}: skipped (fetch failed: {e})"));
+            outcomes.push(json!({"team": tid, "status": "skipped", "reason": format!("fetch failed: {e}")}));
+            continue;
+        }
+        if let (Some(accepted), Ok(remote)) = (&pin.accepted_head, git(Some(&pin.dir), &["rev-parse", "FETCH_HEAD"])) {
+            if remote != *accepted {
+                any_failed = true;
+                lines.push(format!("- {tid}: skipped (remote moved past accepted_head; run `delphi share pull --all` first)"));
+                outcomes.push(json!({"team": tid, "status": "skipped", "reason": "stale accepted_head"}));
+                continue;
+            }
+        }
+        let mut manifest_lines = Vec::new();
+        let mut staged_files: Files = Files::new();
+        let mut skipped_separate = Vec::new();
+        let mut skipped_manual = Vec::new();
+
+        for (pid, entry) in &reg.projects {
+            let Some(root) = entry.folders.first() else { continue };
+            let Ok(pf) = crate::project::read_project_file(&root.join(crate::project::FILE)) else { continue };
+            if !pf.share_teams.iter().any(|t| t == &tid) {
+                continue;
+            }
+            if crate::project::is_separate(&lib.root, pid).unwrap_or(true) {
+                skipped_separate.push(entry.name.clone());
+                continue;
+            }
+            if pf.share_mode.as_deref() == Some("manual") {
+                skipped_manual.push(entry.name.clone());
+                continue;
+            }
+            match crate::team_updates::project_files(&lib.root, pid, root, &operator_slug, &pf.share_docs, &holdback) {
+                Ok(proj) => {
+                    manifest_lines.push(format!(
+                        "  - {} ({pid}): {} files, {} held back, docs: [{}]",
+                        entry.name,
+                        proj.files.len(),
+                        proj.held_back,
+                        proj.doc_names.join(", ")
+                    ));
+                    staged_files.extend(proj.files);
+                }
+                Err(e) => {
+                    any_failed = true;
+                    manifest_lines.push(format!("  - {} ({pid}): refused ({e})", entry.name));
+                }
+            }
+        }
+        for rem in &remove_projects {
+            manifest_lines.push(format!("  - remove updates/{operator_slug}/{rem}/ (prior git history persists)"));
+        }
+        if !skipped_separate.is_empty() {
+            manifest_lines.push(format!("  - skipped separate projects: {}", skipped_separate.join(", ")));
+        }
+        if !skipped_manual.is_empty() {
+            manifest_lines.push(format!("  - skipped manual-mode projects: {}", skipped_manual.join(", ")));
+        }
+        if staged_files.is_empty() && remove_projects.is_empty() {
+            lines.push(format!("- {tid}: skipped (no opted-in sweep projects)"));
+            outcomes.push(json!({"team": tid, "status": "skipped", "reason": "no opted-in sweep projects"}));
+            continue;
+        }
+        let preview = format!(
+            "Publish sweep to team `{tid}`:\n{}\nNote: Secret checks inspect filenames and patterns, not sensitive prose. Pushed git history persists.",
+            manifest_lines.join("\n")
+        );
+        if let Err(e) = approval.approve(&preview) {
+            any_failed = true;
+            lines.push(format!("- {tid}: refused ({e})"));
+            outcomes.push(json!({"team": tid, "status": "refused", "reason": e}));
+            continue;
+        }
+        let mut write_failed = false;
+        for (rel, bytes) in &staged_files {
+            let dest = pin.dir.join(rel);
+            if let Some(parent) = dest.parent() {
+                if let Err(e) = fs::create_dir_all(parent) {
+                    any_failed = true;
+                    write_failed = true;
+                    lines.push(format!("- {tid}: local-only ({e})"));
+                    outcomes.push(json!({"team": tid, "status": "local-only", "reason": e.to_string()}));
+                    break;
+                }
+            }
+            if let Err(e) = fs::write(&dest, bytes) {
+                any_failed = true;
+                write_failed = true;
+                lines.push(format!("- {tid}: local-only ({e})"));
+                outcomes.push(json!({"team": tid, "status": "local-only", "reason": e.to_string()}));
+                break;
+            }
+        }
+        if write_failed {
+            continue;
+        }
+        let op_root = pin.dir.join(crate::team_updates::UPDATES_DIR).join(&operator_slug);
+        for rem in &remove_projects {
+            let target = op_root.join(rem);
+            if let (Ok(canon_op), Ok(canon_target)) = (fs::canonicalize(&op_root), fs::canonicalize(&target)) {
+                if canon_target.parent() == Some(canon_op.as_path()) && canon_target.is_dir() {
+                    let _ = fs::remove_dir_all(&canon_target);
+                }
+            }
+        }
+        lines.push(format!("- {tid}: staged ({} files); run `delphi share publish` to sign and push", staged_files.len()));
+        outcomes.push(json!({"team": tid, "status": "staged", "files": staged_files.len()}));
+    }
+
+    let text = lines.join("\n") + "\n";
+    Outcome {
+        code: if any_failed { 1 } else { 0 },
+        verdict: if any_failed { "publish sweep completed with skipped/refused teams".into() } else { "publish sweep staged".into() },
+        text,
+        next: "run `delphi share publish` in each team checkout to sign and push".into(),
+        data: json!({"teams": outcomes}),
+        ..Default::default()
     }
 }
 
@@ -374,10 +691,25 @@ pub(crate) fn off_rewritten(changes: &[(String, String)]) -> String {
 /// or left meanwhile is not undone. Any old team-id entry in `off` is rewritten to `team` / `team:<name>` before storing.
 fn store_team(pins: &Pins, was: Option<&str>, library: &Path) -> Result<Vec<(String, String)>, String> {
     let mut now = Pins::load(library)?;
-    if now.team.as_ref().map(|t| t.id.as_str()) != was {
-        return Err("the team in .local/layers.toml changed while this ran, so nothing was written".into());
+    if let Some(expected_id) = was {
+        if now.team_by_id(expected_id).is_none() {
+            return Err("the team in .local/layers.toml changed while this ran, so nothing was written".into());
+        }
+        if let Some(updated) = pins.team_by_id(expected_id).cloned() {
+            now.set_team(updated);
+        }
+    } else {
+        if !now.all_teams().is_empty() {
+            return Err("the team in .local/layers.toml changed while this ran, so nothing was written".into());
+        }
+        if let Some(new_pin) = pins.team.clone() {
+            now.set_team(new_pin);
+        } else {
+            for t in pins.teams.values() {
+                now.set_team(t.clone());
+            }
+        }
     }
-    now.team = pins.team.clone();
     let rewritten = now.rewrite_team_off();
     now.store(library)?;
     Ok(rewritten)
@@ -555,7 +887,7 @@ fn publish(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
         Ok(p) => p,
         Err(e) => return fail(2, e, "fix .local/layers.toml"),
     };
-    let Some(pin) = pins.team.clone() else {
+    let Some(pin) = pins.all_teams().into_iter().next().cloned() else {
         return fail(2, "no joined team", "run the first `share pull <repo> <team-id> <roster-file>`");
     };
     let tree_now = match delphi_layers::team_snapshot(&pin.dir) {
@@ -685,7 +1017,7 @@ fn publish(ctx: &Ctx, approval: &mut dyn Approval) -> Outcome {
         return fail(1, format!("{e}; the signed commit remains local"), "check the remote and reconcile the local commit before retrying");
     }
     let was = pin.id.clone();
-    pins.team = Some(TeamPin { roster: next_roster, accepted_head: Some(new_head.clone()), ..pin });
+    pins.set_team(TeamPin { roster: next_roster, accepted_head: Some(new_head.clone()), ..pin });
     let rewritten = match store_team(&pins, Some(&was), &lib.root) {
         Ok(r) => r,
         Err(e) => return fail(2, e, "the publish reached git; repair the pins file, then run `share verify`"),
@@ -712,7 +1044,7 @@ fn verify(ctx: &Ctx) -> Outcome {
         Ok(p) => p,
         Err(e) => return fail(2, e, "fix .local/layers.toml"),
     };
-    let Some(pin) = pins.team else {
+    let Some(pin) = pins.all_teams().into_iter().next().cloned() else {
         return fail(2, "no joined team", "run the first share pull");
     };
     match verify_team(&pin, &lib.root) {

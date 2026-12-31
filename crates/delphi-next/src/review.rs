@@ -309,12 +309,16 @@ fn status_data(ctx: &Ctx, library: &Library, place: &Place) -> Value {
     } else {
         crate::messaging::status_unread(&library.root, project_id)
     };
+    let summary = crate::summary::status_json(&library.root, project_id);
     let facts = json!({
         "built": status_built(repo),
         "on_main": status_on_main(repo),
         "installed": status_installed(ctx, repo),
         "tried_live": status_tried_live(repo),
         "unread": unread,
+        "board": summary["board"],
+        "log": summary["log"],
+        "log_total": summary["log_total"],
     });
     let hash = crate::library::sha256_hex(facts.to_string().as_bytes());
     let mut out = facts;
