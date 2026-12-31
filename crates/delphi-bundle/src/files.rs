@@ -78,12 +78,18 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, r: &mut Report) {
     let Some(files) = obj.get("files").and_then(|x| x.as_object()) else {
         return r.fail(5, FILES_JSON, "`files` must be an object");
     };
-    // serde_json sorts keys on parse, so the order is read from the raw text: each entry starts `"path": {`.
-    let text = String::from_utf8_lossy(&raw);
-    let order = regex::Regex::new(r#""((?:[^"\\]|\\.)*)"\s*:\s*\{\s*"blake3""#).unwrap();
-    let keys: Vec<String> = order.captures_iter(&text).map(|c| c[1].to_string()).collect();
-    if keys.windows(2).any(|w| w[0].as_bytes() >= w[1].as_bytes()) {
-        r.fail(5, FILES_JSON, "keys are not in strictly increasing bytewise order");
+    // serde_json stores object keys in a map, so duplicate keys and bytewise order are checked directly on the raw JSON.
+    let text = match std::str::from_utf8(&raw) {
+        Ok(t) => t,
+        Err(e) => return r.fail(5, FILES_JSON, format!("not valid UTF-8: {}", e)),
+    };
+    match raw_files_keys(text) {
+        Err(why) => r.fail(5, FILES_JSON, why),
+        Ok(keys) => {
+            if keys.windows(2).any(|w| w[0].as_bytes() >= w[1].as_bytes()) {
+                r.fail(5, FILES_JSON, "keys are not in strictly increasing bytewise order");
+            }
+        }
     }
     let listed: BTreeSet<&String> = files.keys().collect();
     let on_disk: BTreeSet<&str> = tree.entries.iter().map(|e| e.path.as_str()).filter(|p| !UNLISTED.contains(p)).collect();
@@ -111,6 +117,132 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, r: &mut Report) {
         }
     }
     r.bundle_hash = Some(bundle_hash(&raw));
+}
+
+/// Strict raw-JSON object scanner: rejects duplicate keys in every object and returns the decoded keys of the
+/// top-level `"files"` object in document order.
+fn raw_files_keys(text: &str) -> Result<Vec<String>, String> {
+    struct Scanner<'a> {
+        src: &'a [u8],
+        pos: usize,
+        files_keys: Vec<String>,
+    }
+
+    impl<'a> Scanner<'a> {
+        fn ws(&mut self) {
+            while self.pos < self.src.len() && matches!(self.src[self.pos], b' ' | b'\t' | b'\r' | b'\n') {
+                self.pos += 1;
+            }
+        }
+
+        fn take(&mut self, b: u8) -> Result<(), String> {
+            self.ws();
+            if self.src.get(self.pos) == Some(&b) {
+                self.pos += 1;
+                Ok(())
+            } else {
+                Err(format!("expected `{}` in strict JSON", b as char))
+            }
+        }
+
+        fn string(&mut self) -> Result<String, String> {
+            self.ws();
+            if self.src.get(self.pos) != Some(&b'"') {
+                return Err("expected JSON string".into());
+            }
+            let start = self.pos;
+            self.pos += 1;
+            while self.pos < self.src.len() {
+                match self.src[self.pos] {
+                    b'\\' => self.pos += 2,
+                    b'"' => {
+                        self.pos += 1;
+                        let raw = std::str::from_utf8(&self.src[start..self.pos]).map_err(|e| format!("not valid UTF-8: {}", e))?;
+                        return serde_json::from_str(raw).map_err(|e| format!("invalid JSON string: {}", e));
+                    }
+                    _ => self.pos += 1,
+                }
+            }
+            Err("unterminated JSON string".into())
+        }
+
+        fn value(&mut self, collect_keys: bool) -> Result<(), String> {
+            self.ws();
+            match self.src.get(self.pos) {
+                Some(b'{') => self.object(collect_keys, false),
+                Some(b'[') => {
+                    self.pos += 1;
+                    self.ws();
+                    if self.src.get(self.pos) == Some(&b']') {
+                        self.pos += 1;
+                        return Ok(());
+                    }
+                    loop {
+                        self.value(false)?;
+                        self.ws();
+                        match self.src.get(self.pos) {
+                            Some(b',') => self.pos += 1,
+                            Some(b']') => {
+                                self.pos += 1;
+                                return Ok(());
+                            }
+                            _ => return Err("expected `,` or `]` in JSON array".into()),
+                        }
+                    }
+                }
+                Some(b'"') => {
+                    self.string()?;
+                    Ok(())
+                }
+                Some(_) => {
+                    while self.pos < self.src.len() && !matches!(self.src[self.pos], b' ' | b'\t' | b'\r' | b'\n' | b',' | b']' | b'}') {
+                        self.pos += 1;
+                    }
+                    Ok(())
+                }
+                None => Err("unexpected end of JSON".into()),
+            }
+        }
+
+        fn object(&mut self, collect_keys: bool, is_root: bool) -> Result<(), String> {
+            self.take(b'{')?;
+            self.ws();
+            if self.src.get(self.pos) == Some(&b'}') {
+                self.pos += 1;
+                return Ok(());
+            }
+            let mut seen = BTreeSet::new();
+            loop {
+                let key = self.string()?;
+                if !seen.insert(key.clone()) {
+                    return Err(format!("duplicate key `{}`", key));
+                }
+                let is_files = is_root && key == "files";
+                if collect_keys {
+                    self.files_keys.push(key);
+                }
+                self.take(b':')?;
+                self.value(is_files)?;
+                self.ws();
+                match self.src.get(self.pos) {
+                    Some(b',') => self.pos += 1,
+                    Some(b'}') => {
+                        self.pos += 1;
+                        return Ok(());
+                    }
+                    _ => return Err("expected `,` or `}` in JSON object".into()),
+                }
+            }
+        }
+    }
+
+    let mut sc = Scanner { src: text.as_bytes(), pos: 0, files_keys: Vec::new() };
+    sc.object(false, true)?;
+    sc.ws();
+    if sc.pos != sc.src.len() {
+        return Err("trailing content after JSON object".into());
+    }
+    Ok(sc.files_keys)
 }
 
 /// Step 6 (`specs/023` §10, `specs/024` §2.1): a `sig.json` must verify, strictly, over this bundle's `org`, `name`,
@@ -152,5 +284,41 @@ pub fn check_signature(tree: &Tree, m: Option<&Manifest>, r: &mut Report) {
                 }
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::Manifest;
+
+    fn test_manifest() -> Manifest {
+        Manifest { name: "demo".into(), org: "acme".into(), version: "1.0.0".into(), ..Manifest::default() }
+    }
+
+    #[test]
+    fn raw_files_keys_checks_order_when_bytes_precedes_blake3() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        std::fs::create_dir_all(dir.join(".delphi-bundle")).unwrap();
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        std::fs::write(dir.join("b.txt"), "b").unwrap();
+        let ha = hex(&blake3::hash(b"a"));
+        let hb = hex(&blake3::hash(b"b"));
+        let out_of_order = format!(
+            "{{\n  \"bundle\": 1, \"name\": \"demo\", \"org\": \"acme\", \"version\": \"1.0.0\",\n  \"files\": {{\n    \"b.txt\": {{ \"bytes\": 1, \"blake3\": \"{hb}\" }},\n    \"a.txt\": {{ \"bytes\": 1, \"blake3\": \"{ha}\" }}\n  }}\n}}\n"
+        );
+        std::fs::write(dir.join(FILES_JSON), out_of_order).unwrap();
+        let mut r = Report::default();
+        check(&Tree::open(dir), Some(&test_manifest()), &mut r);
+        assert!(r.fails.iter().any(|f| f.step == 5 && f.msg.contains("bytewise order")), "{:?}", r.fails);
+    }
+
+    #[test]
+    fn raw_files_keys_rejects_duplicate_keys() {
+        let dup_entry = r#"{"bundle":1,"name":"demo","org":"acme","version":"1.0.0","files":{"a.txt":{"blake3":"x","bytes":1},"a.txt":{"blake3":"y","bytes":1}}}"#;
+        assert!(raw_files_keys(dup_entry).unwrap_err().contains("duplicate key `a.txt`"));
+        let dup_inner = r#"{"bundle":1,"files":{"a.txt":{"blake3":"x","blake3":"y","bytes":1}}}"#;
+        assert!(raw_files_keys(dup_inner).unwrap_err().contains("duplicate key `blake3`"));
     }
 }

@@ -1820,6 +1820,15 @@ pub fn run(ctx: &Ctx) -> Outcome {
             results.extend(evaluate_demand(d, &draft_text));
         }
     }
+    for (line, badge) in crate::names::invalid_badges(&draft_text) {
+        results.push(DraftResult {
+            skill: "roles".into(),
+            line,
+            level: Level::Failed,
+            kind: "badge",
+            message: crate::names::invalid_badge_message(&badge),
+        });
+    }
 
     let path_str = draft_path.display().to_string();
     let failed = results.iter().filter(|r| r.level == Level::Failed).count();
@@ -2636,5 +2645,26 @@ mod tests {
         assert!(r_no_pipe[0].message.contains("1 column(s), expected 2"), "r: {r_no_pipe:?}");
         assert_eq!(r_no_pipe[1].line, 5);
         assert!(r_no_pipe[1].message.contains("invalid value `bogus`"), "r: {r_no_pipe:?}");
+    }
+
+    #[test]
+    fn draft_check_flags_invalid_badge_and_allows_valid_badge() {
+        let tmp = tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("skills")).unwrap();
+
+        let valid = tmp.path().join("valid.md");
+        std::fs::write(&valid, "**⟦•─•⟧ Athena (orchestrator, via delphi)**\nAll good.\n").unwrap();
+        let args = vec!["check".into(), "--draft".into(), valid.display().to_string(), "--release-dir".into(), tmp.path().display().to_string()];
+        let (stdout, _stderr, code) = cli_run(&args);
+        assert_eq!(code, 0, "valid badge should pass: {stdout}");
+        assert!(!stdout.contains("unknown role badge"), "{stdout}");
+
+        let invalid = tmp.path().join("invalid.md");
+        std::fs::write(&invalid, "**⟦◊⟧ Athena (orchestrator, via delphi)**\nOops.\n").unwrap();
+        let args = vec!["check".into(), "--draft".into(), invalid.display().to_string(), "--release-dir".into(), tmp.path().display().to_string()];
+        let (stdout, _stderr, code) = cli_run(&args);
+        assert_eq!(code, 1, "invented badge should fail: {stdout}");
+        assert!(stdout.contains("unknown role badge `⟦◊⟧`"), "{stdout}");
+        assert!(stdout.contains("roles/NAMES.toml"), "{stdout}");
     }
 }

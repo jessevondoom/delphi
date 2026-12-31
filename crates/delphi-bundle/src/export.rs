@@ -23,6 +23,10 @@ pub fn is_app_key(rel: &str) -> bool {
 
 fn manifest_of(src: &Path, host: &dyn Host) -> Result<Manifest, String> {
     let r = crate::validate(src, &Options::default(), host);
+    if !r.passed() {
+        let first = r.fails.first().map(|f| format!("step {}: {} ({})", f.step, f.at, f.msg)).unwrap_or_else(|| "validation failed".into());
+        return Err(format!("the bundle failed validation ({} failure(s)): {}", r.fails.len(), first));
+    }
     r.manifest.ok_or_else(|| "the bundle has no readable bundle.toml".to_string())
 }
 
@@ -200,4 +204,28 @@ fn goal_titles(text: &str) -> Vec<String> {
         }
     }
     out.into_iter().filter(|(_, active)| *active).map(|(t, _)| t).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manifest_of_rejects_bundle_failing_validation() {
+        struct DummyHost;
+        impl Host for DummyHost {
+            fn provenance(&self, _text: &str) -> Vec<String> {
+                Vec::new()
+            }
+            fn skill_errors(&self, _fm: &serde_yaml::Mapping, _dir: &str) -> Vec<String> {
+                Vec::new()
+            }
+            fn role_scope(&self, _role: &str) -> Option<crate::RoleScope> {
+                None
+            }
+        }
+        let t = tempfile::tempdir().unwrap();
+        let err = manifest_of(t.path(), &DummyHost).unwrap_err();
+        assert!(err.contains("failed validation"), "{err}");
+    }
 }

@@ -290,16 +290,16 @@ pub fn import(src: &Path, out: &Path, o: &ImportOpts, host: &dyn Host) -> Result
     }
     // The servers: a scratch tree of the two files is enough for the reader, which never touches the filesystem outside it.
     let scratch = tempdir_like(out)?;
-    for (rel, p) in [(".mcp.json", src.join(".mcp.json")), (".claude-plugin/plugin.json", plugin_path.clone())] {
-        if let Some(t) = read_small(&p) {
-            let d = scratch.join(rel);
-            fs::create_dir_all(d.parent().unwrap()).ok();
-            fs::write(d, t).ok();
+    let staged = (|| -> Result<Vec<mcp_decl::McpServer>, String> {
+        for (rel, p) in [(".mcp.json", src.join(".mcp.json")), (".claude-plugin/plugin.json", plugin_path.clone())] {
+            if let Some(t) = read_small(&p) {
+                stage_file(&scratch, rel, &t)?;
+            }
         }
-    }
-    let servers = mcp_decl::read(&crate::Tree::open(&scratch)).map_err(|e| vec![e]);
+        mcp_decl::read(&crate::Tree::open(&scratch))
+    })();
     let _ = fs::remove_dir_all(&scratch);
-    let servers = servers?;
+    let servers = staged.map_err(|e| vec![e])?;
     let bad: Vec<String> = servers.iter().flat_map(|s| s.problems.iter().map(move |p| format!("refused: MCP server `{}`: {}", s.name, p))).collect();
     if !bad.is_empty() {
         return Err(bad);
@@ -368,6 +368,12 @@ pub fn import(src: &Path, out: &Path, o: &ImportOpts, host: &dyn Host) -> Result
         row(&mut rows, "note", Outcome::Imported, n);
     }
     Ok(Imported { rows, name, org, report })
+}
+
+fn stage_file(scratch: &Path, rel: &str, contents: &str) -> Result<(), String> {
+    let d = scratch.join(rel);
+    fs::create_dir_all(d.parent().ok_or_else(|| format!("{}: no parent directory", rel))?).map_err(|e| format!("{}: {}", rel, e))?;
+    fs::write(&d, contents).map_err(|e| format!("{}: {}", rel, e))
 }
 
 fn tempdir_like(out: &Path) -> Result<PathBuf, Vec<String>> {
@@ -626,5 +632,14 @@ mod temp_tests {
         let all: std::collections::HashSet<&PathBuf> = back.iter().chain(&at_once).collect();
         assert_eq!(all.len(), back.len() + at_once.len(), "a scratch folder was shared");
         assert!(all.iter().all(|p| p.is_dir() && p.parent() == Some(t.path())), "each is a folder beside the output");
+    }
+
+    #[test]
+    fn stage_file_propagates_errors_instead_of_swallowing() {
+        let t = tempfile::tempdir().unwrap();
+        let blocker = t.path().join(".claude-plugin");
+        fs::write(&blocker, "not a directory").unwrap();
+        let err = stage_file(t.path(), ".claude-plugin/plugin.json", "{}").unwrap_err();
+        assert!(err.contains(".claude-plugin/plugin.json"), "{err}");
     }
 }

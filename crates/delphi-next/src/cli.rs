@@ -1415,7 +1415,17 @@ pub(crate) fn check_text(ctx: &Ctx, lib: Result<&Library, &str>, file: &str, tex
         if !folder.is_dir() {
             return refuse(format!("no repository at {}", folder.display()), "pass --repo <dir>");
         }
-        return Ok(answer::check(&folder, lib, file, text));
+        let mut found = answer::check(&folder, lib, file, text);
+        for (line, badge) in crate::names::invalid_badges(text) {
+            found.push(check::Finding {
+                path: file.into(),
+                line,
+                rule: "ROLE-9",
+                level: check::Level::Failed,
+                reason: crate::names::invalid_badge_message(&badge),
+            });
+        }
+        return Ok(found);
     }
     let (path, lib) = match lib {
         Ok(l) => (Path::new(file), l),

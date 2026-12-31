@@ -45,8 +45,28 @@ fn lock(path: &Path) -> Result<std::fs::File, String> {
     unsafe extern "C" {
         fn flock(fd: i32, operation: i32) -> i32;
     }
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt;
     let failed = |why: String| format!("cannot lock {}: {why}", path.display());
-    let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path).map_err(|e| failed(e.to_string()))?;
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(failed("symbolic link; never followed".into()));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        #[cfg(target_os = "macos")]
+        const O_NOFOLLOW: i32 = 0x0100;
+        #[cfg(target_os = "linux")]
+        const O_NOFOLLOW: i32 = 0x0002_0000;
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        const O_NOFOLLOW: i32 = 0;
+        if O_NOFOLLOW != 0 {
+            options.custom_flags(O_NOFOLLOW);
+        }
+        options.mode(0o600);
+    }
+    let file = options.open(path).map_err(|e| failed(e.to_string()))?;
     let until = Instant::now() + WAIT;
     // SAFETY: the descriptor stays open in `file`; LOCK_EX | LOCK_NB is a bounded try.
     while unsafe { flock(file.as_raw_fd(), 2 | 4) } != 0 {
@@ -232,5 +252,17 @@ mod tests {
         let got = super::lock(&pipe);
         assert!(from.elapsed() < super::WAIT, "it waited: {got:?}");
         assert!(!cfg!(target_os = "macos") || got.unwrap_err().contains("not supported"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn share_3_a_symlink_lock_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        std::fs::write(&target, "").unwrap();
+        let link = tmp.path().join("team.write-lock");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let err = super::lock(&link).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
     }
 }

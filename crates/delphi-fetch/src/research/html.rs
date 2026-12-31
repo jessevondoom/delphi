@@ -248,20 +248,25 @@ fn convert(html: &str, base: &str, max_chars: usize, images: bool) -> Converted 
             }
             continue;
         }
+        let close_link = |out: &mut String, link: &mut Option<(String, usize)>| {
+            if let Some((href, start)) = link.take() {
+                if start <= out.len() && out.is_char_boundary(start) {
+                    let label = out[start..].trim().to_string();
+                    out.truncate(start);
+                    if images && label.starts_with("![") && label.ends_with(')') && find_images(&label).len() == 1 && find_images(&label)[0].end == label.len() {
+                        out.push_str(&label); // a picture that was a link: the picture alone
+                    } else if !label.is_empty() {
+                        out.push_str(&format!("[{}]({})", label, href));
+                    }
+                }
+            }
+        };
         if closing {
             if let Some(p) = stack.iter().rposition(|(n, _)| *n == name) {
                 let (_, text) = stack.remove(p);
                 stack.truncate(p);
                 if name == "a" {
-                    if let Some((href, start)) = link.take() {
-                        let label = out[start..].trim().to_string();
-                        out.truncate(start);
-                        if images && label.starts_with("![") && label.ends_with(')') && find_images(&label).len() == 1 && find_images(&label)[0].end == label.len() {
-                            out.push_str(&label); // a picture that was a link: the picture alone
-                        } else if !label.is_empty() {
-                            out.push_str(&format!("[{}]({})", label, href));
-                        }
-                    }
+                    close_link(&mut out, &mut link);
                     continue;
                 }
                 if name == "pre" {
@@ -278,7 +283,8 @@ fn convert(html: &str, base: &str, max_chars: usize, images: bool) -> Converted 
             }
             continue;
         }
-        let block = |out: &mut String| {
+        let block = |out: &mut String, link: &mut Option<(String, usize)>| {
+            close_link(out, link);
             let t = out.trim_end_matches(' ').len();
             out.truncate(t);
             if !out.is_empty() && !out.ends_with("\n\n") {
@@ -288,13 +294,13 @@ fn convert(html: &str, base: &str, max_chars: usize, images: bool) -> Converted 
         let mut close = String::new();
         match name.as_str() {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                block(&mut out);
+                block(&mut out, &mut link);
                 out.push_str(&"#".repeat(name[1..].parse::<usize>().unwrap_or(2)));
                 out.push(' ');
                 close = "\n\n".into();
             }
             "p" | "div" | "section" | "article" | "main" | "table" | "ul" | "ol" | "dl" | "figure" | "figcaption" | "tr" | "header" => {
-                block(&mut out);
+                block(&mut out, &mut link);
                 close = "\n\n".into();
             }
             "li" | "dt" | "dd" => {
@@ -305,12 +311,12 @@ fn convert(html: &str, base: &str, max_chars: usize, images: bool) -> Converted 
                 close = "\n".into();
             }
             "blockquote" => {
-                block(&mut out);
+                block(&mut out, &mut link);
                 out.push_str("> ");
                 close = "\n\n".into();
             }
             "pre" => {
-                block(&mut out);
+                block(&mut out, &mut link);
                 out.push_str("```\n");
                 in_pre = true;
                 close = "\n```\n\n".into();
@@ -351,7 +357,7 @@ fn convert(html: &str, base: &str, max_chars: usize, images: bool) -> Converted 
             }
             "br" => out.push_str("  \n"),
             "hr" => {
-                block(&mut out);
+                block(&mut out, &mut link);
                 out.push_str("---\n\n");
             }
             "a" => {
@@ -373,7 +379,9 @@ fn convert(html: &str, base: &str, max_chars: usize, images: bool) -> Converted 
         }
     }
     if let Some((_, start)) = link {
-        out.truncate(start); // an unclosed link keeps its text, without the markup
+        if start <= out.len() && out.is_char_boundary(start) {
+            out.truncate(start); // an unclosed link keeps its text, without the markup
+        }
     }
     let mut md = String::new();
     let mut blank = 0;
@@ -516,6 +524,20 @@ See <a href="/wiki/Consensus#cite">consensus</a> and <a href="https://example.or
             let _ = find_images(hostile);
         }
         assert_eq!(strip_images("a ![x](https://u/1.png) b ![y](https://u/2.png) c"), "a  b  c");
+    }
+
+    #[test]
+    fn block_element_inside_link_does_not_panic() {
+        for html in [
+            r#"<a href="https://x.org/a">   <div>hi</div></a>"#,
+            r#"<a href="https://x.org/a">   <p>hello</p>"#,
+            r#"<p>before   <a href="https://x.org/a">   <h2>title</h2></a></p>"#,
+            r#"<a href="https://x.org/a"><span>hi</span>   <div>world</div></a>"#,
+            r#"<a href="https://x.org/a">   <hr></a>"#,
+        ] {
+            let md = to_markdown(html, "https://x.org/", 1000).markdown;
+            assert!(!md.is_empty(), "{html}");
+        }
     }
 
     #[test]

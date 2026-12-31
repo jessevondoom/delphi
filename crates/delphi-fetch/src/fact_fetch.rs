@@ -372,10 +372,13 @@ async fn fetch_raw(policy: &FetchPolicy, url: &str, agent: &str, extra_types: &[
             let next = cur.join(loc).map_err(|_| fail(Refusal::BadUrl("bad redirect target"), &redirects))?;
             let mut rec = Redirect { from: cur.to_string(), to: next.to_string(), status, followed: false };
             // The address rule comes first, so a redirect to a private host is reported as that.
-            if let Err(r) = vet(policy, &next).await {
-                redirects.push(rec);
-                return Err(fail(r, &redirects));
-            }
+            let next_checked = match vet(policy, &next).await {
+                Ok(c) => c,
+                Err(r) => {
+                    redirects.push(rec);
+                    return Err(fail(r, &redirects));
+                }
+            };
             if origin_of(&next) != first {
                 redirects.push(rec);
                 return Err(fail(Refusal::CrossOriginRedirect, &redirects));
@@ -386,7 +389,7 @@ async fn fetch_raw(policy: &FetchPolicy, url: &str, agent: &str, extra_types: &[
             }
             rec.followed = true;
             redirects.push(rec);
-            checked = vet(policy, &next).await.map_err(|r| fail(r, &redirects))?;
+            checked = next_checked;
             cur = next;
             continue;
         }
@@ -525,8 +528,9 @@ impl SnapshotStore {
             "id": s.id, "status": s.status, "content_type": s.content_type, "truncated": s.truncated, "retrieved": s.retrieved, "cloaked": s.cloaked,
             "final_url": s.final_url.0, "headers": s.headers.0, "redirects": s.redirects.0,
         });
+        let meta_bytes = serde_json::to_vec_pretty(&meta).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         self.write_atomic(&format!("{}.body", s.id), &s.body)?;
-        self.write_atomic(&format!("{}.json", s.id), serde_json::to_vec_pretty(&meta).unwrap_or_default().as_slice())
+        self.write_atomic(&format!("{}.json", s.id), &meta_bytes)
     }
 
     fn write_atomic(&self, name: &str, bytes: &[u8]) -> std::io::Result<()> {

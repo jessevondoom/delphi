@@ -488,7 +488,8 @@ impl<'a> Doc<'a> {
                                 return None;
                             };
                             if kind == "n" && o > 0 {
-                                out.push(((first + i) as u32, X::Offset(o as usize)));
+                                let num = first.checked_add(i).and_then(|n| u32::try_from(n).ok())?;
+                                out.push((num, X::Offset(o as usize)));
                             }
                         }
                     }
@@ -533,7 +534,9 @@ impl<'a> Doc<'a> {
                     let f2 = field(pos + w[0], w[1]);
                     let f3 = field(pos + w[0] + w[1], w[2]);
                     pos += rec;
-                    let num = (*first + i) as u32;
+                    let Some(num) = first.checked_add(i).and_then(|n| u32::try_from(n).ok()) else {
+                        break;
+                    };
                     match t {
                         1 => out.push((num, X::Offset(f2 as usize))),
                         2 => out.push((num, X::InStream { stm: f2 as u32, idx: f3 as u32 })),
@@ -843,6 +846,9 @@ impl<'a> Doc<'a> {
         let columns = get("Columns", 1).clamp(1, 1 << 20) as usize;
         let bpp = (colors * bpc).div_ceil(8).max(1);
         let rowlen = (colors * bpc * columns).div_ceil(8);
+        if rowlen == 0 || rowlen > data.len() || rowlen > (1 << 20) {
+            return data;
+        }
         if predictor == 2 {
             // TIFF predictor, 8 bits per component only
             if bpc != 8 {
@@ -1080,9 +1086,11 @@ fn lzw(data: &[u8], early: bool, cap: usize) -> Result<Vec<u8>, DocError> {
             };
             out.extend_from_slice(&entry);
             if let Some(p) = prev.take() {
-                let mut e = p;
-                e.push(entry[0]);
-                table.push(e);
+                if table.len() < 4096 {
+                    let mut e = p;
+                    e.push(entry[0]);
+                    table.push(e);
+                }
             }
             let size = table.len() + usize::from(early);
             width = if size >= 2048 {
@@ -1124,6 +1132,33 @@ mod tests {
         assert!(run_length(&[129, 0].repeat(100), 100).is_err());
         assert!(ascii85(&b"z".repeat(100), 100).is_err());
         assert!(inflate(&[0x78, 0x9c, 0xff, 0xff], 100).is_err());
+    }
+
+    #[test]
+    fn predict_rejects_rowlen_larger_than_data_or_cap() {
+        let limits = Limits::default();
+        let doc = Doc {
+            data: &[],
+            limits: &limits,
+            xref: HashMap::new(),
+            trailer: Dict::new(),
+            cache: RefCell::new(HashMap::new()),
+            objstm: RefCell::new(HashMap::new()),
+            budget: Cell::new(1000),
+            decoded: Cell::new(0),
+            depth: Cell::new(0),
+            rebuilt: false,
+        };
+        let mut parms = Dict::new();
+        parms.insert("Predictor".into(), Obj::Int(12));
+        parms.insert("Colors".into(), Obj::Int(32));
+        parms.insert("BitsPerComponent".into(), Obj::Int(16));
+        parms.insert("Columns".into(), Obj::Int(1 << 20));
+        let input = vec![0u8, 1, 2, 3, 4];
+        // Without the rowlen cap this would allocate two 64 MiB buffers for a 5-byte input.
+        assert_eq!(doc.predict(input.clone(), Some(&parms)), input);
+        parms.insert("Columns".into(), Obj::Int(10));
+        assert_eq!(doc.predict(input.clone(), Some(&parms)), input);
     }
 
     #[test]

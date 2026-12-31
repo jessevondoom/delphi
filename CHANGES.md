@@ -2,6 +2,26 @@
 
 Newest first. Each version says what is different for the person using it.
 
+## 0.9.1
+
+Security and reliability fixes across bundle, guard, layers, xenia, fetch, and docs crates, hardened role badges, and a refreshed README with vanilla-CLI benchmarks.
+
+**Security & reliability fixes**
+- **`delphi-bundle`:** capped `dim` and `count` with checked arithmetic in `vectors.rs`, replaced the `files.json` bytewise key-order regex with a strict duplicate-rejecting raw-JSON scanner, propagated staging errors in `import.rs` while cleaning up scratch, and refused exporting bundles that fail validation.
+- **`delphi-guard`:** rejected empty, `.`, `..`, and backslash path segments before checking `projects/` origin so `//` or `/./` cannot bypass `GUARD-4`.
+- **`delphi-layers` & `delphi-xenia`:** matched longest known `Source::label` prefix for multi-team skip reasons, validated `accepted_head` as a commit ID, replaced PID-only temp files with `write_atomic`, refused symlinks / opened team locks with `O_NOFOLLOW`, and validated real calendar dates in `is_utc_timestamp`.
+- **`delphi-fetch`:** guarded open-link truncation before `block()` in HTML extraction, parsed operator-block URLs with `reqwest::Url::parse` (failing closed on unparseable `http(s)` hosts or `\t`/`\r`/`\n` host tricks), added `.no_proxy()` + public-IP DNS pinning (with explicit `.allow_private(bool)` opt-in for self-hosted services), trimmed trailing dots in `trusted.rs`, reused `vet()` on redirects, and propagated snapshot serialization errors.
+- **`delphi-docs`:** bounded predictor rowlen and PNG `need` allocations, added checked arithmetic in `read_xref_section`, capped LZW tables at `4096`, recomputed `padded`/`next` after pax `size` overrides, propagated SQLite `set_db_config` errors and tracked `truncated`, and re-capped output after prepending archive/gzip header lines.
+
+**Role badge hardening**
+- Added a parity test verifying all 13 role badges in `delphi-core/src/research.rs` match `roles/NAMES.toml`.
+- Included the `messenger` relay badge and verbatim-copy instruction in the `SessionStart` team badge line.
+- Added a deterministic `delphi check` guard flagging any `⟦...⟧` badge not defined in `roles/NAMES.toml` (skipping fenced code blocks).
+
+**Documentation & CI**
+- Refreshed `README.md` with field guide branding, Benefits, streamlined Install/Update + FAQ, and measured Delphi-vs-vanilla-CLI benchmarks; added missing `docs/logo.svg` and mobile-only vertical layout for Section 07.
+- Updated CI to skip the full Rust gate matrix for docs and markdown-only changes.
+
 ## 0.9.0
 
 Adds multi-team Xenia updates, a library-root operator overview page, anti-surveillance sharing controls, and interactive model/carrier setup (`setup --settings`).

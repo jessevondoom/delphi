@@ -394,6 +394,15 @@ pub fn check_page(lib: &Library, repo: &Path, section: Option<&str>, path: &str,
     let mut out = Vec::new();
     typed_marks(path, rec, &mut out);
     let offset = rec.front.body_line - 1;
+    for (line, badge) in crate::names::invalid_badges(&rec.body) {
+        out.push(Finding {
+            path: path.into(),
+            line: line + offset,
+            rule: "ROLE-9",
+            level: Level::Failed,
+            reason: crate::names::invalid_badge_message(&badge),
+        });
+    }
     let lines: Vec<&str> = rec.body.lines().collect();
     let at = |line0: usize| line0 + 1 + offset;
     let library = if lib.root.exists() { Ok(lib) } else { Err(crate::cli::NO_LIBRARY) };

@@ -1014,4 +1014,17 @@ mod tests {
         let athena = Identity::new("orchestrator", "Athena", "⟦•─•⟧", "#a855f7", 135, None);
         assert_eq!(roster_line("Now speaking", &[athena, ares]), "Now speaking: ⟦•─•⟧ Athena (orchestrator) · ⟦¬_¬⟧ Ares (red-team)");
     }
+
+    #[test]
+    fn role_look_badges_match_names_toml() {
+        let table: toml::Table = include_str!("../../../roles/NAMES.toml")
+            .parse()
+            .expect("roles/NAMES.toml parses");
+        let badges = table["badges"].as_table().expect("[badges] table");
+        assert_eq!(badges.len(), 13, "expected 13 role badges (12 served + messenger)");
+        for (role, val) in badges {
+            let expected = val.as_str().expect("badge string");
+            assert_eq!(role_look(role).0, expected, "role_look({role}) drifted from roles/NAMES.toml");
+        }
+    }
 }

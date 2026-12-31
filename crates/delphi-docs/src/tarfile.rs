@@ -124,8 +124,15 @@ impl<'a> Tar<'a> {
                 pos = next;
                 continue;
             }
+            let mut next = next;
             if let Some(s) = px_size.take() {
                 size = s;
+                let padded = size.checked_add(511).map(|s| s / 512 * 512);
+                let Some(n) = padded.and_then(|p| usize::try_from(p).ok()).and_then(|p| data_start.checked_add(p)) else {
+                    damaged = true;
+                    break;
+                };
+                next = n;
             }
             let mut name = cstr(&h[0..100]).to_vec();
             if &h[257..262] == b"ustar" && h[345] != 0 {

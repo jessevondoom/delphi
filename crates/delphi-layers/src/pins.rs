@@ -311,7 +311,7 @@ impl Pins {
                 return Err("team.roster must list at least one did:key, and only did:key values".into());
             }
             let accepted_head = t.get("accepted_head").map(|_| string(t, "accepted_head", "team")).transpose()?;
-            if accepted_head.as_deref().is_some_and(|h| h.len() != 40 && h.len() != 64) {
+            if accepted_head.as_deref().is_some_and(|h| !delphi_xenia::sticky::is_commit_id(h)) {
                 return Err("team.accepted_head is not a full git object id".into());
             }
             p.team = Some(TeamPin { id: string(t, "id", "team")?, dir: place(library, &string(t, "dir", "team")?), roster, accepted_head });
@@ -340,7 +340,7 @@ impl Pins {
                     return Err(format!("{what}.roster must list at least one did:key, and only did:key values"));
                 }
                 let accepted_head = t.get("accepted_head").map(|_| string(t, "accepted_head", &what)).transpose()?;
-                if accepted_head.as_deref().is_some_and(|h| h.len() != 40 && h.len() != 64) {
+                if accepted_head.as_deref().is_some_and(|h| !delphi_xenia::sticky::is_commit_id(h)) {
                     return Err(format!("{what}.accepted_head is not a full git object id"));
                 }
                 p.teams.insert(tid.clone(), TeamPin { id, dir: place(library, &string(t, "dir", &what)?), roster, accepted_head });
@@ -467,24 +467,8 @@ impl Pins {
 
     /// Replace the pins file without exposing a partial write.
     pub fn store(&self, library: &Path) -> Result<(), String> {
-        use std::io::Write;
-        #[cfg(unix)]
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
         let path = library.join(PINS_FILE);
-        let dir = path.parent().ok_or_else(|| format!("{} has no parent", path.display()))?;
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
-        #[cfg(unix)]
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {}", dir.display(), e))?;
-        let tmp = dir.join(format!(".layers.{}.tmp", std::process::id()));
-        let _ = std::fs::remove_file(&tmp);
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        options.mode(0o600);
-        let mut file = options.open(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-        file.write_all(self.render(library).as_bytes()).and_then(|_| file.sync_all()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-        std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {}", path.display(), e))
+        delphi_xenia::pins::write_atomic(&path, self.render(library).as_bytes()).map_err(|e| format!("{}: {}", path.display(), e))
     }
 }
 
@@ -510,6 +494,11 @@ mod share_14_tests {
 
         let both = "[team]\nid = \"alpha\"\ndir = \"alpha\"\nroster = [\"did:key:z1\"]\n\n[teams.beta]\nid = \"beta\"\ndir = \"beta\"\nroster = [\"did:key:z2\"]\n";
         assert!(Pins::parse(both, tmp.path()).is_err());
+
+        let bad_head = "[team]\nid = \"alpha\"\ndir = \"alpha\"\nroster = [\"did:key:z1\"]\naccepted_head = \"ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\"\n";
+        assert!(Pins::parse(bad_head, tmp.path()).is_err());
+        let bad_multi_head = "[teams.alpha]\nid = \"alpha\"\ndir = \"alpha\"\nroster = [\"did:key:z1\"]\naccepted_head = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"\n";
+        assert!(Pins::parse(bad_multi_head, tmp.path()).is_err());
     }
 }
 

@@ -34,9 +34,22 @@ impl Names {
         self.at(&self.table["themes"][self.theme.as_str()], id)
     }
 
+    /// The literal badge from `[badges]` in `roles/NAMES.toml`.
+    pub fn badge(&self, id: &str) -> Option<&str> {
+        self.at(&self.table["badges"], id)
+    }
+
+    /// Every valid badge from `[badges]` in `roles/NAMES.toml`.
+    pub fn valid_badges(&self) -> Vec<&str> {
+        self.table["badges"]
+            .as_table()
+            .map(|t| t.values().filter_map(|v| v.as_str()).collect())
+            .unwrap_or_default()
+    }
+
     /// `⟦•─•⟧ Athena (orchestrator, via delphi)`
     pub fn display(&self, id: &str) -> Option<String> {
-        Some(format!("{} {} ({}, via delphi)", self.at(&self.table["badges"], id)?, self.name(id)?, id))
+        Some(format!("{} {} ({}, via delphi)", self.badge(id)?, self.name(id)?, id))
     }
 
     /// The role a person meant by an id, a display name of any theme (the chosen theme first), a short form, or `@delphi`.
@@ -61,9 +74,13 @@ impl Names {
 
     /// The lines a root session gets at its start (HOST-15): who the team is, and how a role's message is headed.
     pub fn team(&self) -> String {
-        let list: Vec<String> = SERVED_ROLES.iter().filter_map(|id| Some(format!("{} {} ({id})", self.at(&self.table["badges"], id)?, self.name(id)?))).collect();
+        let list: Vec<String> = SERVED_ROLES.iter().filter_map(|id| Some(format!("{} {} ({id})", self.badge(id)?, self.name(id)?))).collect();
+        let relay = match (self.badge("messenger"), self.name("messenger")) {
+            (Some(b), Some(n)) => format!(" Relay: {b} {n}."),
+            _ => String::new(),
+        };
         format!(
-            "Delphi's team: {}. A person may call them by name, with or without `@`. Open every message you write as a role, or pass on from one, with its line in bold, such as `**{}**`, and put the text on the very next line; your own words as yourself carry none. Describe a worker you start as `<name>: <task>`.",
+            "Delphi's team: {}. Call them with or without `@`. Head role replies in bold, e.g. `**{}**`, text on the next line; your own words carry none. Copy badges verbatim.{relay} Describe workers as `<name>: <task>`.",
             list.join(", "),
             self.display("orchestrator").unwrap_or_default()
         )
@@ -72,5 +89,59 @@ impl Names {
     /// What follows a printed pack, outside its hash (ROLE-2).
     pub fn section(&self, id: &str) -> String {
         self.display(id).map(|d| format!("\n## Your name\n\nOpen each message you write as this role with this line, and put the text on the very next line:\n\n**{d}**\n")).unwrap_or_default()
+    }
+}
+
+/// Find any `⟦...⟧` token outside fenced code blocks that is not one of the badges in `roles/NAMES.toml`.
+/// Returns `(1-based line number, token)`.
+pub fn invalid_badges(text: &str) -> Vec<(usize, String)> {
+    let names = Names::new(None);
+    let valid = names.valid_badges();
+    let code_blocks = crate::markers::code_blocks(text);
+    let in_code = |idx: usize| code_blocks.iter().any(|b| (b.first..=b.last).contains(&idx));
+    let mut bad = Vec::new();
+    for (idx, line) in text.lines().enumerate() {
+        if in_code(idx) {
+            continue;
+        }
+        let mut rest = line;
+        while let Some(open) = rest.find('⟦') {
+            let from_open = &rest[open..];
+            let Some(close) = from_open.find('⟧') else {
+                break;
+            };
+            let end = close + '⟧'.len_utf8();
+            let token = &from_open[..end];
+            if !valid.contains(&token) {
+                bad.push((idx + 1, token.to_string()));
+            }
+            rest = &from_open[end..];
+        }
+    }
+    bad
+}
+
+/// Shared message for an invalid badge finding.
+pub fn invalid_badge_message(badge: &str) -> String {
+    format!("unknown role badge `{badge}`; check `roles/NAMES.toml` or `delphi role list`")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_badges_accepts_known_and_flags_invented() {
+        let text = "**⟦•─•⟧ Athena (orchestrator, via delphi)**\n\n```md\n⟦◊⟧ inside code is ignored\n```\n\nBad: ⟦◊⟧\n";
+        let bad = invalid_badges(text);
+        assert_eq!(bad, vec![(7, "⟦◊⟧".to_string())]);
+    }
+
+    #[test]
+    fn team_line_includes_messenger_relay_badge() {
+        let team = Names::new(None).team();
+        assert!(team.contains("⟦•w•⟧ Hermes"), "{team}");
+        assert!(team.contains("⟦•─•⟧ Athena (orchestrator)"), "{team}");
+        assert!(team.contains("Copy badges verbatim."), "{team}");
     }
 }

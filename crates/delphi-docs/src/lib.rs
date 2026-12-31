@@ -262,7 +262,9 @@ fn archive_extract(ar: &dyn Archive, format: Format, req: &Request, limits: &Lim
     let inner_req = Request { member: rest, ..req.clone() };
     let inner = extract_at(&data, &item.name, &inner_req, limits, depth + 1)?;
     let head = format!("member #{} `{}` ({})\n", idx, item.name, human(data.len() as u64));
-    Ok(Extract { text: head + &inner.text, ..inner })
+    let mut out = Extract { text: head + &inner.text, ..inner };
+    cap_output(&mut out, limits);
+    Ok(out)
 }
 
 fn gzip_extract(bytes: &[u8], name: &str, req: &Request, limits: &Limits, depth: usize) -> Result<Extract, DocError> {
@@ -277,7 +279,9 @@ fn gzip_extract(bytes: &[u8], name: &str, req: &Request, limits: &Limits, depth:
     }
     let inner_name = name.strip_suffix(".gz").or_else(|| name.strip_suffix(".tgz").map(|_| "archive.tar")).unwrap_or(name);
     let inner = extract_at(&data, inner_name, req, limits, depth + 1)?;
-    Ok(Extract { text: format!("gzip, {} expanded\n{}", human(data.len() as u64), inner.text), ..inner })
+    let mut out = Extract { text: format!("gzip, {} expanded\n{}", human(data.len() as u64), inner.text), ..inner };
+    cap_output(&mut out, limits);
+    Ok(out)
 }
 
 #[cfg(test)]

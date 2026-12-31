@@ -159,7 +159,19 @@ pub fn decode(b: &[u8]) -> Result<Image, DocError> {
     const ADAM7: [(usize, usize, usize, usize); 7] = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
     let passes: &[(usize, usize, usize, usize)] = if interlaced { &ADAM7 } else { &[(0, 0, 1, 1)] };
     let dims: Vec<(usize, usize)> = passes.iter().map(|&(x0, y0, dx, dy)| (w.saturating_sub(x0).div_ceil(dx), h.saturating_sub(y0).div_ceil(dy))).collect();
-    let need: usize = dims.iter().map(|&(pw, ph)| if pw == 0 || ph == 0 { 0 } else { (pw * bits).div_ceil(8) * ph + ph }).sum();
+    let need: usize = dims
+        .iter()
+        .try_fold(0usize, |acc, &(pw, ph)| {
+            if pw == 0 || ph == 0 {
+                Some(acc)
+            } else {
+                (pw * bits).div_ceil(8).checked_mul(ph)?.checked_add(ph)?.checked_add(acc)
+            }
+        })
+        .ok_or_else(|| bad("size out of range"))?;
+    if need > 64 << 20 {
+        return Err(bad("size out of range"));
+    }
     let mut raw = Vec::with_capacity(need);
     ZlibDecoder::new(&idat[..]).take(need as u64 + 1).read_to_end(&mut raw).map_err(|e| bad(&e.to_string()))?;
     if raw.len() != need {
