@@ -508,8 +508,8 @@ mod share_14_tests {
         assert_eq!(parsed.team_by_id("alpha").unwrap().accepted_head.as_deref(), a.accepted_head.as_deref());
         assert_eq!(parsed.team_by_id("beta").unwrap().accepted_head.as_deref(), b.accepted_head.as_deref());
 
-        let both = format!("[team]\nid = \"alpha\"\ndir = \"alpha\"\nroster = [\"did:key:z1\"]\n\n[teams.beta]\nid = \"beta\"\ndir = \"beta\"\nroster = [\"did:key:z2\"]\n");
-        assert!(Pins::parse(&both, tmp.path()).is_err());
+        let both = "[team]\nid = \"alpha\"\ndir = \"alpha\"\nroster = [\"did:key:z1\"]\n\n[teams.beta]\nid = \"beta\"\ndir = \"beta\"\nroster = [\"did:key:z2\"]\n";
+        assert!(Pins::parse(both, tmp.path()).is_err());
     }
 }
 
