@@ -61,7 +61,7 @@ pub struct SummaryNote {
     pub body: String,
 }
 
-fn clean_line(s: &str, max_chars: usize) -> Result<String, String> {
+pub(crate) fn clean_line(s: &str, max_chars: usize) -> Result<String, String> {
     let trimmed = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if trimmed.is_empty() {
         return Err("value cannot be empty".into());
@@ -114,7 +114,7 @@ fn quote_fm(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| format!("\"{}\"", s.replace('"', "'")))
 }
 
-fn status_path(library: &Path, project_id: &str) -> PathBuf {
+pub(crate) fn status_path(library: &Path, project_id: &str) -> PathBuf {
     library.join("projects").join(project_id).join(STATUS_FILE)
 }
 
@@ -126,7 +126,7 @@ fn lock_path(library: &Path, project_id: &str) -> PathBuf {
     library.join(".local").join("status-locks").join(format!("{project_id}.lock"))
 }
 
-fn with_lock<T>(library: &Path, project_id: &str, timeout: Duration, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn with_lock<T>(library: &Path, project_id: &str, timeout: Duration, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     let path = lock_path(library, project_id);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
@@ -260,7 +260,7 @@ pub fn read(library: &Path, project_id: &str) -> Result<Board, String> {
     }
 }
 
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     delphi_xenia::time::format_utc(secs)
 }

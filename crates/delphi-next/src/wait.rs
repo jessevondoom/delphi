@@ -33,6 +33,7 @@ const PARTS: &str = "Files already written are whole; run the same command again
 pub const SPEEDS: &[(&str, Speed)] = &[
     ("update", Slow("updating Delphi", "A working version is in use; run the same command again to finish.")),
     ("summary", Quick),
+    ("plan", Quick),
     ("overview", Quick),
     ("setup", Slow("setting up Delphi", "No program is left half set up; run the same command again to finish.")),
     ("role", Slow("reading the role and what your library adds to it", AGAIN)),

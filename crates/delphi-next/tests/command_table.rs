@@ -89,6 +89,10 @@ const ROWS: &[Row] = &[
     ("summary checkpoint", &["summary", "checkpoint", "--headline", "Milestone"], 0, "ok", "checkpoint saved:", "id"),
     ("summary prune", &["summary", "prune"], 0, "ok", "pruned status board", ""),
     ("summary site-check", &["summary", "site-check", "--path", "{t}/no-site.html"], 2, "error", "no-site.html", ""),
+    ("plan show", &["plan", "show"], 0, "ok", "slice(s),", "ready"),
+    ("plan propose", &["plan", "propose", "--id", "s1", "--title", "First slice", "--size", "S"], 0, "ok", "proposed slice s1", "approval"),
+    ("plan approve", &["plan", "approve", "--id", "s1", "--decision", "approved"], 0, "ok", "set s1 approval to approved", "approval"),
+    ("plan status", &["plan", "status", "--id", "s1", "--state", "wip"], 0, "ok", "set s1 status to wip", "status"),
     ("overview", &["overview"], 0, "ok", "overview:", "page"),
     ("lines", &["lines"], 0, "noted", "delphi-next", "crates"),
     ("mcp", &["mcp"], 2, "error", "a host starts this server", ""),
@@ -336,7 +340,7 @@ fn arch_8_the_settings_file_has_only_the_keys_the_rules_name() {
         }
     }
     // The keys of one carrier's own table, beside which they stand in `ask`.
-    for inner in ["family", "program", "model", "timeout_seconds", "token_ceiling"] {
+    for inner in ["family", "program", "model", "timeout_seconds", "token_ceiling", "effort", "effort_cap", "cache_read_limit"] {
         assert!(read.remove(inner), "`{inner}` of a carrier is no longer read");
     }
     assert_eq!(places.into_iter().collect::<Vec<_>>(), ["crates/delphi-core/src/share_check.rs", "crates/delphi-next/src/ask.rs", "crates/delphi-next/src/brand.rs", "crates/delphi-next/src/cli.rs", "crates/delphi-next/src/settings.rs", "crates/delphi-next/src/setup.rs"], "who reads the settings file");

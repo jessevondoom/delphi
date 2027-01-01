@@ -80,7 +80,7 @@ impl Names {
             _ => String::new(),
         };
         format!(
-            "Delphi's team: {}. Call them with or without `@`. Head role replies in bold, e.g. `**{}**`, text on the next line; your own words carry none. Copy badges verbatim.{relay} Describe workers as `<name>: <task>`.",
+            "Team: {}. Use with/without `@`. Badge headers open role text in bold, e.g. `**{}**`, never as footers or repeated on consecutive turns; own words carry none. Copy badges verbatim.{relay} Workers: `<name>: <task>`.",
             list.join(", "),
             self.display("orchestrator").unwrap_or_default()
         )
@@ -88,7 +88,7 @@ impl Names {
 
     /// What follows a printed pack, outside its hash (ROLE-2).
     pub fn section(&self, id: &str) -> String {
-        self.display(id).map(|d| format!("\n## Your name\n\nOpen each message you write as this role with this line, and put the text on the very next line:\n\n**{d}**\n")).unwrap_or_default()
+        self.display(id).map(|d| format!("\n## Your name\n\nAlways open each update or reply you write as this role with this header line (never as a footer or signature), and put your text on the very next line:\n\n**{d}**\n")).unwrap_or_default()
     }
 }
 

@@ -489,8 +489,11 @@ pub fn command(ctx: &Ctx) -> Outcome {
         };
         return settings_wizard(&p, Screen::new(ctx));
     }
+    if ctx.args.len() == 1 && ctx.args[0] == "--show" {
+        return show_routing(ctx);
+    }
     if !ctx.args.is_empty() || (ctx.check && ctx.undo) {
-        return fail(2, "usage: setup [--library <folder>] [--host <name>] [--yes] | setup --check | setup --settings | setup --undo [--yes]", "run `delphi setup --help`");
+        return fail(2, "usage: setup [--library <folder>] [--host <name>] [--yes] | setup --check | setup --settings | setup --show | setup --undo [--yes]", "run `delphi setup --help`");
     }
     let only = match ctx.host.as_deref().map(|h| Host::parse(h).ok_or(h)) {
         None => None,
@@ -508,6 +511,32 @@ pub fn command(ctx: &Ctx) -> Outcome {
         undo(ctx, &p, screen)
     } else {
         install(ctx, &p, screen, only)
+    }
+}
+
+/// Read-only resolved routing plan (`setup --show`). Works zero-config even if `setup --settings`
+/// was never run.
+fn show_routing(ctx: &Ctx) -> Outcome {
+    let inventory = crate::routing::Inventory::detect_all();
+    let overrides_path = crate::cli::config_path(ctx).and_then(|p| p.parent().map(|d| d.join("routing.toml")));
+    let overrides = match overrides_path.as_deref() {
+        Some(path) => match crate::routing::Overrides::load(path) {
+            Ok(ov) => ov,
+            Err(e) => return fail(2, e, "fix routing.toml and run `delphi setup --show` again"),
+        },
+        None => crate::routing::Overrides::default(),
+    };
+    let routes = crate::routing::resolve_all(&inventory, &overrides);
+    let text = crate::routing::render_plan(&routes, &inventory);
+    let data = crate::routing::plan_json(&routes, &inventory);
+    let available = inventory.carriers.iter().filter(|c| c.available).count();
+    Outcome {
+        code: 0,
+        text,
+        verdict: format!("resolved {} task class(es) over {} available carrier(s)", routes.len(), available),
+        next: "run `delphi setup --settings` to configure author_family or carriers".into(),
+        data,
+        ..Default::default()
     }
 }
 
