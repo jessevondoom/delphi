@@ -3711,11 +3711,31 @@ button {
       tbd: false
     },
     {
-      host: 'GitHub Copilot CLI (1.0.129)',
-      meta: 'Stage 2 tool-parity rerun pending',
-      delta: 'TBD\n(parity rerun)',
-      note: 'Initial run executed inline without tools (Sonnet 5.5: 16.4% inline vs. 44.9% with tools on Claude Code). Tool-enabled rerun queued.',
-      tbd: true
+      host: 'GitHub Copilot — GPT-6.2 Sol',
+      meta: 'gpt-6.2-sol (medium) · 32 tasks · with tools · 2027-01-01',
+      basePct: 0,
+      withPct: 71.9,
+      delta: '71.9%\n(93.8% rules)',
+      note: 'Highest rule-task recall across all 3 CLIs (rules 93.8%, skills 50.0%; +39.9 pts vs. inline no-tools). Judges: claude-sonnet-5-5 + gemini-helium.',
+      tbd: false
+    },
+    {
+      host: 'GitHub Copilot — Sonnet 5.5',
+      meta: 'claude-sonnet-5.5 (medium) · 32 tasks · with tools · 2027-01-01',
+      basePct: 0,
+      withPct: 51.6,
+      delta: '51.6%\n(+35.2 vs. inline)',
+      note: 'Cross-CLI anchor: matches/edges Claude Code (44.9%) once tools are enabled (vs. 16.4% inline no-tools). Judges: gpt-6.2-sol + gemini-helium.',
+      tbd: false
+    },
+    {
+      host: 'GitHub Copilot — GPT-6.1 Terra',
+      meta: 'gpt-6.1-terra (medium) · 32 tasks · with tools · 2027-01-01',
+      basePct: 0,
+      withPct: 41.4,
+      delta: '41.4%\n(+32.0 vs. inline)',
+      note: 'Rules 50.0%, skills 32.8% (vs. 9.4% inline). GPT-5.6 Sol scored 24.2% with tools (+2.8 vs. inline) — a 47.7-pt intra-family spread on Copilot.',
+      tbd: false
     },
     {
       group: 'Deterministic bug-hunt (no LLM judge)',
