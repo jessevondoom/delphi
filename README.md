@@ -8,7 +8,7 @@ A plain-file plugin system and thin CLI for AI coding assistants — **Claude Co
 
 *An interactive, self-contained field guide covers Delphi's 12 specialist roles, 81 skills, orchestration flow, local library, and plain-language rules.*
 
-**[`Field Guide`](https://jessevondoom.github.io/delphi/)** · **[`Install`](#install-and-update)** · **[`Benefits`](#benefits)** · **[`How Well It Works`](#how-well-does-it-work)** · **[`Changelog`](CHANGES.md)** · **[`Roadmap`](plan/ROADMAP.md)**
+**[`Field Guide`](https://jessevondoom.github.io/delphi/)** · **[`Philosophy`](docs/PHILOSOPHY.md)** · **[`Install`](#install-and-update)** · **[`Benefits`](#benefits)** · **[`How Well It Works`](#how-well-does-it-work)** · **[`Changelog`](CHANGES.md)** · **[`Roadmap`](plan/ROADMAP.md)**
 
 ---
 
