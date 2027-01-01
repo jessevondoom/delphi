@@ -2,6 +2,24 @@
 
 Newest first. Each version says what is different for the person using it.
 
+## 0.10.0
+
+Plug-and-play cross-CLI routing with guardrails and drift logging, build plan slice manifest (`delphi plan`), `self-review` skill, hardened role-badge header rules, default post-landing worktree cleanup, and `docs/PHILOSOPHY.md`.
+
+**Cross-CLI routing & guardrails (`D-124`–`D-129`)**
+- Added 3-layer routing resolver (shipped defaults, auto-detected local inventory, optional overrides), pluggable `CarrierDescriptor` contract (ready for future `codex`, `ollama`, and gateway carriers), and read-only `delphi setup --show`.
+- Wired `verify_canonical_model` (strips `[200k]`/`[1m]` and date suffixes), `clamp_effort` / `apply_effort_cap`, `check_cache_read_breaker`, and compact JSONL drift-ledger logging (`.local/routing-drift.jsonl`) into `delphi ask`.
+- Committed locked `spec/routing-010.toml` (`v0.2`) defaults backed by 26-config Stage 1 (`bug-hunt`), 598 + 128 tool-enabled Stage 2 (`recall-4` `held-3`, `D-129` 3-family dual judges, `36/36` exact anchors, `85.2%` Copilot agreement: `gpt-6.2-sol` `71.9%` / `93.8%` rules, `claude-sonnet-5.5` `51.6%`, `gpt-6.1-terra` `41.4%`), and `B2` Rule Card tuning (`claude-opus-5-6` `100.0%` / `24/24`, `claude-sonnet-5-6` `+16.7 pts` `pass^2`).
+
+**Build plan manifest & `self-review` skill**
+- Added `build_plan.rs` (`plan.toml` slice DAG with operator-only approvals and automatic `status.md` sync via `delphi summary`) and `delphi plan` CLI subcommands (`show`, `propose`, `status`, `approve`).
+- Added `skills/self-review/SKILL.md` for consolidated internal second-family self-review under one role badge header, checking unchallenged premises, softened verbs / unproven leaps, convergent cliché, and missing falsification / reopen triggers.
+
+**Ergonomics, hygiene & docs**
+- Updated `ROLE-10` and `Names::team()` / `Names::section()` so role badges always head role content (never footers) and never repeat on consecutive continuation turns (`W-6`, `W-7`, `W-8`).
+- Flipped `scripts/land.sh` safe post-landing worktree/branch cleanup to default-on (`LAND_REMOVE_WORKTREE=0` opts out), keeping active session worktrees, dirty worktrees, unmerged branches, and `main` protected.
+- Added `docs/PHILOSOPHY.md` (including §6 on non-coding work having no compiler), linked from `README.md` and `spec/CORE.md`, and updated the Field Guide (`docs/index.html`) with grouped Section 08 benchmarks and tool-enabled Copilot Stage 2 scores.
+
 ## 0.9.1
 
 Security and reliability fixes across bundle, guard, layers, xenia, fetch, and docs crates, hardened role badges, and a refreshed README with vanilla-CLI benchmarks.

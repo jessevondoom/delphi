@@ -3,6 +3,7 @@
 pub mod answer;
 pub mod ask;
 pub mod brand;
+pub mod build_plan;
 pub mod bundle;
 mod bundle_diff;
 mod bundle_take;
@@ -64,6 +65,7 @@ pub mod release;
 pub mod reply;
 pub mod review;
 pub mod roles;
+pub mod routing;
 pub mod search_marks;
 pub mod run_tests;
 pub mod settings;

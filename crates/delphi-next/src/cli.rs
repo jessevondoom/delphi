@@ -280,6 +280,12 @@ pub const COMMANDS: &[Command] = &[
         run: crate::summary::command,
     },
     Command {
+        name: "plan",
+        usage: "plan show | plan propose --id <id> --title \"<t>\" [--size XS|S|M|L|XL] [--host <h>] [--depends a,b] [--verify \"<cmd>\"] | plan status --id <id> --state planned|wip|done|blocked [--note \"<n>\"] | plan approve --id <id> --decision approved|hold|pivot|pending [--note \"<n>\"]",
+        summary: "ordered build plan slices (plan.toml) with operator approval gating, dependency tracking, and status.md sync",
+        run: crate::build_plan::command,
+    },
+    Command {
         name: "overview",
         usage: "overview [--mark-seen] [--text]",
         summary: "library-root operator overview (<library>/index.html) and Python-free --text fallback across projects and joined teams",
@@ -403,7 +409,7 @@ fn command_help(name: &str, args: &[String]) -> Outcome {
         "message" => {
             "subcommands:\n  message sessions [--repo <dir>]\n  message send --to session:<id> --subject <text> --body-file <path|-> [--repo <dir>]\n  message reply <message-id> --subject <text> --body-file <path|-> [--repo <dir>]\n  message inbox [--since <sequence>] [--mark-read] [--repo <dir>]\n  message wait [--timeout <seconds>] [--interval <ms>] [--since <sequence>] [--repo <dir>]\n  message show [--project <dir>]\n  message tombstone (--message <id> | --session <id>) [--repo <dir>]\n  message hook session-start|prompt|messages|session-end|inbox-guard --host <claude-code|copilot|antigravity>\n\ncommand options: --to <target>  --subject <text>  --body-file <path|->  --since <n>  --timeout <seconds>  --interval <ms>  --mark-read  --message <id>  --session <id>  --host <host>  --repo <dir>  --project <dir>"
         }
-        "setup" => "command options: --library <folder> for a new library, else ~/Delphi  --host claude-code|copilot|antigravity for that one only  --origin <owner/repo> records the GitHub repo that future `delphi update` checks  --yes goes ahead without asking  --check  --undo keeps the library and settings",
+        "setup" => "command options: --library <folder> for a new library, else ~/Delphi  --host claude-code|copilot|antigravity for that one only  --origin <owner/repo> records the GitHub repo that future `delphi update` checks  --yes goes ahead without asking  --check  --show prints the resolved routing plan (read-only)  --undo keeps the library and settings",
         "update" => "command options: with no <folder>, fetches the latest release over plain HTTPS from the recorded origin repo (default jessevondoom/delphi)  --repo <owner/repo> overrides the GitHub repo for this run and saves it on success  <folder> uses a local release folder offline  --yes goes ahead without asking  --back returns to the version before; run again, it goes forward",
         "role" => "command options: --core (the pack alone)  --added (only what other levels add for the role)  --library <dir>  --release-dir <dir>",
         "skill" => "command options: --role <role>  --task-file <file>  --path <path>  --section <heading>  --hook <event>  --host <host>  --run  --release-dir <dir>",
@@ -2092,7 +2098,7 @@ pub fn parse_args(argv: &[String]) -> Result<(String, Ctx), String> {
             "--out" => ctx.out = Some(value(a)?),
             "--text" => ctx.text = true,
             "--mark-seen" if command.as_deref() == Some("overview") => ctx.args.push("--mark-seen".into()),
-            "--settings" if command.as_deref() == Some("setup") => ctx.args.push("--settings".into()),
+            "--settings" | "--show" if command.as_deref() == Some("setup") => ctx.args.push(a.to_string()),
             "--team" | "--remove" if command.as_deref() == Some("share") => {
                 ctx.args.push(a.to_string());
                 ctx.args.push(value(a)?);
@@ -2127,6 +2133,10 @@ pub fn parse_args(argv: &[String]) -> Result<(String, Ctx), String> {
             }
             "--wip" | "--planned" | "--remove" | "--major" | "--write" | "--advance-epoch" if command.as_deref() == Some("summary") => {
                 ctx.args.push(a.to_string());
+            }
+            "--id" | "--size" | "--depends" | "--verify" | "--state" | "--note" | "--decision" if command.as_deref() == Some("plan") => {
+                ctx.args.push(a.to_string());
+                ctx.args.push(value(a)?);
             }
             _ if a.starts_with("--") => return Err(format!("unknown option {}", a)),
             _ if command.is_none() => command = Some(a.to_string()),

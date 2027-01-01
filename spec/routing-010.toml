@@ -1,0 +1,58 @@
+# Delphi 0.10.0 — Declarative Routing Table (v0.2, locked for 0.10.0)
+# Generated from frozen Stage 1 (suites/bug-hunt, 26 configs) and
+# Stage 2 (recall-4 held-3, 598 + 128 tool-enabled Copilot runs, D-129 3-family dual judges, 36/36 anchors exact).
+# Decisions: D-124, D-125, D-126, D-127, D-129, W-1, W-2.
+
+schema = 1
+version = "0.10.0-v0.2"
+generated = "2027-01-01"
+evidence_commits = ["7a63f3c", "9c5430c", "e63c36a", "6f8017c", "edc4319", "50b5aff", "2af5193", "9aca0e7"]
+
+[guardrails]
+require_canonical_model_id = true          # never dispatch bare aliases (sonnet, opus)
+fail_on_model_mismatch = true              # retry once, else mark model_mismatch (refuse D-127 credit)
+sonnet_floor_exclude = ["claude-haiku-5-5", "haiku", "auto"]
+max_cache_read_bytes_circuit_breaker = 20_000_000  # catch loops like gemini-4-carbon low (46.3M)
+append_drift_ledger = true                 # log model_mismatch, timeout, loop_budget_exceeded
+
+[effort_caps]
+"claude-sonnet-5-6" = "medium"   # high strictly dominated on bug-hunt (5/8 -> 4/8, 1.7x out)
+"claude-opus-5-6"   = "medium"   # high tied medium at 1.34x out / 1.29x latency
+"gemini-helium"     = "medium"   # high tied medium at 3.1x out / 2.8x latency
+# Note: gemini-4-hydrogen is NOT capped (high beat medium 2/8 -> 5/8 on bug-hunt),
+# but hydrogen high is dominated on Stage 2 recall by helium medium (68.0% vs 84.4%).
+
+[do_not_route]
+configs = [
+  "antigravity/gemini-4-carbon/medium",   # 7/8 timeouts at 180s on bug-hunt
+  "antigravity/gemini-4-hydrogen/medium", # dominated by helium medium on Stage 1
+  "copilot/gpt-6.3-astra/medium",         # 0/8 found, 5 missed, 1 false alarm
+  "copilot/mai-code-2/medium",            # 4/8 timeouts, 1 false alarm
+]
+caution_notes = [
+  "antigravity/gemini-4-carbon/low: 79.3% on Stage 2 recall, but 46.3M cache reads; keep behind circuit breaker",
+  "claude-code/claude-sonnet-5-6/medium: 5/8 on bug-hunt, but 41-pt pass@2 vs pass^2 gap on recall (72% vs 31%)",
+  "copilot/gpt-5.6-sol/medium: 24.2% on Stage 2 recall even with tools (47.7 pts below gpt-6.2-sol on same CLI)",
+]
+
+[routes.rule_recall]
+status = "locked"   # all 3 CLIs complete with tool parity (85.2% exact judge agreement)
+primary = { host = "antigravity", model = "gemini-helium", effort = "medium", family = "google", score = 0.844, both_right = "26/32" }
+cross_family_peer = { host = "copilot", model = "gpt-6.2-sol", effort = "medium", family = "openai", score = 0.719, rule_score = 0.938, skill_score = 0.500 }
+anthropic_peer = { host = "claude-code", model = "claude-opus-5-6", effort = "medium", family = "anthropic", score = 0.718, pass_at_2 = 0.81, pass_pow_2 = 0.61 }
+lean_alt = { host = "antigravity", model = "gemini-4-neon", effort = "low", family = "google", score = 0.742, both_right = "22/32" }
+copilot_anchor = { host = "copilot", model = "claude-sonnet-5.5", effort = "medium", family = "anthropic", score = 0.516, vs_claude_code = 0.449, vs_inline = 0.164 }
+
+[routes.bug_hunt]
+status = "locked-stage1"
+primary = { host = "copilot", model = "gpt-6.1-terra", effort = "medium", family = "openai", found = "5/8", missed = 0, false_alarms = 0, out_tokens = 15285, seconds = 199.5 }
+cross_family_peer = { host = "claude-code", model = "claude-sonnet-5-6", effort = "medium", family = "anthropic", found = "5/8", missed = 0, false_alarms = 0, out_tokens = 30420, seconds = 214.9 }
+fast_alt = { host = "antigravity", model = "gemini-helium", effort = "medium", family = "google", found = "4/8", missed = 0, false_alarms = 0, out_tokens = 56713, seconds = 208.4 }
+lean_claude_alt = { host = "claude-code", model = "claude-opus-5-6", effort = "medium", family = "anthropic", found = "4/8", missed = 0, false_alarms = 0, out_tokens = 23442, seconds = 220.8 }
+experimental_single_file = { host = "antigravity", model = "gemini-pro-orchestrator-neon", effort = "none", note = "unique bh-02 found; single-file scope only (timeouts on larger files)" }
+
+[judges.d129]
+# Verified 12/12 exact anchors each (36/36 total).
+anthropic = { host = "claude-code", model = "claude-sonnet-5-5", effort = "medium", anchors = "12/12" }
+google    = { host = "antigravity", model = "gemini-helium",     effort = "medium", anchors = "12/12" }
+openai    = { host = "copilot",     model = "gpt-6.2-sol",       effort = "medium", anchors = "12/12" }
