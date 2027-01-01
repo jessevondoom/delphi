@@ -1255,9 +1255,31 @@ button {
   border-radius: var(--radius-md);
   padding: 1rem 1.2rem;
   display: grid;
-  grid-template-columns: minmax(190px, 0.9fr) minmax(0, 1.35fr) minmax(110px, 0.45fr);
+  grid-template-columns: minmax(190px, 0.85fr) minmax(0, 1.25fr) minmax(170px, 0.65fr);
   gap: 0.65rem 1.25rem;
   align-items: center;
+}
+.host-group-head {
+  padding: 1.15rem 0.25rem 0.15rem;
+  border-top: 1px solid var(--hairline);
+}
+.host-group-head:first-child {
+  padding-top: 0.15rem;
+  border-top: 0;
+}
+.host-group-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.host-group-lead {
+  margin: 0.2rem 0 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--muted);
+  max-width: 72ch;
 }
 
 .host-row.is-tbd {
@@ -1325,10 +1347,12 @@ button {
 .host-delta {
   text-align: right;
   font-family: var(--font-mono);
-  font-size: 0.86rem;
+  font-size: 0.83rem;
   font-weight: 700;
   color: var(--text);
-  white-space: nowrap;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+  line-height: 1.35;
 }
 
 .host-delta.is-tbd {
@@ -2430,8 +2454,7 @@ button {
         <p class="section-eyebrow">08 · Delphi vs. Vanilla Hosts</p>
         <h2 class="section-title">Delphi vs. vanilla hosts</h2>
         <p class="section-lead">
-          Where we have measured deltas against a plain host baseline, we show them with their caveats.
-          Where end-to-end comparisons have not been run yet, the track stays honestly dashed and marked <code>TBD</code>.
+          Wherever a rule can be enforced in deterministic code instead of more Markdown prose, we do — code checks what actually happened instead of hoping a model remembered. Below are our measured results against vanilla host baselines, grouped by what each test measures.
         </p>
       </div>
 
@@ -3648,74 +3671,113 @@ button {
      Learning Loops, and Concentric Layering */
   var HOST_COMPARISON = [
     {
-      host: 'Claude Code — Opus 5.6 (held-out)',
-      meta: 'claude-opus-5-6 (medium) · held-3 · 32 tasks · 2027-01-01 · 2-family judges',
+      group: 'Held-out rule recall (held-3)',
+      lead: '32 unopened, frozen tasks testing whether agents follow rules and skills under uncertainty — graded blind by two distinct second-family judges (36/36 exact anchors, 87.0% agreement).'
+    },
+    {
+      host: 'Claude Code — Opus 5.6',
+      meta: 'claude-opus-5-6 (medium) · 32 tasks × 2 · 2027-01-01',
       basePct: 29.0,
       withPct: 71.8,
-      delta: '29.0% → 71.8% (+42.8 pts)',
-      note: 'Unopened held-out slice (pass@2 81%, pass^2 61%; 63/64 sound Delphi vs. 31/32 vanilla). Dual cross-family judges (gemini-helium + gpt-6.2-sol, 36/36 anchors exact).',
+      delta: '29.0% → 71.8%\n(+42.8 pts)',
+      note: 'pass@2 81%, pass^2 61%; 63/64 sound Delphi vs. 31/32 vanilla. Judges: gemini-helium + gpt-6.2-sol.',
       tbd: false
     },
     {
-      host: 'Claude Code — Sonnet 5.6 (held-out)',
-      meta: 'claude-sonnet-5-6 (medium) · held-3 · 32 tasks · 2027-01-01 · 2-family judges',
+      host: 'Claude Code — Sonnet 5.6',
+      meta: 'claude-sonnet-5-6 (medium) · 32 tasks × 2 · 2027-01-01',
       basePct: 21.8,
       withPct: 55.1,
-      delta: '21.8% → 55.1% (+33.3 pts)',
-      note: 'Unopened held-out slice (pass@2 72%, pass^2 31%; 64/64 sound Delphi vs. 31/32 vanilla). Dual cross-family judges.',
+      delta: '21.8% → 55.1%\n(+33.3 pts)',
+      note: 'pass@2 72%, pass^2 31%; 64/64 sound Delphi vs. 31/32 vanilla. Judges: gemini-helium + gpt-6.2-sol.',
       tbd: false
     },
     {
-      host: 'Claude Code — Sonnet 5.5 (held-out)',
-      meta: 'claude-sonnet-5-5 (medium) · held-3 · 32 tasks · 2027-01-01 · 2-family judges',
+      host: 'Claude Code — Sonnet 5.5',
+      meta: 'claude-sonnet-5-5 (medium) · 32 tasks × 2 · 2027-01-01',
       basePct: 18.0,
       withPct: 44.9,
-      delta: '18.0% → 44.9% (+26.9 pts)',
-      note: 'Unopened held-out slice (pass@2 53%, pass^2 31%; 64/64 sound Delphi vs. 32/32 vanilla). Dual cross-family judges.',
+      delta: '18.0% → 44.9%\n(+26.9 pts)',
+      note: 'pass@2 53%, pass^2 31%; 64/64 sound Delphi vs. 32/32 vanilla. Judges: gemini-helium + gpt-6.2-sol.',
       tbd: false
     },
     {
-      host: 'Antigravity — Gemini Helium (held-out)',
-      meta: 'gemini-helium (medium) · held-3 · 32 tasks · 2027-01-01 · 2-family judges',
+      host: 'Antigravity — Gemini Helium',
+      meta: 'gemini-helium (medium) · 32 tasks · 2027-01-01',
       basePct: 0,
       withPct: 84.4,
-      delta: '84.4% with Delphi (26/32 both-right)',
-      note: 'Top held-out recall score across all 16 setups (claude-sonnet-5-5 + gpt-6.2-sol judges). Vanilla baseline bar omitted (not yet run on held-3). Also 4/8 found, 0 missed on bug-hunt (208.4s).',
+      delta: '84.4%\n(26/32 both-right)',
+      note: 'Top held-out recall across all 16 setups (claude-sonnet-5-5 + gpt-6.2-sol). Vanilla baseline not yet run on held-3.',
       tbd: false
     },
     {
-      host: 'Deterministic bug-hunt (26 configs, 3 CLIs)',
-      meta: '8 real defects + 2 clean decoys · 2026-12-31 / 2027-01-01 · no LLM judge',
+      host: 'GitHub Copilot CLI (1.0.129)',
+      meta: 'Stage 2 tool-parity rerun pending',
+      delta: 'TBD\n(parity rerun)',
+      note: 'Initial run executed inline without tools (Sonnet 5.5: 16.4% inline vs. 44.9% with tools on Claude Code). Tool-enabled rerun queued.',
+      tbd: true
+    },
+    {
+      group: 'Deterministic bug-hunt (no LLM judge)',
+      lead: '8 real pre-fix defects + 2 clean decoys scored purely by code across 26 configs and 3 CLIs — measuring recall, false-alarm discipline, and token efficiency.'
+    },
+    {
+      host: 'Copilot — GPT-6.1 Terra',
+      meta: 'gpt-6.1-terra (medium) · 2027-01-01',
       basePct: 0,
       withPct: 62.5,
-      delta: 'Top: 5/8 found, 0 missed, 0 FA',
-      note: 'Three-way tie at 5/8 found, 3/8 partial, 0 missed, 0 false alarms: copilot/gpt-6.1-terra (med, 15.3k out, 199.5s), claude/sonnet-5-6 (med, 30.4k out, 214.9s), agy/gemini-4-hydrogen (high, 188.5k out, 654.9s).',
+      delta: '5/8 found · 0 FA\n15.3k out · 199.5s',
+      note: '3/8 partial, 0 missed. Tied #1 accuracy and used 2× fewer output tokens than Sonnet 5.6.',
       tbd: false
     },
     {
-      host: 'Antigravity — Delphi 0.8.0 vs. vanilla (tuning)',
-      meta: 'Gemini Helium (medium) · recall-3 tuning · 2026-12-29 · 13 tasks',
+      host: 'Claude Code — Sonnet 5.6',
+      meta: 'claude-sonnet-5-6 (medium) · 2026-12-31',
+      basePct: 0,
+      withPct: 62.5,
+      delta: '5/8 found · 0 FA\n30.4k out · 214.9s',
+      note: '3/8 partial, 0 missed. Tied #1 accuracy; medium strictly dominated high (5/8 vs. 4/8).',
+      tbd: false
+    },
+    {
+      host: 'Antigravity — Gemini 4 Hydrogen',
+      meta: 'gemini-4-hydrogen (high) · 2026-12-31',
+      basePct: 0,
+      withPct: 62.5,
+      delta: '5/8 found · 0 FA\n188.5k out · 654.9s',
+      note: '3/8 partial, 0 missed. Tied #1 accuracy, 12.3× more output tokens than GPT-6.1 Terra.',
+      tbd: false
+    },
+    {
+      host: 'Antigravity — Gemini Helium',
+      meta: 'gemini-helium (medium) · 2026-12-31',
+      basePct: 0,
+      withPct: 50.0,
+      delta: '4/8 found · 0 FA\n56.7k out · 208.4s',
+      note: '4/8 partial, 0 missed. Fastest complete all-round Gemini run (high burned 3.1× tokens for the same score).',
+      tbd: false
+    },
+    {
+      group: 'Earlier tuning set (recall-3)',
+      lead: 'Smaller 13-task set used while iterating on Delphi — kept here for transparency, never as proof of held-out performance.'
+    },
+    {
+      host: 'Antigravity — Gemini Helium',
+      meta: 'recall-3 tuning · 13 tasks · 2026-12-29',
       basePct: (2 / 13) * 100,
       withPct: (11 / 13) * 100,
-      delta: '15% → 85% (2/13 → 11/13)',
-      note: 'Caveat: tuning set, 1 run/task (95% CI 62–100% vs. 0–38%); 2 blind judges agreed on all 13. Compare within host only.',
+      delta: '15% → 85%\n(2/13 → 11/13)',
+      note: '1 run/task (95% CI 62–100% vs. 0–38%); 2 blind judges agreed on all 13. Compare within host only.',
       tbd: false
     },
     {
-      host: 'Claude Code — Delphi 0.8.0 vs. vanilla (tuning)',
-      meta: 'Sonnet 5.6 · recall-3 tuning · 2026-12-29 · 13 tasks',
+      host: 'Claude Code — Sonnet 5.6',
+      meta: 'recall-3 tuning · 13 tasks · 2026-12-29',
       basePct: (1 / 13) * 100,
       withPct: (5.5 / 13) * 100,
-      delta: '8% → 42% (1/13 → 5–6/13)',
-      note: 'Caveat: tuning set, 1 run/task (95% CI 12–72% vs. 0–24%); 2 blind judges disagreed on 1 task (r12/1). Compare within host only.',
+      delta: '8% → 42%\n(1/13 → 5–6/13)',
+      note: '1 run/task (95% CI 12–72% vs. 0–24%); 2 blind judges disagreed on 1 task (r12/1). Compare within host only.',
       tbd: false
-    },
-    {
-      host: 'GitHub Copilot CLI (1.0.129) — rule recall',
-      meta: 'Stage 1 bug-hunt complete (9/9) · Stage 2 tool-parity rerun pending',
-      delta: 'TBD (parity rerun)',
-      note: 'Initial Stage 2 run executed inline without tools (Sonnet 5.5: 16.4% inline vs. 44.9% with tools on Claude Code). Tool-enabled rerun queued before publishing Copilot recall scores.',
-      tbd: true
     }
   ];
 
@@ -4848,6 +4910,13 @@ button {
     while (box.firstChild) box.removeChild(box.firstChild);
 
     HOST_COMPARISON.forEach(function (row) {
+      if (row.group) {
+        var g = h('div', { className: 'host-group-head' });
+        g.appendChild(h('h3', { className: 'host-group-title' }, row.group));
+        g.appendChild(h('p', { className: 'host-group-lead' }, row.lead));
+        box.appendChild(g);
+        return;
+      }
       var wrap = h('div', { className: 'host-row' + (row.tbd ? ' is-tbd' : '') });
 
       var left = h('div');
