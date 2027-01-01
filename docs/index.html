@@ -3648,7 +3648,52 @@ button {
      Learning Loops, and Concentric Layering */
   var HOST_COMPARISON = [
     {
-      host: 'Antigravity — Delphi 0.8.0 vs. vanilla',
+      host: 'Claude Code — Opus 5.6 (held-out)',
+      meta: 'claude-opus-5-6 (medium) · held-3 · 32 tasks · 2027-01-01 · 2-family judges',
+      basePct: 29.0,
+      withPct: 71.8,
+      delta: '29.0% → 71.8% (+42.8 pts)',
+      note: 'Unopened held-out slice (pass@2 81%, pass^2 61%; 63/64 sound Delphi vs. 31/32 vanilla). Dual cross-family judges (gemini-helium + gpt-6.2-sol, 36/36 anchors exact).',
+      tbd: false
+    },
+    {
+      host: 'Claude Code — Sonnet 5.6 (held-out)',
+      meta: 'claude-sonnet-5-6 (medium) · held-3 · 32 tasks · 2027-01-01 · 2-family judges',
+      basePct: 21.8,
+      withPct: 55.1,
+      delta: '21.8% → 55.1% (+33.3 pts)',
+      note: 'Unopened held-out slice (pass@2 72%, pass^2 31%; 64/64 sound Delphi vs. 31/32 vanilla). Dual cross-family judges.',
+      tbd: false
+    },
+    {
+      host: 'Claude Code — Sonnet 5.5 (held-out)',
+      meta: 'claude-sonnet-5-5 (medium) · held-3 · 32 tasks · 2027-01-01 · 2-family judges',
+      basePct: 18.0,
+      withPct: 44.9,
+      delta: '18.0% → 44.9% (+26.9 pts)',
+      note: 'Unopened held-out slice (pass@2 53%, pass^2 31%; 64/64 sound Delphi vs. 32/32 vanilla). Dual cross-family judges.',
+      tbd: false
+    },
+    {
+      host: 'Antigravity — Gemini Helium (held-out)',
+      meta: 'gemini-helium (medium) · held-3 · 32 tasks · 2027-01-01 · 2-family judges',
+      basePct: 0,
+      withPct: 84.4,
+      delta: '84.4% with Delphi (26/32 both-right)',
+      note: 'Top held-out recall score across all 16 setups (claude-sonnet-5-5 + gpt-6.2-sol judges). Vanilla baseline bar omitted (not yet run on held-3). Also 4/8 found, 0 missed on bug-hunt (208.4s).',
+      tbd: false
+    },
+    {
+      host: 'Deterministic bug-hunt (26 configs, 3 CLIs)',
+      meta: '8 real defects + 2 clean decoys · 2026-12-31 / 2027-01-01 · no LLM judge',
+      basePct: 0,
+      withPct: 62.5,
+      delta: 'Top: 5/8 found, 0 missed, 0 FA',
+      note: 'Three-way tie at 5/8 found, 3/8 partial, 0 missed, 0 false alarms: copilot/gpt-6.1-terra (med, 15.3k out, 199.5s), claude/sonnet-5-6 (med, 30.4k out, 214.9s), agy/gemini-4-hydrogen (high, 188.5k out, 654.9s).',
+      tbd: false
+    },
+    {
+      host: 'Antigravity — Delphi 0.8.0 vs. vanilla (tuning)',
       meta: 'Gemini Helium (medium) · recall-3 tuning · 2026-12-29 · 13 tasks',
       basePct: (2 / 13) * 100,
       withPct: (11 / 13) * 100,
@@ -3657,7 +3702,7 @@ button {
       tbd: false
     },
     {
-      host: 'Claude Code — Delphi 0.8.0 vs. vanilla',
+      host: 'Claude Code — Delphi 0.8.0 vs. vanilla (tuning)',
       meta: 'Sonnet 5.6 · recall-3 tuning · 2026-12-29 · 13 tasks',
       basePct: (1 / 13) * 100,
       withPct: (5.5 / 13) * 100,
@@ -3666,44 +3711,10 @@ button {
       tbd: false
     },
     {
-      host: 'Claude — Named skill trigger',
-      meta: 'divergent-options · claude-haiku-5-5 · 2026-11-18',
-      basePct: 0,
-      withPct: 100,
-      delta: '0/3 → 3/3',
-      note: 'Caveat: skill was named in the prompt, not hook-delivered.',
-      tbd: false
-    },
-    {
-      host: 'Claude — Rules-location line at session start',
-      meta: 'Haiku 5.5 · 2026-12-28 · 12 tasks × 2 runs',
-      basePct: (7 / 24) * 100,
-      withPct: (15 / 24) * 100,
-      delta: '7/24 → 15/24',
-      note: 'Caveat: tested with shorter start text than today’s.',
-      tbd: false
-    },
-    {
-      host: 'Claude — Citation checkers',
-      meta: 'n=24 · one author model · 1.2× tokens',
-      basePct: 87.0,
-      withPct: 90.0,
-      delta: '87.0% → 90.0%',
-      note: 'Caveat: included an entailment call not in current rules.',
-      tbd: false
-    },
-    {
-      host: 'GitHub Copilot CLI (1.0.129)',
-      meta: '2/12 workers + 1 post-read hook probe proven',
-      delta: 'TBD',
-      note: 'End-to-end benchmarks not yet run.',
-      tbd: true
-    },
-    {
-      host: 'Full held-out recall comparison',
-      meta: 'Reserved held-out task split (unopened)',
-      delta: 'TBD',
-      note: 'Not run yet; tuning results above do not prove held-out performance.',
+      host: 'GitHub Copilot CLI (1.0.129) — rule recall',
+      meta: 'Stage 1 bug-hunt complete (9/9) · Stage 2 tool-parity rerun pending',
+      delta: 'TBD (parity rerun)',
+      note: 'Initial Stage 2 run executed inline without tools (Sonnet 5.5: 16.4% inline vs. 44.9% with tools on Claude Code). Tool-enabled rerun queued before publishing Copilot recall scores.',
       tbd: true
     }
   ];
