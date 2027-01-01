@@ -112,6 +112,7 @@ out=$(DELPHI_SESSION_WORKTREE="$t/r" "$here/land.sh" 2>&1); code=$?
 fresh; work 1; h=$(git rev-parse HEAD)
 out=$("$here/land.sh" 2>&1); code=$?
 [ "$code" = 0 ] && printf '%s' "$out" | grep -qF "land: cleanup: ok: removed worktree" || no "cleanup-removes-unset-session"
+printf '%s' "$out" | grep -qF "land: cleanup: warning: DELPHI_SESSION_WORKTREE unset; run 'cd $t/r' in your shell" || no "cleanup-removes-unset-session-cd-warning"
 [ "$(at)" = "$h" ] || no "cleanup-removes-unset-session: main did not move"
 [ ! -e "$t/w" ] || no "cleanup-removes-unset-session: worktree still exists"
 ! git -C "$t/r" show-ref --verify --quiet refs/heads/build/x || no "cleanup-removes-unset-session: branch still exists"

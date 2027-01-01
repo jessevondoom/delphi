@@ -203,7 +203,8 @@ post_landing_cleanup() {
     echo "land: cleanup: skipped (main checkout: $cur_tree)"
     return 0
   fi
-  case "$(session_wt_state)" in
+  swt_state=$(session_wt_state)
+  case "$swt_state" in
     unset)
       # Default to safe post-landing cleanup; pass LAND_REMOVE_WORKTREE=0 to opt out.
       ;;
@@ -234,6 +235,10 @@ post_landing_cleanup() {
     return 0
   fi
   echo "land: cleanup: ok: removed worktree $cur_tree and branch $branch"
+  if [ "$swt_state" = unset ]; then
+    echo "land: cleanup: warning: DELPHI_SESSION_WORKTREE unset; run 'cd $main_tree_real' in your shell"
+  fi
 }
 post_landing_cleanup
+git -C "$main_tree_real" worktree prune 2>/dev/null || true
 exit 0

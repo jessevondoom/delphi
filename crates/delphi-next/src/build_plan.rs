@@ -246,26 +246,33 @@ pub fn propose_slice(library_root: &Path, project_id: &str, slice: PlanSlice) ->
         return Err("only an operator call may approve or hold a slice; agents may only propose `pending` slices".into());
     }
     let clean = normalize_slice(&slice)?;
-    let mut slices = load_plan(library_root, project_id)?;
-    if slices.iter().any(|s| s.id == clean.id) {
-        return Err(format!("slice `{}` already exists in {PLAN_FILE}", clean.id));
+    if clean.depends_on.iter().any(|dep| dep == &clean.id) {
+        return Err(format!("slice `{}` cannot depend on itself", clean.id));
     }
-    slices.push(clean);
-    save_plan(library_root, project_id, &slices)
+    summary::with_lock(library_root, project_id, Duration::from_secs(2), || {
+        let mut slices = load_plan(library_root, project_id)?;
+        if slices.iter().any(|s| s.id == clean.id) {
+            return Err(format!("slice `{}` already exists in {PLAN_FILE}", clean.id));
+        }
+        slices.push(clean);
+        save_plan(library_root, project_id, &slices)
+    })
 }
 
 /// Operator-only call to change a slice's approval state (`Approved`, `Hold`, `Pivot`, or `Pending`).
 pub fn set_slice_approval_operator(library_root: &Path, project_id: &str, slice_id: &str, approval: Approval, note: &str) -> Result<(), String> {
     let clean_note = clean_opt_line(note, 240)?;
-    let mut slices = load_plan(library_root, project_id)?;
-    let Some(slice) = slices.iter_mut().find(|s| s.id == slice_id) else {
-        return Err(format!("slice `{slice_id}` not found in {PLAN_FILE}"));
-    };
-    slice.approval = approval;
-    if !clean_note.is_empty() {
-        slice.note = clean_note;
-    }
-    save_plan(library_root, project_id, &slices)
+    summary::with_lock(library_root, project_id, Duration::from_secs(2), || {
+        let mut slices = load_plan(library_root, project_id)?;
+        let Some(slice) = slices.iter_mut().find(|s| s.id == slice_id) else {
+            return Err(format!("slice `{slice_id}` not found in {PLAN_FILE}"));
+        };
+        slice.approval = approval;
+        if !clean_note.is_empty() {
+            slice.note = clean_note;
+        }
+        save_plan(library_root, project_id, &slices)
+    })
 }
 
 /// Returns slices that are `Approved` and `Planned` and whose `depends_on` entries are all `Done`.
@@ -290,33 +297,33 @@ fn matches_slice(row: &SliceRow, slice: &PlanSlice, label: &str) -> bool {
     row.work.eq_ignore_ascii_case(label) || row.work.starts_with(&prefix)
 }
 
-fn sync_board_for_slice(library_root: &Path, project_id: &str, slice: &PlanSlice) -> Result<(), String> {
+fn sync_board_for_slice_locked(library_root: &Path, project_id: &str, slice: &PlanSlice, was_done: bool) -> Result<(), String> {
     let label = slice_work_label(slice);
     let host = if slice.host.is_empty() { "local".to_string() } else { slice.host.clone() };
-    summary::with_lock(library_root, project_id, Duration::from_secs(2), || {
-        let mut board = summary::read(library_root, project_id)?;
-        board.wip.retain(|r| !matches_slice(r, slice, &label));
-        board.planned.retain(|r| !matches_slice(r, slice, &label));
-        match slice.status {
-            SliceStatus::Wip => {
-                let status = if slice.note.is_empty() { "in progress".to_string() } else { slice.note.clone() };
-                board.wip.push(SliceRow { work: label, size: slice.size.clone(), host, status });
-            }
-            SliceStatus::Planned => {
-                let status = if slice.note.is_empty() { "planned".to_string() } else { slice.note.clone() };
-                board.planned.push(SliceRow { work: label, size: slice.size.clone(), host, status });
-            }
-            SliceStatus::Blocked => {
-                let status = if slice.note.is_empty() {
-                    "blocked".to_string()
-                } else if slice.note.to_ascii_lowercase().starts_with("blocked") {
-                    slice.note.clone()
-                } else {
-                    format!("blocked: {}", slice.note)
-                };
-                board.planned.push(SliceRow { work: label, size: slice.size.clone(), host, status });
-            }
-            SliceStatus::Done => {
+    let mut board = summary::read(library_root, project_id)?;
+    board.wip.retain(|r| !matches_slice(r, slice, &label));
+    board.planned.retain(|r| !matches_slice(r, slice, &label));
+    match slice.status {
+        SliceStatus::Wip => {
+            let status = if slice.note.is_empty() { "in progress".to_string() } else { slice.note.clone() };
+            board.wip.push(SliceRow { work: label, size: slice.size.clone(), host, status });
+        }
+        SliceStatus::Planned => {
+            let status = if slice.note.is_empty() { "planned".to_string() } else { slice.note.clone() };
+            board.planned.push(SliceRow { work: label, size: slice.size.clone(), host, status });
+        }
+        SliceStatus::Blocked => {
+            let status = if slice.note.is_empty() {
+                "blocked".to_string()
+            } else if slice.note.to_ascii_lowercase().starts_with("blocked") {
+                slice.note.clone()
+            } else {
+                format!("blocked: {}", slice.note)
+            };
+            board.planned.push(SliceRow { work: label, size: slice.size.clone(), host, status });
+        }
+        SliceStatus::Done => {
+            if !was_done {
                 let raw = if slice.note.is_empty() {
                     format!("{} ({})", slice.title, slice.id)
                 } else {
@@ -326,24 +333,35 @@ fn sync_board_for_slice(library_root: &Path, project_id: &str, slice: &PlanSlice
                 board.digest.push(DigestEntry { epoch: board.prompt_epoch, major: false, kind: "landed".into(), text });
             }
         }
-        board.updated = summary::now_iso();
-        atomic_write(&summary::status_path(library_root, project_id), summary::render(&board).as_bytes())
-    })
+    }
+    board.updated = summary::now_iso();
+    atomic_write(&summary::status_path(library_root, project_id), summary::render(&board).as_bytes())
 }
 
 /// Update a slice's execution `status` and `note` in `plan.toml` and automatically
-/// sync the change into `status.md` via `summary`'s `Board`.
+/// sync the change into `status.md` via `summary`'s `Board` under one advisory lock.
 pub fn set_slice_status(library_root: &Path, project_id: &str, slice_id: &str, status: SliceStatus, note: &str) -> Result<(), String> {
     let clean_note = clean_opt_line(note, 240)?;
-    let mut slices = load_plan(library_root, project_id)?;
-    let Some(slice) = slices.iter_mut().find(|s| s.id == slice_id) else {
-        return Err(format!("slice `{slice_id}` not found in {PLAN_FILE}"));
-    };
-    slice.status = status;
-    slice.note = clean_note;
-    let updated = slice.clone();
-    save_plan(library_root, project_id, &slices)?;
-    sync_board_for_slice(library_root, project_id, &updated)
+    summary::with_lock(library_root, project_id, Duration::from_secs(2), || {
+        let mut slices = load_plan(library_root, project_id)?;
+        let Some(slice) = slices.iter_mut().find(|s| s.id == slice_id) else {
+            return Err(format!("slice `{slice_id}` not found in {PLAN_FILE}"));
+        };
+        if matches!(status, SliceStatus::Wip | SliceStatus::Done) && slice.approval != Approval::Approved {
+            return Err(format!(
+                "cannot move unapproved slice `{slice_id}` (approval: {}) to `{status}`",
+                slice.approval
+            ));
+        }
+        let was_done = slice.status == SliceStatus::Done;
+        slice.status = status;
+        if !clean_note.is_empty() {
+            slice.note = clean_note;
+        }
+        let updated = slice.clone();
+        save_plan(library_root, project_id, &slices)?;
+        sync_board_for_slice_locked(library_root, project_id, &updated, was_done)
+    })
 }
 
 fn flag_value(args: &[String], name: &str) -> Option<String> {
@@ -760,5 +778,84 @@ mod tests {
         assert_eq!(out.code, 2);
         let out = run_plan(&["bogus"]);
         assert_eq!(out.code, 2);
+    }
+
+    #[test]
+    fn set_slice_status_refuses_unapproved_slice_for_wip_and_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid = "proj-gate";
+        save_plan(
+            dir.path(),
+            pid,
+            &[
+                slice("S-P", "Pending slice", &[], Approval::Pending, SliceStatus::Planned),
+                slice("S-H", "Held slice", &[], Approval::Hold, SliceStatus::Planned),
+                slice("S-V", "Pivoted slice", &[], Approval::Pivot, SliceStatus::Planned),
+            ],
+        )
+        .unwrap();
+
+        for (id, target) in [
+            ("S-P", SliceStatus::Wip),
+            ("S-P", SliceStatus::Done),
+            ("S-H", SliceStatus::Wip),
+            ("S-H", SliceStatus::Done),
+            ("S-V", SliceStatus::Wip),
+            ("S-V", SliceStatus::Done),
+        ] {
+            let err = set_slice_status(dir.path(), pid, id, target, "trying").unwrap_err();
+            assert!(err.contains("cannot move unapproved slice"), "unexpected err: {err}");
+        }
+        let after = load_plan(dir.path(), pid).unwrap();
+        assert!(after.iter().all(|s| s.status == SliceStatus::Planned));
+    }
+
+    #[test]
+    fn set_slice_status_preserves_note_when_empty_and_skips_duplicate_landed_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid = "proj-note-dup";
+        save_plan(
+            dir.path(),
+            pid,
+            &[PlanSlice {
+                note: "original note".into(),
+                ..slice("S-1", "Tracked slice", &[], Approval::Approved, SliceStatus::Planned)
+            }],
+        )
+        .unwrap();
+
+        set_slice_status(dir.path(), pid, "S-1", SliceStatus::Wip, "").unwrap();
+        let after_wip = load_plan(dir.path(), pid).unwrap();
+        assert_eq!(after_wip[0].note, "original note");
+        let b1 = summary::read(dir.path(), pid).unwrap();
+        assert_eq!(b1.wip[0].status, "original note");
+
+        set_slice_status(dir.path(), pid, "S-1", SliceStatus::Done, "   ").unwrap();
+        let after_done = load_plan(dir.path(), pid).unwrap();
+        assert_eq!(after_done[0].note, "original note");
+        let b2 = summary::read(dir.path(), pid).unwrap();
+        assert_eq!(b2.digest.len(), 1);
+        assert_eq!(b2.digest[0].kind, "landed");
+
+        // Marking an already-Done slice Done again must not append a duplicate landed digest entry.
+        set_slice_status(dir.path(), pid, "S-1", SliceStatus::Done, "updated note").unwrap();
+        let after_done2 = load_plan(dir.path(), pid).unwrap();
+        assert_eq!(after_done2[0].note, "updated note");
+        let b3 = summary::read(dir.path(), pid).unwrap();
+        assert_eq!(b3.digest.len(), 1);
+    }
+
+    #[test]
+    fn propose_slice_rejects_self_dependency() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid = "proj-self-dep";
+        let err = propose_slice(
+            dir.path(),
+            pid,
+            slice("S-1", "Self ref", &["S-1"], Approval::Pending, SliceStatus::Planned),
+        )
+        .unwrap_err();
+        assert!(err.contains("cannot depend on itself"), "unexpected err: {err}");
+        assert!(load_plan(dir.path(), pid).unwrap().is_empty());
     }
 }

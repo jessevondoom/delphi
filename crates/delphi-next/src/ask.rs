@@ -194,7 +194,18 @@ fn settings_with_env(path: &Path, family: &str, env_lookup: impl Fn(&str) -> Opt
             return Err(format!("carrier `{name}` needs positive timeout_seconds and token_ceiling"));
         }
         let effort = table.get("effort").and_then(toml::Value::as_str).map(str::to_string);
-        let effort_cap = table.get("effort_cap").and_then(toml::Value::as_str).map(str::to_string);
+        let effort_cap = match table.get("effort_cap") {
+            Some(v) => {
+                let s = v.as_str().ok_or_else(|| format!("carrier `{name}` effort_cap must be a string"))?;
+                if !matches!(s, "low" | "medium" | "high" | "xhigh" | "max" | "none" | "default") {
+                    return Err(format!(
+                        "carrier `{name}` has unknown effort_cap `{s}`; use low, medium, high, xhigh, max, none or default"
+                    ));
+                }
+                Some(s.to_string())
+            }
+            None => None,
+        };
         let cache_read_limit = match table.get("cache_read_limit") {
             Some(v) => {
                 let n = v.as_integer().ok_or_else(|| format!("carrier `{name}` cache_read_limit must be an integer"))?;
@@ -203,7 +214,7 @@ fn settings_with_env(path: &Path, family: &str, env_lookup: impl Fn(&str) -> Opt
                 }
                 n as u64
             }
-            None => crate::routing::MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER,
+            None => crate::routing::MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER,
         };
         if let Some(var) = env_var {
             if !env_lookup(var).is_some_and(|v| !v.trim().is_empty()) {
@@ -433,10 +444,10 @@ End with one line, `Ready to send: yes`, with nothing after it, or `Ready to sen
     out
 }
 
-fn launch_args(carrier: &Carrier, prompt: &str, scratch: &Path) -> (Vec<String>, Vec<u8>) {
+fn launch_args(carrier: &Carrier, prompt: &str, scratch: &Path, effort: Option<&str>) -> (Vec<String>, Vec<u8>) {
     match carrier.name.as_str() {
-        "claude" => (
-            vec![
+        "claude" => {
+            let mut args = vec![
                 "-p".into(),
                 "--output-format".into(),
                 "json".into(),
@@ -454,37 +465,43 @@ fn launch_args(carrier: &Carrier, prompt: &str, scratch: &Path) -> (Vec<String>,
                 carrier.model.clone(),
                 "--tools".into(),
                 "Read,Glob,Grep".into(),
-            ],
-            prompt.as_bytes().to_vec(),
-        ),
+            ];
+            if let Some(e) = effort {
+                args.push("--effort".into());
+                args.push(e.into());
+            }
+            (args, prompt.as_bytes().to_vec())
+        }
         "agy" => {
             let settings = scratch.join("agy-settings.json");
             let policy = json!({"permissions":{"allow":["command(ls)","command(cat)","command(grep)","command(rg)","command(head)","command(tail)","command(wc)"]}});
             let _ = std::fs::write(&settings, serde_json::to_vec(&policy).unwrap_or_default());
-            (
-                vec![
-                    "-p".into(),
-                    prompt.into(),
-                    "--output-format".into(),
-                    "stream-json".into(),
-                    "--disable-slash-commands".into(),
-                    "--model".into(),
-                    carrier.model.clone(),
-                    "--mode".into(),
-                    "plan".into(),
-                    "--sandbox".into(),
-                    // A server shared with the operator's sessions would run the hooks without our mark.
-                    "--no-server".into(),
-                    "--settings".into(),
-                    settings.display().to_string(),
-                    "--print-timeout".into(),
-                    format!("{}s", carrier.timeout.as_secs()),
-                ],
-                Vec::new(),
-            )
+            let mut args = vec![
+                "-p".into(),
+                prompt.into(),
+                "--output-format".into(),
+                "stream-json".into(),
+                "--disable-slash-commands".into(),
+                "--model".into(),
+                carrier.model.clone(),
+                "--mode".into(),
+                "plan".into(),
+                "--sandbox".into(),
+                // A server shared with the operator's sessions would run the hooks without our mark.
+                "--no-server".into(),
+                "--settings".into(),
+                settings.display().to_string(),
+                "--print-timeout".into(),
+                format!("{}s", carrier.timeout.as_secs()),
+            ];
+            if let Some(e) = effort {
+                args.push("--effort".into());
+                args.push(e.into());
+            }
+            (args, Vec::new())
         }
-        "copilot" => (
-            vec![
+        "copilot" => {
+            let mut args = vec![
                 "--output-format".into(),
                 "json".into(),
                 "--model".into(),
@@ -513,9 +530,13 @@ fn launch_args(carrier: &Carrier, prompt: &str, scratch: &Path) -> (Vec<String>,
                 "--deny-tool".into(),
                 "memory".into(),
                 "--disallow-temp-dir".into(),
-            ],
-            prompt.as_bytes().to_vec(),
-        ),
+            ];
+            if let Some(e) = effort {
+                args.push("--reasoning-effort".into());
+                args.push(e.into());
+            }
+            (args, prompt.as_bytes().to_vec())
+        }
         _ => (Vec::new(), Vec::new()),
     }
 }
@@ -981,6 +1002,18 @@ pub fn run(req: Request) -> Result {
         Ok(settings) => settings,
         Err(e) => return error(e, "start a new worker that did not write it instead (`delphi skill show fresh-read`), or name a second family in config.toml"),
     };
+    if let Some(overrides_path) = req.config.parent().map(|d| d.join("routing.toml")) {
+        let overrides = match crate::routing::Overrides::load(&overrides_path) {
+            Ok(ov) => ov,
+            Err(e) => return error(e, format!("fix or remove {}", overrides_path.display())),
+        };
+        if overrides.is_excluded(&carrier.name) {
+            return error(
+                format!("carrier `{}` is excluded by {}", carrier.name, overrides_path.display()),
+                format!("remove `{}` from `exclude` in {} or configure another carrier for family `{}`", carrier.name, overrides_path.display(), req.family),
+            );
+        }
+    }
     let section = library::path_in(&req.library.root, &req.work).and_then(|rel| library::section_of(&rel).map(str::to_string));
     let fresh_next = "check it with a fresh worker that did not write it (`delphi skill show fresh-read`)";
     let mut filed_at = None;
@@ -1067,7 +1100,7 @@ pub fn run(req: Request) -> Result {
     }
 
     let drift_path = req.library.root.join(".local").join("routing-drift.jsonl");
-    if let Some(ref req_effort) = carrier.effort {
+    let effective_effort: Option<String> = carrier.effort.as_ref().map(|req_effort| {
         let (effective, capped) = if carrier.effort_cap.is_some() {
             crate::routing::clamp_effort(req_effort, carrier.effort_cap.as_deref())
         } else {
@@ -1087,7 +1120,8 @@ pub fn run(req: Request) -> Result {
                 }),
             );
         }
-    }
+        effective
+    });
     let id = format!("{}-{}", std::process::id(), now());
     let started = now();
     let source_hashes: Vec<Value> = sources.files.iter().map(|s| json!({"id": s.id, "sha256": s.hash})).collect();
@@ -1131,7 +1165,7 @@ pub fn run(req: Request) -> Result {
             waiting.gave_up();
         }
     } else {
-        let (args, stdin) = launch_args(&carrier, &prompt, &scratch);
+        let (args, stdin) = launch_args(&carrier, &prompt, &scratch, effective_effort.as_deref());
         let mut command = Command::new(&carrier.program);
         // The operator's own environment and home, so that the host signs in as it does for them (READ-4).
         command.args(&args).current_dir(&scratch).env(READER_MARK, "1");
@@ -1182,6 +1216,8 @@ pub fn run(req: Request) -> Result {
         ended = "no_answer";
     } else if ended == "completed" && other_model {
         ended = "model_mismatch";
+    } else if ended == "completed" && cache_breaker_err.is_some() {
+        ended = "cache_read_limit_exceeded";
     }
     if let Some(Err(ref msg)) = model_check {
         let _ = crate::routing::record_drift_event(
@@ -1217,6 +1253,7 @@ pub fn run(req: Request) -> Result {
         "carrier_missing" | "carrier_error" => not_started.as_deref().and_then(one_line).or_else(own_words),
         "no_answer" => Some(format!("no answer was found in the carrier's output ({} bytes; events: {}){}{}", stdout.len(), parsed.events.as_deref().and_then(one_line).unwrap_or("none".into()), own_words().map(|w| format!("; it said: {w}")).unwrap_or_default(), if parsed.earlier.is_empty() { "" } else { "; earlier text was received and not kept" })),
         "model_mismatch" => one_line(&format!("asked for {}, and the carrier reported {}", carrier.model, reported.unwrap_or("none"))),
+        "cache_read_limit_exceeded" => None,
         "completed" => parsed.note.map(str::to_string),
         _ => None,
     };
@@ -1432,40 +1469,48 @@ mod tests {
 
     #[test]
     fn read_4_carrier_arguments_offer_reads_and_no_network_or_write_tools() {
-        let carrier = |name: &str| Carrier { name: name.into(), program: name.into(), model: "m".into(), family: "other".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER };
+        let carrier = |name: &str| Carrier { name: name.into(), program: name.into(), model: "m".into(), family: "other".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER };
         let t = tempfile::tempdir().unwrap();
-        let (claude, _) = launch_args(&carrier("claude"), "p", t.path());
+        let (claude, _) = launch_args(&carrier("claude"), "p", t.path(), None);
         assert_eq!(claude.windows(2).find(|w| w[0] == "--tools").map(|w| w[1].as_str()), Some("Read,Glob,Grep"));
         assert!(claude.windows(2).any(|w| w[0] == "--setting-sources" && w[1].is_empty()) && claude.contains(&"--safe-mode".into()), "none of the operator's instructions");
         assert!(claude.contains(&"--strict-mcp-config".into()) && !claude.iter().any(|a| matches!(a.as_str(), "Write" | "Edit" | "Bash" | "WebFetch" | "WebSearch")));
-        let (copilot, _) = launch_args(&carrier("copilot"), "p", t.path());
+        let (copilot, _) = launch_args(&carrier("copilot"), "p", t.path(), None);
         assert!(["view", "grep", "glob"].iter().all(|tool| copilot.contains(&tool.to_string())));
         assert!(copilot.contains(&"--disable-builtin-mcps".into()) && copilot.contains(&"--no-custom-instructions".into()));
         let offered = copilot.iter().skip_while(|a| *a != "--available-tools").skip(1).take_while(|a| !a.starts_with("--")).collect::<Vec<_>>();
         assert_eq!(offered, ["view", "grep", "glob"]);
         assert!(["shell", "write", "url", "memory"].iter().all(|kind| { copilot.windows(2).any(|w| w[0] == "--deny-tool" && w[1] == *kind) }));
-        let (agy, _) = launch_args(&carrier("agy"), "p", t.path());
+        let (agy, _) = launch_args(&carrier("agy"), "p", t.path(), None);
         assert!(agy.windows(2).any(|w| w[0] == "--mode" && w[1] == "plan") && agy.contains(&"--sandbox".into()) && agy.contains(&"--no-server".into()));
         let policy = std::fs::read_to_string(t.path().join("agy-settings.json")).unwrap();
         assert!(!policy.contains("curl") && !policy.contains("wget") && !policy.contains("write"));
+
+        // Effective effort is forwarded with each carrier's own flag.
+        let (claude_e, _) = launch_args(&carrier("claude"), "p", t.path(), Some("medium"));
+        assert!(claude_e.windows(2).any(|w| w[0] == "--effort" && w[1] == "medium"), "{claude_e:?}");
+        let (agy_e, _) = launch_args(&carrier("agy"), "p", t.path(), Some("medium"));
+        assert!(agy_e.windows(2).any(|w| w[0] == "--effort" && w[1] == "medium"), "{agy_e:?}");
+        let (copilot_e, _) = launch_args(&carrier("copilot"), "p", t.path(), Some("medium"));
+        assert!(copilot_e.windows(2).any(|w| w[0] == "--reasoning-effort" && w[1] == "medium"), "{copilot_e:?}");
     }
 
     #[test]
     fn read_2_read_8_claude_keeps_no_session_log_and_nothing_is_saved_to_its_settings() {
-        let carrier = Carrier { name: "claude".into(), program: "claude".into(), model: "m".into(), family: "other".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER };
+        let carrier = Carrier { name: "claude".into(), program: "claude".into(), model: "m".into(), family: "other".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER };
         let t = tempfile::tempdir().unwrap();
-        let (args, _) = launch_args(&carrier, "p", t.path());
+        let (args, _) = launch_args(&carrier, "p", t.path(), None);
         assert!(args.contains(&"--no-session-persistence".into()), "{args:?}");
         // `claude --help`, on 2026-12-27, says of none of these that it saves a setting. A new option is looked up there before it joins the list.
-        let known = ["--output-format", "--verbose", "--permission-mode", "--setting-sources", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--safe-mode", "--model", "--tools"];
+        let known = ["--output-format", "--verbose", "--permission-mode", "--setting-sources", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--safe-mode", "--model", "--tools", "--effort"];
         assert!(args.iter().filter(|a| a.starts_with("--")).all(|a| known.contains(&a.as_str())), "{args:?}");
     }
 
     #[test]
     fn read_8_no_option_that_copilot_saves_to_the_operators_settings_is_passed() {
-        let carrier = Carrier { name: "copilot".into(), program: "copilot".into(), model: "m".into(), family: "other".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER };
+        let carrier = Carrier { name: "copilot".into(), program: "copilot".into(), model: "m".into(), family: "other".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER };
         let t = tempfile::tempdir().unwrap();
-        let (args, _) = launch_args(&carrier, "p", t.path());
+        let (args, _) = launch_args(&carrier, "p", t.path(), None);
         // `copilot --help`, 1.0.129: each of these is "saved to your settings", or "persists the choice".
         for saved in ["experimental", "bash-env", "mouse", "dynamic-retrieval"] {
             assert!(!args.iter().any(|a| a.trim_start_matches("--").trim_start_matches("no-").starts_with(saved)), "{saved}: {args:?}");
@@ -1485,11 +1530,11 @@ mod tests {
             }
         }
         // Antigravity is handed a settings file of the read's own, never the operator's, and an option not listed here is looked up first.
-        let carrier = Carrier { name: "agy".into(), program: "agy".into(), model: "m".into(), family: "other".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER };
+        let carrier = Carrier { name: "agy".into(), program: "agy".into(), model: "m".into(), family: "other".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER };
         let t = tempfile::tempdir().unwrap();
-        let (args, _) = launch_args(&carrier, "p", t.path());
+        let (args, _) = launch_args(&carrier, "p", t.path(), None);
         assert!(args.windows(2).any(|w| w[0] == "--settings" && Path::new(&w[1]).starts_with(t.path())), "{args:?}");
-        let known = ["--output-format", "--disable-slash-commands", "--model", "--mode", "--sandbox", "--no-server", "--settings", "--print-timeout"];
+        let known = ["--output-format", "--disable-slash-commands", "--model", "--mode", "--sandbox", "--no-server", "--settings", "--print-timeout", "--effort"];
         assert!(args.iter().filter(|a| a.starts_with("--")).all(|a| known.contains(&a.as_str())), "{args:?}");
     }
 
@@ -1552,7 +1597,32 @@ model = "gemini-helium"
         )
         .unwrap();
         let (_, c) = settings_with_env(&cfg, "google", |_| None).unwrap();
-        assert_eq!(c.cache_read_limit, crate::routing::MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER);
+        assert_eq!(c.cache_read_limit, crate::routing::MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER);
+
+        // Unknown effort_cap values must be rejected instead of failing open.
+        std::fs::write(
+            &cfg,
+            r#"
+author_family = "anthropic"
+
+[carriers.agy]
+family = "google"
+model = "gemini-helium"
+effort_cap = "turbo"
+"#,
+        )
+        .unwrap();
+        let err = settings_with_env(&cfg, "google", |_| None).unwrap_err();
+        assert!(err.contains("unknown effort_cap"), "{err}");
+
+        for valid in ["low", "medium", "high", "xhigh", "max", "none", "default"] {
+            std::fs::write(
+                &cfg,
+                format!("author_family = \"anthropic\"\n[carriers.agy]\nfamily = \"google\"\nmodel = \"gemini-helium\"\neffort_cap = \"{valid}\"\n"),
+            )
+            .unwrap();
+            assert_eq!(settings_with_env(&cfg, "google", |_| None).unwrap().1.effort_cap.as_deref(), Some(valid));
+        }
     }
 
     #[test]
@@ -1599,7 +1669,7 @@ model = "gemini-helium"
 
     #[test]
     fn read_10_api_requests_put_keys_only_in_headers_never_urls() {
-        let anthropic = Carrier { name: "anthropic-api".into(), program: "anthropic-api".into(), model: "claude-sonnet-4-20250514".into(), family: "anthropic".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER };
+        let anthropic = Carrier { name: "anthropic-api".into(), program: "anthropic-api".into(), model: "claude-sonnet-4-20250514".into(), family: "anthropic".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER };
         let (url, headers, body) = build_api_request(&anthropic, "hello", "sk-secret-123").unwrap();
         assert_eq!(url, ANTHROPIC_API_URL);
         assert!(!url.contains("sk-secret-123"));
@@ -1608,7 +1678,7 @@ model = "gemini-helium"
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["model"], "claude-sonnet-4-20250514");
 
-        let gemini = Carrier { name: "gemini-api".into(), program: "gemini-api".into(), model: "gemini-2.5-pro".into(), family: "google".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER };
+        let gemini = Carrier { name: "gemini-api".into(), program: "gemini-api".into(), model: "gemini-2.5-pro".into(), family: "google".into(), timeout: Duration::from_secs(10), token_ceiling: 1000, effort: None, effort_cap: None, cache_read_limit: crate::routing::MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER };
         let (url, headers, body) = build_api_request(&gemini, "hello", "gm-secret-456").unwrap();
         assert_eq!(url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent");
         assert!(!url.contains("gm-secret-456") && !url.contains("?key="));

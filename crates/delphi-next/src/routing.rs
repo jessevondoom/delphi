@@ -12,8 +12,10 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Circuit breaker for cache-read bytes (catches loops like `gemini-4-carbon/low` at 46.3M).
-pub const MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER: u64 = 20_000_000;
+/// Circuit breaker for cache-read tokens (catches loops like `gemini-4-carbon/low` at 46.3M).
+pub const MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER: u64 = 20_000_000;
+/// Alias kept for callers using the legacy `BYTES` name (`spec/routing-010.toml`).
+pub const MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER: u64 = MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER;
 
 /// Models excluded by the D-126 Sonnet floor unless explicitly pinned by the operator.
 pub const SONNET_FLOOR_EXCLUDE: &[&str] = &["claude-haiku-5-5", "haiku", "auto"];
@@ -338,7 +340,7 @@ impl Overrides {
         }
     }
 
-    fn is_excluded(&self, carrier_id: &str) -> bool {
+    pub fn is_excluded(&self, carrier_id: &str) -> bool {
         let canon = normalize_carrier_id(carrier_id);
         self.exclude.iter().any(|e| normalize_carrier_id(e) == canon)
     }
@@ -358,6 +360,7 @@ pub fn shipped_candidates(task: TaskClass) -> &'static [Candidate] {
         TaskClass::RuleRecall => &[
             Candidate { carrier: "agy", model: "gemini-helium", effort: "medium", evidence_note: "84.4% recall (26/32 both right)" },
             Candidate { carrier: "agy", model: "gemini-4-neon", effort: "low", evidence_note: "74.2% recall (lean alt)" },
+            Candidate { carrier: "copilot", model: "gpt-6.2-sol", effort: "medium", evidence_note: "71.9% recall (rule 93.8%, skill 50.0%)" },
             Candidate { carrier: "claude", model: "claude-opus-5-6", effort: "medium", evidence_note: "71.8% recall (pass@2 0.81, pass^2 0.61)" },
             Candidate { carrier: "claude", model: "claude-sonnet-5-6", effort: "medium", evidence_note: "caution: 41-pt pass@2 vs pass^2 gap on recall" },
         ],
@@ -448,15 +451,16 @@ pub fn clamp_effort(requested_effort: &str, cap: Option<&str>) -> (String, bool)
 pub fn apply_effort_cap(model: &str, effort: &str) -> (String, bool) {
     let lower = model.trim().to_ascii_lowercase();
     let leaf = lower.rsplit('/').next().unwrap_or(lower.as_str());
-    let cap = EFFORT_CAPS.iter().find(|(m, _)| *m == leaf).map(|(_, cap)| *cap);
+    let (stem, _) = split_canonical_model(leaf);
+    let cap = EFFORT_CAPS.iter().find(|(m, _)| *m == stem).map(|(_, cap)| *cap);
     clamp_effort(effort, cap)
 }
 
-/// Trip when a run's cache-read count exceeds the configured `limit`.
+/// Trip when a run's cache-read token count exceeds the configured `limit`.
 pub fn check_cache_read_breaker(cache_read_tokens: u64, limit: u64) -> Result<(), String> {
     if cache_read_tokens > limit {
         return Err(format!(
-            "cache-read circuit breaker tripped: {cache_read_tokens} exceeds limit {limit}"
+            "cache-read circuit breaker tripped: {cache_read_tokens} tokens exceeds limit {limit}"
         ));
     }
     Ok(())
@@ -476,7 +480,7 @@ pub fn record_drift_event(path: &Path, event: &Value) -> Result<(), String> {
         .append(true)
         .open(path)
         .map_err(|e| format!("cannot open drift ledger {}: {e}", path.display()))?;
-    writeln!(file, "{line}")
+    file.write_all(format!("{line}\n").as_bytes())
         .map_err(|e| format!("cannot write drift ledger {}: {e}", path.display()))
 }
 
@@ -489,7 +493,8 @@ fn is_do_not_route(host_alias: &str, carrier: &str, model: &str, effort: &str) -
 fn is_floor_excluded(model: &str) -> bool {
     let lower = model.trim().to_ascii_lowercase();
     let leaf = lower.rsplit('/').next().unwrap_or(lower.as_str());
-    SONNET_FLOOR_EXCLUDE.contains(&leaf)
+    let (stem, _) = split_canonical_model(leaf);
+    SONNET_FLOOR_EXCLUDE.contains(&stem)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -816,8 +821,8 @@ pub fn render_plan(routes: &[ResolvedRoute], inventory: &Inventory) -> String {
         }
     }
     out.push_str(&format!(
-        "\nGuardrails: circuit_breaker={} bytes, sonnet_floor_exclude=[{}]\n",
-        MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER,
+        "\nGuardrails: circuit_breaker={} tokens, sonnet_floor_exclude=[{}]\n",
+        MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER,
         SONNET_FLOOR_EXCLUDE.join(", ")
     ));
     out
@@ -977,10 +982,17 @@ bug_hunt = "ollama/qwen3-coder:30b"
         assert_eq!(p.model, "qwen3-coder:30b");
         assert_eq!(p.family, "local:qwen3-coder");
 
-        // Excluding copilot skips it for cross-family peer too.
+        // Excluding agy promotes copilot/gpt-6.2-sol (71.9%) ahead of claude/claude-opus-5-6 (71.8%).
         let recall = resolve(TaskClass::RuleRecall, &inv, &Overrides::parse_toml("exclude = [\"agy\"]").unwrap());
-        assert_eq!(recall.primary.unwrap().carrier, "claude");
+        let rp = recall.primary.unwrap();
+        assert_eq!((rp.carrier.as_str(), rp.model.as_str()), ("copilot", "gpt-6.2-sol"));
         assert!(recall.skipped.iter().any(|s| s.target.starts_with("agy/") && s.reason.contains("excluded")));
+
+        // Copilot-only machine gets gpt-6.2-sol (not gpt-6.1-terra) on RuleRecall.
+        let copilot_only = inv_with(&["copilot"]);
+        let co_recall = resolve(TaskClass::RuleRecall, &copilot_only, &Overrides::default());
+        let cp = co_recall.primary.unwrap();
+        assert_eq!((cp.carrier.as_str(), cp.model.as_str(), cp.effort.as_str(), cp.family.as_str()), ("copilot", "gpt-6.2-sol", "medium", "openai"));
     }
 
     #[test]
@@ -993,6 +1005,18 @@ bug_hunt = "ollama/qwen3-coder:30b"
 
         let (eff, capped) = apply_effort_cap("gemini-4-hydrogen", "high");
         assert_eq!((eff.as_str(), capped), ("high", false));
+
+        // Window marks and date suffixes must not bypass effort caps or Sonnet floor.
+        let (eff, capped) = apply_effort_cap("claude-sonnet-5-6[1m]", "high");
+        assert_eq!((eff.as_str(), capped), ("medium", true));
+        let (eff, capped) = apply_effort_cap("claude-opus-5-6-20261231", "high");
+        assert_eq!((eff.as_str(), capped), ("medium", true));
+        let (eff, capped) = apply_effort_cap("gemini-helium[200k]", "high");
+        assert_eq!((eff.as_str(), capped), ("medium", true));
+        assert!(is_floor_excluded("claude-haiku-5-5[200k]"));
+        assert!(is_floor_excluded("claude-haiku-5-5-20261001"));
+        assert!(is_floor_excluded("haiku[1m]"));
+        assert!(!is_floor_excluded("claude-sonnet-5-6[200k]"));
 
         let inv = inv_with(&["claude"]);
         let ov = Overrides::parse_toml("[pin]\nrule_recall = \"claude/claude-opus-5-6/high\"\n").unwrap();
@@ -1065,10 +1089,11 @@ bug_hunt = "ollama/qwen3-coder:30b"
         assert_eq!(clamp_effort("high", None), ("high".into(), false));
         assert_eq!(clamp_effort("unknown", Some("medium")), ("unknown".into(), false));
 
-        assert!(check_cache_read_breaker(20_000_000, MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER).is_ok());
+        assert!(check_cache_read_breaker(20_000_000, MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER).is_ok());
         assert!(check_cache_read_breaker(0, 0).is_ok());
-        let err = check_cache_read_breaker(20_000_001, MAX_CACHE_READ_BYTES_CIRCUIT_BREAKER).unwrap_err();
+        let err = check_cache_read_breaker(20_000_001, MAX_CACHE_READ_TOKENS_CIRCUIT_BREAKER).unwrap_err();
         assert!(err.contains("circuit breaker"), "{err}");
+        assert!(err.contains("tokens"), "{err}");
     }
 
     #[test]
