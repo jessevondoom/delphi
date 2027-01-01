@@ -14,7 +14,6 @@ authorized_agents:
   - advocate
   - administrator
   - assistant
-  - messenger
 required_permissions:
   - read:all
   - shell:scoped_scripts
