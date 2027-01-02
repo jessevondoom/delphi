@@ -196,7 +196,11 @@ if not re.search(r"\b(?:ares|red[ _-]?team)\b", text, re.I):
     sys.exit(1)
 if head_short not in text.lower():
     sys.exit(1)
-verdict_lines = [l.strip() for l in text.splitlines() if re.search(r"(?i)(?:^|[^a-z])verdict\s*:", re.sub(r"[*_`]", "", l))]
+verdict_pat = r"(?i)(?:^|[^a-z])verdict\s*:"
+verdict_lines = [
+    l.strip() for l in text.splitlines()
+    if re.search(verdict_pat, l) or re.search(verdict_pat, re.sub(r"[*_`~\\]", "", l))
+]
 if len(verdict_lines) != 1:
     sys.exit(1)
 m = re.match(r"^verdict:\s*(ready|ok|pass)\s+([0-9a-f]{7,40})\s*$", verdict_lines[0], re.I)
