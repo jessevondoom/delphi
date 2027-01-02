@@ -99,7 +99,7 @@ verdict: ready $head_short"
 expect_dry_reject "missing verdict line" "Ares review of $head_short looks good"
 
 # Stub gh test for --verify-published without --repo (catches bash 3.2 set -u empty-array bug).
-git -C "$repo" tag -a v0.1.0 "$head_full" -m "v0.1.0"
+git -C "$repo" -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false tag -a v0.1.0 "$head_full" -m "v0.1.0"
 stub_bin="$tmp/stub-bin"
 mkdir -p "$stub_bin"
 cat > "$stub_bin/gh" <<'SH'
