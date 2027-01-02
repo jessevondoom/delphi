@@ -291,6 +291,24 @@ pub const COMMANDS: &[Command] = &[
         summary: "library-root operator overview (<library>/index.html) and Python-free --text fallback across projects and joined teams",
         run: crate::overview::command,
     },
+    Command {
+        name: "audit-report",
+        usage: "audit-report [--project <id>] [--out <path>] [--ares-receipt <path>]",
+        summary: "opt-in deterministic Markdown and JSON summary of local compliance receipts with SHA-256 fingerprint",
+        run: crate::audit_report::command,
+    },
+    Command {
+        name: "ext",
+        usage: "ext list [--project <id>] | ext stage --file <pointers.json> [--project <id>] | ext verify [--id <id>]",
+        summary: "inspect and inertly stage git-pinned org-bundle extension pointers (zero auto-execution)",
+        run: crate::ext::command,
+    },
+    Command {
+        name: "handoff",
+        usage: "handoff make --demo <path> --spec <file> --review <html-file> --out <dir> [--plan <toml>] [--audit-report <json>]",
+        summary: "package demo, spec, spec-review HTML, and optional plan/audit report with a SHA-256 HANDOFF-MANIFEST.json",
+        run: crate::handoff::command,
+    },
     Command { name: "mcp", usage: "mcp", summary: "the stdio MCP server: check, capture, library_search, ask", run: mcp_cmd },
     Command { name: "quota", usage: "quota [--probe] [--host <name>] [--at <percent>]", summary: "read each host's own usage meter; Claude Code's needs one small model call, made only with --probe", run: quota_cmd },
     Command { name: "ask", usage: "ask --family <other> [--final] <work>", summary: "run one bounded cross-family read as a child job and file its findings and receipt; with --final, check its answer and file it as a reply", run: ask_cmd },
@@ -2139,6 +2157,18 @@ pub fn parse_args(argv: &[String]) -> Result<(String, Ctx), String> {
                 ctx.args.push(value(a)?);
             }
             "--reopen-trigger" | "--falsification-gate" if command.as_deref() == Some("decision") => {
+                ctx.args.push(a.to_string());
+                ctx.args.push(value(a)?);
+            }
+            "--ares-receipt" if command.as_deref() == Some("audit-report") => {
+                ctx.args.push(a.to_string());
+                ctx.args.push(value(a)?);
+            }
+            "--file" | "--id" if command.as_deref() == Some("ext") => {
+                ctx.args.push(a.to_string());
+                ctx.args.push(value(a)?);
+            }
+            "--demo" | "--spec" | "--review" | "--plan" | "--audit-report" if command.as_deref() == Some("handoff") => {
                 ctx.args.push(a.to_string());
                 ctx.args.push(value(a)?);
             }

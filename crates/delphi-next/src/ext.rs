@@ -205,6 +205,159 @@ pub fn check_allowed_org(repo_url: &str, allowed_orgs: &[String]) -> Result<(), 
     Ok(())
 }
 
+fn parse_pointer_value(v: &Value) -> Result<ExtPointer, String> {
+    let obj = v.as_object().ok_or("each extension pointer must be a JSON object")?;
+    let req_str = |k: &str| obj.get(k).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("missing string field `{k}`"));
+    let kind = match req_str("kind")?.as_str() {
+        "skill" => ExtKind::Skill,
+        "carrier" => ExtKind::Carrier,
+        "tool" => ExtKind::Tool,
+        other => return Err(format!("unknown extension kind `{other}` (use skill, carrier, or tool)")),
+    };
+    let status = match obj.get("status") {
+        None => ExtStatus::Active,
+        Some(Value::String(s)) if s == "active" => ExtStatus::Active,
+        Some(Value::String(s)) if s == "yanked" => ExtStatus::Yanked,
+        Some(_) => return Err("field `status` must be \"active\" or \"yanked\"".into()),
+    };
+    let capabilities = match obj.get("capabilities") {
+        None => Vec::new(),
+        Some(Value::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            for item in arr {
+                let s = item.as_str().ok_or("each entry in `capabilities` must be a string")?;
+                out.push(s.to_string());
+            }
+            out
+        }
+        Some(_) => return Err("field `capabilities` must be a JSON array of strings".into()),
+    };
+    Ok(ExtPointer {
+        id: req_str("id")?,
+        kind,
+        repo_url: req_str("repo_url")?,
+        commit_sha: req_str("commit_sha")?,
+        manifest_sha256: req_str("manifest_sha256")?,
+        capabilities,
+        min_delphi_version: obj.get("min_delphi_version").and_then(Value::as_str).unwrap_or("0.11.0").to_string(),
+        status,
+        superseded_by: obj.get("superseded_by").and_then(Value::as_str).map(str::to_string),
+    })
+}
+
+fn read_json_or_empty(path: &Path) -> Result<Option<Value>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map(Some).map_err(|e| format!("cannot parse {}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+/// Plain command `delphi ext list | stage --file <pointers.json> | verify --id <id>` (ARCH-10).
+pub fn command(ctx: &crate::cli::Ctx) -> crate::cli::Outcome {
+    use crate::cli::{fail, Outcome};
+    let sub = ctx.args.first().map(String::as_str).unwrap_or("list");
+    let lib = match crate::cli::library(ctx) {
+        Ok(l) => l,
+        Err(e) => return fail(2, e, "pass `--library <dir>`"),
+    };
+    let project_id = if let Some(p) = &ctx.project {
+        p.clone()
+    } else {
+        let here = ctx.repo.clone().unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+        match crate::project::find(&lib.root, &here) {
+            Ok(p) if !p.is_unsettled() => p.section_id().to_string(),
+            Ok(_) => "unfiled".to_string(),
+            Err(e) => return fail(2, e, "pass `--project <id>` or run inside a project folder"),
+        }
+    };
+    let dir = match project_dir(&lib.root, &project_id) {
+        Ok(d) => d,
+        Err(e) => return fail(2, e, "pass a plain project id with `--project <id>`"),
+    };
+    match sub {
+        "list" => {
+            if ctx.args.len() > 1 {
+                return fail(2, format!("unexpected argument `{}` for `ext list`", ctx.args[1]), "run `delphi ext list [--project <id>]`");
+            }
+            let pending = match read_json_or_empty(&dir.join(PENDING_FILE)) {
+                Ok(Some(v)) => v.get("pending").and_then(Value::as_array).cloned().unwrap_or_default(),
+                Ok(None) => Vec::new(),
+                Err(e) => return fail(2, e, "fix or remove ext-pending.json"),
+            };
+            let vetted = match read_json_or_empty(&dir.join(VETTED_FILE)) {
+                Ok(Some(Value::Object(m))) => m,
+                Ok(Some(_)) => return fail(2, "ext-vetted.json must be a JSON object", "fix or remove ext-vetted.json"),
+                Ok(None) => Map::new(),
+                Err(e) => return fail(2, e, "fix or remove ext-vetted.json"),
+            };
+            let msg = format!(
+                "ext: {} pending, {} vetted pointer(s) for {project_id}",
+                pending.len(),
+                vetted.len()
+            );
+            Outcome {
+                code: 0,
+                verdict: msg.clone(),
+                text: format!("{msg}\n"),
+                next: "run `delphi ext stage --file <pointers.json>` to stage inert pointers".into(),
+                data: json!({ "project_id": project_id, "pending": pending, "vetted": vetted }),
+                ..Default::default()
+            }
+        }
+        "stage" => {
+            if ctx.args.len() != 3 || ctx.args[1] != "--file" {
+                return fail(2, "`ext stage` takes only `--file <pointers.json>`", "run `delphi ext stage --file <pointers.json> [--project <id>]`");
+            }
+            let file = ctx.args[2].clone();
+            let raw = match std::fs::read_to_string(&file) {
+                Ok(s) => s,
+                Err(e) => return fail(2, format!("cannot read {file}: {e}"), "check the path passed to `--file`"),
+            };
+            let parsed: Value = match serde_json::from_str(&raw) {
+                Ok(v) => v,
+                Err(e) => return fail(2, format!("invalid JSON in {file}: {e}"), "provide a JSON array of extension pointers"),
+            };
+            let arr = match parsed.as_array() {
+                Some(a) => a,
+                None => return fail(2, format!("{file} must hold a JSON array of extension pointers"), "wrap pointer object(s) in `[...]`"),
+            };
+            let mut pointers = Vec::with_capacity(arr.len());
+            for item in arr {
+                match parse_pointer_value(item) {
+                    Ok(p) => pointers.push(p),
+                    Err(e) => return fail(2, e, "fix the pointer fields in `--file`"),
+                }
+            }
+            match stage_pointers(&lib.root, &project_id, &pointers) {
+                Ok(path) => {
+                    let msg = format!("ext: staged {} inert pointer(s) to {}", pointers.len(), path.display());
+                    Outcome {
+                        code: 0,
+                        verdict: msg.clone(),
+                        text: format!("{msg}\n"),
+                        next: "run `delphi ext list` to inspect staged pointers (nothing was cloned or executed)".into(),
+                        data: json!({ "project_id": project_id, "staged": pointers.len(), "path": path.display().to_string() }),
+                        ..Default::default()
+                    }
+                }
+                Err(e) => fail(2, e, "fix the invalid pointer(s) and run `delphi ext stage` again"),
+            }
+        }
+        "verify" => {
+            if ctx.args.len() > 1 {
+                return fail(2, format!("unexpected argument `{}` for `ext verify`", ctx.args[1]), "run `delphi ext verify` (activation stays blocked until pinned fetch is configured)");
+            }
+            fail(
+                2,
+                "ext verify refuses unpinned local files: pinned HTTPS manifest fetch and org allowlist configuration are required by ARCH-10",
+                "run `delphi ext list` to inspect staged pointers; activation stays blocked until pinned fetch is configured",
+            )
+        }
+        other => fail(2, format!("unknown ext subcommand `{other}`"), "use `delphi ext list`, `delphi ext stage --file <path>`, or `delphi ext verify`"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
