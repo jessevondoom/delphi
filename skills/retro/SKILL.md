@@ -1,6 +1,6 @@
 ---
 name: retro
-description: "Opt-in blameless retro on a major inflection point: launch, feature release, campaign or operator-called incident (post-mortem). Off by default, never auto-triggered. Checks premises and saves reopen triggers."
+description: "Opt-in blameless retrospective after a major inflection point: shipped release, rollout, campaign or operator-called incident (post-mortem). Off by default, never auto-triggered. Checks premises and saves reopen triggers."
 authorized_agents:
   - orchestrator
   - architect
@@ -20,9 +20,9 @@ required_permissions:
 Learn from a major inflection point, whether it went well or badly. The subject is the systems and processes that shaped what happened, not who is at fault. Off by default: it runs only when the operator asks for it.
 
 ## When to use
-- The operator asks for a retro on a launch, feature release, campaign, migration or other turning point with something to learn.
+- The operator asks for a retro on a rollout, feature release, campaign, migration or other turning point with something to learn.
 - The operator calls an incident and asks for a retro or post-mortem on it.
-- In everyday words: blameless retro, retrospective on the launch, post-mortem, what did we learn, after-action review, debrief.
+- In everyday words: blameless retro, retrospective on the release, post-mortem, what did we learn, after-action review, debrief.
 - Opt-in only: never start one because a check failed, a release shipped or something looks like an incident. At most, say one could be worth running and wait for a yes.
 - Not for a routine look back at a piece of work and its retries (`retrospective-facilitation`).
 - Not for imagining failure before the work starts (`scenario-and-premortem`, `spec-premortem`).
@@ -60,7 +60,7 @@ Learn from a major inflection point, whether it went well or badly. The subject 
 ## When facts are missing
 - Write `not found` with where you looked. A gap in the record is itself something to learn from; do not fill it with a likely story.
 - Where accounts differ, give both and say what would settle it.
-- If the effect of a launch or campaign is not measured yet, say so and set the next check and its date.
+- If the effect of a rollout or campaign is not measured yet, say so and set the next check and its date.
 - If the event is still unfolding, record the timeline so far and hold the lessons.
 
 ## Done when
