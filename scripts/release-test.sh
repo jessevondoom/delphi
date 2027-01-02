@@ -63,6 +63,12 @@ verdict: pass"
 expect_dry_reject "bulleted blocked verdict alongside ready" "Ares review of $head_short
 - verdict: blocked
 verdict: ready $head_short"
+expect_dry_reject "bold verdict label blocked alongside ready" "Ares review of $head_short
+**Verdict**: blocked
+verdict: ready $head_short"
+expect_dry_reject "bold verdict key blocked with space" "Ares review of $head_short
+- **verdict** : blocked
+verdict: ready $head_short"
 expect_dry_reject "bold blocked verdict alongside ready" "Ares review of $head_short
 **Verdict: blocked**
 verdict: ready $head_short"
