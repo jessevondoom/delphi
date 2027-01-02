@@ -1100,6 +1100,10 @@ pub fn run(req: Request) -> Result {
     }
 
     let drift_path = req.library.root.join(".local").join("routing-drift.jsonl");
+    let project_id = match &req.place {
+        crate::project::Place::Known { .. } | crate::project::Place::Copy { .. } => req.place.section_id(),
+        _ => "",
+    };
     let effective_effort: Option<String> = carrier.effort.as_ref().map(|req_effort| {
         let (effective, capped) = if carrier.effort_cap.is_some() {
             crate::routing::clamp_effort(req_effort, carrier.effort_cap.as_deref())
@@ -1111,6 +1115,7 @@ pub fn run(req: Request) -> Result {
                 &drift_path,
                 &json!({
                     "kind": "effort_capped",
+                    "project_id": project_id,
                     "carrier": carrier.name,
                     "model": carrier.model,
                     "requested_effort": req_effort,
@@ -1224,6 +1229,7 @@ pub fn run(req: Request) -> Result {
             &drift_path,
             &json!({
                 "kind": "model_mismatch",
+                "project_id": project_id,
                 "carrier": carrier.name,
                 "requested": carrier.model,
                 "actual": reported,
@@ -1238,6 +1244,7 @@ pub fn run(req: Request) -> Result {
             &drift_path,
             &json!({
                 "kind": "cache_read_breaker",
+                "project_id": project_id,
                 "carrier": carrier.name,
                 "model": reported.unwrap_or(&carrier.model),
                 "cache_read_tokens": parsed.tokens.from_cache,

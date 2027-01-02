@@ -2,6 +2,7 @@
 
 pub mod answer;
 pub mod ask;
+pub mod audit_report;
 pub mod brand;
 pub mod build_plan;
 pub mod bundle;
@@ -21,11 +22,13 @@ pub mod council;
 pub mod decisions;
 pub mod draft_check;
 pub mod effect;
+pub mod ext;
 mod final_check;
 pub mod findings;
 pub mod finished;
 pub mod frontmatter;
 pub mod ground;
+pub mod handoff;
 pub mod host;
 pub mod html;
 mod images;

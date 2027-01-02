@@ -37,6 +37,48 @@ pub struct Entry {
     pub date: Option<String>,
     pub line: String,
     pub file_index: usize,
+    /// What would open the decision again, from the indented line under it.
+    pub reopen_trigger: Option<String>,
+    /// What would show the decision to be wrong, from the indented line under it.
+    pub falsification_gate: Option<String>,
+}
+
+const REOPEN_TRIGGER: &str = "reopen trigger: ";
+const FALSIFICATION_GATE: &str = "falsification gate: ";
+const REOPEN_FLAG: &str = "--reopen-trigger";
+const GATE_FLAG: &str = "--falsification-gate";
+
+/// The two optional conditions of a saved decision.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Conditions<'a> {
+    pub reopen_trigger: Option<&'a str>,
+    pub falsification_gate: Option<&'a str>,
+}
+
+/// The conditions as the indented lines under their entry, each opened by a line break.
+fn condition_lines(reopen_trigger: Option<&str>, falsification_gate: Option<&str>) -> String {
+    [(REOPEN_TRIGGER, reopen_trigger), (FALSIFICATION_GATE, falsification_gate)]
+        .into_iter()
+        .filter_map(|(label, value)| value.map(|v| format!("\n    {label}{v}")))
+        .collect()
+}
+
+impl Entry {
+    /// The entry's line with its conditions under it, as every list shows it.
+    fn whole(&self) -> String {
+        format!("{}{}", self.line, condition_lines(self.reopen_trigger.as_deref(), self.falsification_gate.as_deref()))
+    }
+
+    fn data(&self) -> Value {
+        let mut data = json!({"id": self.id, "date": self.date, "line": self.line});
+        if let Some(v) = &self.reopen_trigger {
+            data["reopen_trigger"] = json!(v);
+        }
+        if let Some(v) = &self.falsification_gate {
+            data["falsification_gate"] = json!(v);
+        }
+        data
+    }
 }
 
 /// Counts of decisions in force for `status` (HOST-13).
@@ -236,7 +278,8 @@ fn highest_id(lines: &[String], prefix: char) -> u64 {
 fn parse_in_force_text(text: &str) -> Vec<Entry> {
     let mut entries = Vec::new();
     let mut in_replaced = false;
-    for (idx, raw_line) in text.lines().enumerate() {
+    let lines: Vec<&str> = text.lines().collect();
+    for (idx, raw_line) in lines.iter().enumerate() {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
         if ends_section(line) {
             in_replaced = is_replaced_heading(line);
@@ -244,7 +287,9 @@ fn parse_in_force_text(text: &str) -> Vec<Entry> {
         }
         if line.starts_with("- ") && !in_replaced {
             let (id, date) = parse_bullet_line(line);
-            entries.push(Entry { id, date, line: line.to_string(), file_index: idx });
+            let under = || lines[idx + 1..].iter().take_while(|l| is_indented_continuation(l));
+            let condition = |label: &str| under().find_map(|l| l.trim().strip_prefix(label)).map(str::to_string);
+            entries.push(Entry { id, date, line: line.to_string(), file_index: idx, reopen_trigger: condition(REOPEN_TRIGGER), falsification_gate: condition(FALSIFICATION_GATE) });
         }
     }
     sort_newest(&mut entries);
@@ -275,7 +320,13 @@ pub(crate) fn every(text: &str) -> Vec<crate::operators_words::Words> {
 
 /// The text with every line but the entries in force made empty, so that line numbers still point into the file.
 pub(crate) fn in_force_only(text: &str) -> String {
-    let held = parse_in_force_text(text).into_iter().map(|e| e.file_index).collect::<std::collections::BTreeSet<_>>();
+    let mut held = std::collections::BTreeSet::new();
+    let lines: Vec<&str> = text.lines().collect();
+    for e in parse_in_force_text(text) {
+        held.insert(e.file_index);
+        let under = lines.iter().enumerate().skip(e.file_index + 1).take_while(|(_, l)| is_indented_continuation(l));
+        held.extend(under.filter(|(_, l)| [REOPEN_TRIGGER, FALSIFICATION_GATE].iter().any(|label| l.trim_start().starts_with(label))).map(|(i, _)| i));
+    }
     text.lines().enumerate().map(|(i, l)| if held.contains(&i) { format!("{l}\n") } else { "\n".into() }).collect()
 }
 
@@ -507,6 +558,12 @@ fn write_both(path: &Path, content: &str, before: Option<&str>, list: Option<&cr
 /// what it asks for to the project's open list.
 #[allow(clippy::too_many_arguments)]
 pub fn save(library_root: &Path, scope: Scope, raw_words: &str, replaces: Option<&str>, also_called: Option<&str>, decided: Option<&str>, work: &crate::open::Work) -> Result<Saved, Refused> {
+    save_with(library_root, scope, raw_words, replaces, also_called, decided, work, Conditions::default())
+}
+
+/// [`save`], with the conditions written as indented lines under the entry.
+#[allow(clippy::too_many_arguments)]
+pub fn save_with(library_root: &Path, scope: Scope, raw_words: &str, replaces: Option<&str>, also_called: Option<&str>, decided: Option<&str>, work: &crate::open::Work, conditions: Conditions) -> Result<Saved, Refused> {
     let also = match also_called.map(normalize_names).transpose() {
         Ok(names) => names.map(|n| format!(" [also called: {n}]")).unwrap_or_default(),
         Err(e) => return Err(Refused::new(e, "pass a few short names, such as `--also-called 'live socket, WebSocket'`")),
@@ -514,6 +571,13 @@ pub fn save(library_root: &Path, scope: Scope, raw_words: &str, replaces: Option
     let words = normalize_words(raw_words).map_err(|e| {
         Refused::new(e, "run `delphi decision save '<words>'` or pass `-` on standard input")
     })?;
+    let condition = |value: Option<&str>, flag: &str| {
+        let line = value.map(|v| one_line(v, &format!("`{flag}`"))).transpose();
+        line.map(|v| v.map(|v| v.trim().to_string())).map_err(|e| Refused::new(e, format!("pass one line of text after `{flag}`, or leave it out")))
+    };
+    let trigger = condition(conditions.reopen_trigger, REOPEN_FLAG)?;
+    let gate = condition(conditions.falsification_gate, GATE_FLAG)?;
+    let under = condition_lines(trigger.as_deref(), gate.as_deref());
     let today = today();
     let decided = match decided {
         None => today.clone(),
@@ -563,7 +627,7 @@ pub fn save(library_root: &Path, scope: Scope, raw_words: &str, replaces: Option
             ));
         }
         let id = format!("{prefix}-1");
-        let entry = format!("- {id} ({decided}): \"{words}\"{also}");
+        let entry = format!("- {id} ({decided}): \"{words}\"{also}{under}");
         (id, format!("# Decisions\n\n## In force\n{entry}\n"))
     } else {
         if let Some(rep) = replaces {
@@ -595,8 +659,8 @@ pub fn save(library_root: &Path, scope: Scope, raw_words: &str, replaces: Option
 
         let new_id = format!("{prefix}-{next_num}");
         let new_line = match replaces {
-            Some(rep) => format!("- {new_id} ({decided}, replaces {rep}): \"{words}\"{also}"),
-            None => format!("- {new_id} ({decided}): \"{words}\"{also}"),
+            Some(rep) => format!("- {new_id} ({decided}, replaces {rep}): \"{words}\"{also}{under}"),
+            None => format!("- {new_id} ({decided}): \"{words}\"{also}{under}"),
         };
 
         if let Some(rep) = replaces {
@@ -677,9 +741,10 @@ pub fn save(library_root: &Path, scope: Scope, raw_words: &str, replaces: Option
 
 fn display_list_entry(entry: &Entry) -> String {
     if entry.id.is_none() {
-        format!("{}{NO_ID_SUFFIX}", entry.line)
+        let under = condition_lines(entry.reopen_trigger.as_deref(), entry.falsification_gate.as_deref());
+        format!("{}{NO_ID_SUFFIX}{under}", entry.line)
     } else {
-        entry.line.clone()
+        entry.whole()
     }
 }
 
@@ -727,9 +792,9 @@ pub fn format_list(library: &Library, place: &Place) -> Result<ListOutput, Strin
 
     let data = json!({
         "everywhere_path": ev_path,
-        "everywhere": everywhere.iter().map(|e| json!({"id": e.id, "date": e.date, "line": e.line})).collect::<Vec<_>>(),
+        "everywhere": everywhere.iter().map(Entry::data).collect::<Vec<_>>(),
         "project_path": project_info.as_ref().map(|(_, p)| p),
-        "project": project.iter().map(|e| json!({"id": e.id, "date": e.date, "line": e.line})).collect::<Vec<_>>(),
+        "project": project.iter().map(Entry::data).collect::<Vec<_>>(),
         "ruled_out": ruled_out.iter().map(|r| json!({"text": r.text, "path": r.path})).collect::<Vec<_>>(),
     });
     Ok(ListOutput { text, everywhere, project, ruled_out, data })
@@ -791,7 +856,7 @@ fn block_lists(library: &Library, place: &Place) -> [BlockList; 3] {
     let ev_path = everywhere_path(&library.root);
     // A list that cannot be read is said to be so: silence would read as "nothing decided".
     let entries = |path: &Path| match list_in_force(path) {
-        Ok(found) => found.into_iter().map(|e| e.line).collect(),
+        Ok(found) => found.iter().map(Entry::whole).collect(),
         Err(e) => vec![format!("- these decisions could not be read ({}); tell the operator before you go on", crate::status::clean(&e))],
     };
     let (project, project_more_path, ruled_out, ruled_more_path) = match place {
@@ -897,27 +962,44 @@ pub fn run(ctx: &Ctx) -> Outcome {
 }
 
 fn run_save(ctx: &Ctx) -> Outcome {
-    if ctx.args.len() < 2 {
+    let mut args = Vec::new();
+    let mut conditions = Conditions::default();
+    let mut given = ctx.args.iter();
+    while let Some(arg) = given.next() {
+        let slot = match arg.as_str() {
+            REOPEN_FLAG => &mut conditions.reopen_trigger,
+            GATE_FLAG => &mut conditions.falsification_gate,
+            _ => {
+                args.push(arg);
+                continue;
+            }
+        };
+        let Some(value) = given.next() else {
+            return fail(2, format!("{arg} needs a value"), "run `delphi decision save '<words>'`");
+        };
+        *slot = Some(value.as_str());
+    }
+    if args.len() < 2 {
         return fail(
             2,
             "no decision words given",
             "run `delphi decision save '<words>'` or pass `-` on standard input",
         );
     }
-    if ctx.args.len() > 2 {
+    if args.len() > 2 {
         return fail(
             2,
             "decision save takes one text argument or `-` for standard input",
             "run `delphi decision save '<words>'` or pass `-` on standard input",
         );
     }
-    let raw_words = if ctx.args[1] == "-" {
+    let raw_words = if args[1] == "-" {
         match read_words_from_stdin() {
             Ok(w) => w,
             Err(e) => return fail(2, e, "pass UTF-8 decision words on standard input"),
         }
     } else {
-        ctx.args[1].clone()
+        args[1].clone()
     };
 
     let folder = ctx.repo.clone().or_else(|| std::env::current_dir().ok()).unwrap_or_else(|| PathBuf::from("."));
@@ -942,7 +1024,7 @@ fn run_save(ctx: &Ctx) -> Outcome {
     if let Err(e) = crate::project::settle(&lib.root, &place) {
         return fail(2, format!("nothing was saved: {e}. The operator's words, to be saved again: \"{}\"", raw_words.trim_end()), crate::open::SETTLE);
     }
-    match save(&lib.root, scope, &raw_words, ctx.replaces.as_deref(), ctx.also_called.as_deref(), ctx.decided.as_deref(), &crate::open::Work { standing: ctx.standing, parts: &ctx.parts, gone: &ctx.gone }) {
+    match save_with(&lib.root, scope, &raw_words, ctx.replaces.as_deref(), ctx.also_called.as_deref(), ctx.decided.as_deref(), &crate::open::Work { standing: ctx.standing, parts: &ctx.parts, gone: &ctx.gone }, conditions) {
         Ok(saved) => {
             let mut text = format!("{}\n", saved.line);
             text.push_str(&crate::open::saved_text(&saved, ctx.parts.is_empty()));
@@ -1077,18 +1159,26 @@ fn rules_line_of(root: &Path, cwd_real: &Path) -> Option<String> {
 
 /// `text` in parts of whole lines, each headed by the list's own heading that it continues.
 fn parts(text: &str) -> Vec<String> {
+    let condition = |line: &str| {
+        line.starts_with([' ', '\t']) && [REOPEN_TRIGGER, FALSIFICATION_GATE].iter().any(|label| line.trim_start().starts_with(label))
+    };
     let mut parts = vec![String::new()];
     let mut heading = "";
-    for line in text.lines() {
-        if parts.last().is_some_and(|p| !p.is_empty() && p.chars().count() + line.chars().count() + 1 > PART_CHARS) {
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        // A line and the conditions under it go into one part.
+        let mut whole = format!("{line}\n");
+        while let Some(under) = lines.next_if(|l| condition(l)) {
+            whole.push_str(under);
+            whole.push('\n');
+        }
+        if parts.last().is_some_and(|p| !p.is_empty() && p.chars().count() + whole.chars().count() > PART_CHARS) {
             parts.push(if line.starts_with("- ") && !heading.is_empty() { format!("{heading}\n") } else { String::new() });
         }
-        if !line.starts_with("- ") {
+        if !line.starts_with("- ") && !line.starts_with(' ') {
             heading = line;
         }
-        let part = parts.last_mut().unwrap();
-        part.push_str(line);
-        part.push('\n');
+        parts.last_mut().unwrap().push_str(&whole);
     }
     parts
 }
@@ -1261,5 +1351,44 @@ mod tests {
             mark_replaced_by("- W-1: Hand id", "W-2"),
             "- W-1 (replaced by W-2): Hand id"
         );
+    }
+
+    fn saved_and_read_back(conditions: Conditions) -> (String, Entry) {
+        let t = tempfile::tempdir().unwrap();
+        let work = crate::open::Work { standing: false, parts: &[], gone: &[] };
+        let saved = save_with(t.path(), Scope::Everywhere, "Ship weekly.", None, None, None, &work, conditions).unwrap();
+        // A later save rewrites the file and must leave the first entry's lines as they are.
+        save(t.path(), Scope::Everywhere, "Keep notes.", None, None, None, &work).unwrap();
+        let entry = list_in_force(&saved.path).unwrap().into_iter().find(|e| e.id.as_deref() == Some("W-1")).unwrap();
+        (std::fs::read_to_string(&saved.path).unwrap(), entry)
+    }
+
+    #[test]
+    fn d_130_conditions_are_saved_under_the_entry_and_read_back() {
+        let (text, entry) = saved_and_read_back(Conditions { reopen_trigger: Some("a second team joins"), falsification_gate: Some("two releases slip") });
+        let under = "\n    reopen trigger: a second team joins\n    falsification gate: two releases slip";
+        assert!(text.contains(&format!("{}{under}\n", entry.line)), "{text}");
+        assert_eq!(entry.reopen_trigger.as_deref(), Some("a second team joins"));
+        assert_eq!(entry.falsification_gate.as_deref(), Some("two releases slip"));
+        assert_eq!(display_list_entry(&entry), format!("{}{under}", entry.line));
+        assert_eq!(words(&entry.line), "Ship weekly.");
+        assert!(in_force_only(&text).contains(under));
+    }
+
+    #[test]
+    fn d_130_a_decision_without_conditions_stays_one_line() {
+        let (text, entry) = saved_and_read_back(Conditions::default());
+        assert!(!text.contains(REOPEN_TRIGGER) && !text.contains(FALSIFICATION_GATE), "{text}");
+        assert_eq!((entry.reopen_trigger.as_deref(), entry.falsification_gate.as_deref()), (None, None));
+        assert_eq!(display_list_entry(&entry), entry.line);
+    }
+
+    #[test]
+    fn a_part_never_parts_a_decision_from_its_conditions() {
+        let entry = "- D-1 (2026-01-01): x\n    reopen trigger: a\n    falsification gate: b\n";
+        let filler = "y".repeat(PART_CHARS - 40);
+        let whole = parts(&format!("Heading\n- {filler}\n{entry}"));
+        assert_eq!(whole.len(), 2);
+        assert_eq!(whole[1], format!("Heading\n{entry}"));
     }
 }
