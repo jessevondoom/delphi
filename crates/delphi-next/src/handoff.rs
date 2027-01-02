@@ -1,7 +1,6 @@
 //! Spec Handoff (O-163): one folder that product hands to engineering, holding a working demo, the spec, the standalone spec-review
 //! page, and optionally `plan.toml` and an audit report, with `HANDOFF-MANIFEST.json` naming every file's SHA-256, path and size.
 //! The same inputs give the same bytes: no dates, no places on this computer. No symlink is followed and no secret goes in.
-//! Not yet a command.
 
 use crate::library::sha256_hex;
 use delphi_bundle::scan::{scan_text, Context};
@@ -186,6 +185,88 @@ fn take<'a>(from: &Path, what: &str, to: String, files: &'a mut Files) -> Result
         return Err(format!("{what} {shown}, line {}: likely credentials ({})", hit.line, hit.class));
     }
     Ok(files.entry(to).or_insert(taken))
+}
+
+fn flag_value(args: &[String], flag: &str) -> Result<Option<String>, String> {
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            let v = args.get(i + 1).ok_or_else(|| format!("{flag} requires a value"))?;
+            return Ok(Some(v.clone()));
+        }
+        i += 1;
+    }
+    Ok(None)
+}
+
+/// Plain command `delphi handoff make --demo <path> --spec <file> --review <html-file> --out <dir> [--plan <toml>] [--audit-report <json>]` (ARCH-11).
+pub fn command(ctx: &crate::cli::Ctx) -> crate::cli::Outcome {
+    use crate::cli::{fail, Outcome};
+    let sub = ctx.args.first().map(String::as_str).unwrap_or("");
+    if sub != "make" {
+        return fail(
+            2,
+            if sub.is_empty() { "`handoff` requires subcommand `make`".to_string() } else { format!("unknown handoff subcommand `{sub}`") },
+            "run `delphi handoff make --demo <path> --spec <file> --review <html-file> --out <dir>`",
+        );
+    }
+    let rest = &ctx.args[1..];
+    // Reject unexpected positional arguments (only known --flag <value> pairs allowed).
+    let mut idx = 0;
+    while idx < rest.len() {
+        match rest[idx].as_str() {
+            "--demo" | "--spec" | "--review" | "--plan" | "--audit-report" => idx += 2,
+            other => return fail(2, format!("unexpected argument `{other}` for `handoff make`"), "pass values with `--demo`, `--spec`, `--review`, `--plan`, `--audit-report`, and `--out`"),
+        }
+    }
+    let req = |flag: &str| match flag_value(rest, flag) {
+        Ok(Some(v)) => Ok(PathBuf::from(v)),
+        Ok(None) => Err(format!("`handoff make` requires `{flag} <path>`")),
+        Err(e) => Err(e),
+    };
+    let demo = match req("--demo") { Ok(v) => v, Err(e) => return fail(2, e, "pass `--demo <path>`") };
+    let spec = match req("--spec") { Ok(v) => v, Err(e) => return fail(2, e, "pass `--spec <file>`") };
+    let review_html = match req("--review") { Ok(v) => v, Err(e) => return fail(2, e, "pass `--review <html-file>`") };
+    let plan = match flag_value(rest, "--plan") { Ok(v) => v.map(PathBuf::from), Err(e) => return fail(2, e, "pass `--plan <toml-file>`") };
+    let audit_report = match flag_value(rest, "--audit-report") { Ok(v) => v.map(PathBuf::from), Err(e) => return fail(2, e, "pass `--audit-report <json-file>`") };
+    let out_dir = match &ctx.out {
+        Some(p) => PathBuf::from(p),
+        None => return fail(2, "`handoff make` requires `--out <dir>`", "pass a new folder with `--out <dir>`"),
+    };
+    let out_parent = match out_dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(p) => Some(p.to_path_buf()),
+        None => std::env::current_dir().ok(),
+    };
+    if let (Ok(demo_real), Some(parent)) = (demo.canonicalize(), out_parent) {
+        if let Ok(parent_real) = parent.canonicalize() {
+            if parent_real.starts_with(&demo_real) {
+                return fail(2, "`--out` must not be inside `--demo`", "choose an output folder outside the demo folder");
+            }
+        }
+    }
+    let inputs = Inputs { demo, spec, review_html, plan, audit_report };
+    match package(&inputs, &out_dir) {
+        Ok(entries) => {
+            let listed: Vec<serde_json::Value> = entries
+                .iter()
+                .map(|e| serde_json::json!({"path": e.path, "sha256": e.sha256, "size": e.size}))
+                .collect();
+            let msg = format!("handoff: packaged {} file(s) into {} with {MANIFEST}", entries.len(), out_dir.display());
+            Outcome {
+                code: 0,
+                verdict: msg.clone(),
+                text: format!("{msg}\n"),
+                next: "verify HANDOFF-MANIFEST.json before sharing manually".into(),
+                data: serde_json::json!({
+                    "out": out_dir.display().to_string(),
+                    "manifest": out_dir.join(MANIFEST).display().to_string(),
+                    "files": listed,
+                }),
+                ..Default::default()
+            }
+        }
+        Err(e) => fail(2, e, "fix the missing file, symlink, or credential finding and run `delphi handoff make` again"),
+    }
 }
 
 #[cfg(test)]

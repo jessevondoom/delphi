@@ -94,6 +94,11 @@ const ROWS: &[Row] = &[
     ("plan approve", &["plan", "approve", "--id", "s1", "--decision", "approved"], 0, "ok", "set s1 approval to approved", "approval"),
     ("plan status", &["plan", "status", "--id", "s1", "--state", "wip"], 0, "ok", "set s1 status to wip", "status"),
     ("overview", &["overview"], 0, "ok", "overview:", "page"),
+    ("audit-report", &["audit-report"], 0, "ok", "Audit report", "fingerprint_sha256"),
+    ("ext list", &["ext", "list"], 0, "ok", "pending, 0 vetted", "pending"),
+    ("ext stage", &["ext", "stage", "--file", "{t}/no-pointers.json"], 2, "error", "no-pointers.json", ""),
+    ("ext verify", &["ext", "verify"], 2, "error", "refuses unpinned local files", ""),
+    ("handoff make", &["handoff", "make", "--demo", "{t}/no-demo", "--spec", "{t}/no-spec.md", "--review", "{t}/no-review.html", "--out", "{t}/handoff-out"], 2, "error", "no-demo", ""),
     ("lines", &["lines"], 0, "noted", "delphi-next", "crates"),
     ("mcp", &["mcp"], 2, "error", "a host starts this server", ""),
 ];
@@ -130,6 +135,9 @@ const SUCCESS_ELSEWHERE: &[(&str, &str)] = &[
     ("share pull", "share_1_share_2_share_3_share_4_share_8_pull_pins_and_verifies_a_git_team_without_touching_personal_files"),
     ("share verify", "share_12_start_creates_first_snapshot_and_a_second_library_joins_pulls_and_verifies"),
     ("summary site-check", "none"),
+    ("ext stage", "arch_10_ext_list_stage_and_verify_refuses_unpinned_local_file"),
+    ("ext verify", "none"),
+    ("handoff make", "arch_11_handoff_make_packages_with_manifest_and_refuses_symlink"),
     ("mcp", "host_2_host_6_the_mcp_server_lists_four_tools_and_calls_the_plain_commands"),
 ];
 

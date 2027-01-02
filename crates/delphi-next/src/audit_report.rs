@@ -191,6 +191,96 @@ pub fn build(inputs: &Inputs, generated_unix_ms: u64) -> Result<Report, String> 
     Ok(Report { markdown, json, fingerprint })
 }
 
+fn flag_value(args: &[String], flag: &str) -> Result<Option<String>, String> {
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            let v = args.get(i + 1).ok_or_else(|| format!("{flag} requires a value"))?;
+            return Ok(Some(v.clone()));
+        }
+        i += 1;
+    }
+    Ok(None)
+}
+
+/// Plain command `delphi audit-report [--project <id>] [--out <path>] [--ares-receipt <path>]` (ARCH-9).
+pub fn command(ctx: &crate::cli::Ctx) -> crate::cli::Outcome {
+    use crate::cli::{fail, Outcome};
+    let lib = match crate::cli::library(ctx) {
+        Ok(l) => l,
+        Err(e) => return fail(2, e, "pass `--library <dir>`"),
+    };
+    let project_id = if let Some(p) = &ctx.project {
+        if p.is_empty() || !p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return fail(2, format!("`{p}` is not a plain project id"), "pass a plain project id with `--project <id>`");
+        }
+        p.clone()
+    } else {
+        let here = ctx.repo.clone().unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+        match crate::project::find(&lib.root, &here) {
+            Ok(p) if !p.is_unsettled() => p.section_id().to_string(),
+            Ok(_) => "unfiled".to_string(),
+            Err(e) => return fail(2, e, "pass `--project <id>` or run inside a project folder"),
+        }
+    };
+    let ares_receipt = match flag_value(&ctx.args, "--ares-receipt") {
+        Ok(v) => v.map(PathBuf::from),
+        Err(e) => return fail(2, e, "pass `--ares-receipt <path>`"),
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let inputs = Inputs::under(&lib.root, &project_id, ares_receipt);
+    let report = match build(&inputs, now_ms) {
+        Ok(r) => r,
+        Err(e) => return fail(2, e, "check the receipt paths and permissions"),
+    };
+    if let Some(out_path) = &ctx.out {
+        let out = Path::new(out_path);
+        let is_json = ctx.json || out.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        let body = if is_json {
+            match serde_json::to_string_pretty(&report.json) {
+                Ok(s) => format!("{s}\n"),
+                Err(e) => return fail(2, format!("cannot serialize audit report JSON: {e}"), "check the report entries"),
+            }
+        } else {
+            report.markdown.clone()
+        };
+        if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                return fail(2, format!("cannot create {}: {e}", parent.display()), "choose a writable `--out` path");
+            }
+        }
+        if let Err(e) = std::fs::write(out, body) {
+            return fail(2, format!("cannot write {}: {e}", out.display()), "choose a writable `--out` path");
+        }
+        let msg = format!("audit-report: wrote {} ({} receipt(s), sha256 {})", out.display(), report.json["receipts"], &report.fingerprint[..12]);
+        let next = if is_json {
+            "pass this file to `delphi handoff make --audit-report <path>` when packaging a handoff".into()
+        } else {
+            "pass `--out <file.json>` to write JSON consumable by `delphi handoff make --audit-report <file.json>`".into()
+        };
+        return Outcome {
+            code: 0,
+            verdict: msg.clone(),
+            text: format!("{msg}\n"),
+            next,
+            data: report.json,
+            ..Default::default()
+        };
+    }
+    let count = report.json["receipts"].clone();
+    Outcome {
+        code: 0,
+        text: report.markdown,
+        verdict: format!("{count} receipt(s) summarized for {project_id}"),
+        next: "pass `--out <file.json>` to write JSON for `delphi handoff make --audit-report <file.json>`".into(),
+        data: report.json,
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
