@@ -40,6 +40,8 @@ else
 fi
 run first-use "$root/tests/first_use.sh" "$bin"
 run dashboard python3 "$root/tests/dashboard/test_cases.py"
+run release-test "$root/scripts/release-test.sh"
+run skill-tools python3 "$root/scripts/skill-tools/test_skill_tools.py"
 # It says so and passes when there is no Chrome or Chromium.
 run dashboard-browser python3 "$root/tests/dashboard/test_browser.py" "$bin"
 if [ -n "$failed" ]; then echo "gate: failed:$failed"; exit 1; fi

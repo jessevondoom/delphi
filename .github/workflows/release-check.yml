@@ -1,0 +1,22 @@
+# Read-only post-publish check verifying release assets and SHA-256 digests against LATEST.json.
+# Actions are pinned to a commit. Never writes or modifies releases.
+name: release-check
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify published release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/release.sh --verify-published "$TAG" --repo "$REPO"

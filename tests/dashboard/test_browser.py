@@ -20,7 +20,11 @@ with tempfile.TemporaryDirectory() as t:
         """Open a copy of a page, with a script that clicks and reports."""
         mine = json.dumps(kept).replace("<", "\\u003c"); head = head or f"<head><script>localStorage.clear();for(const [k,v] of Object.entries({mine}))localStorage.setItem(k,v)</script>"
         copy = t / "click.html"; copy.write_text(page.read_text().replace("<head>", head, 1).replace("index.html#", "click.html#").replace("</body></html>", START + script + END))
-        r = subprocess.run([B, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}", f"--window-size={size}", f"--virtual-time-budget={ms}", "--dump-dom", copy.as_uri()], capture_output=True, text=True, timeout=120)
+        try:
+            r = subprocess.run([B, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}", f"--window-size={size}", f"--virtual-time-budget={ms}", "--dump-dom", copy.as_uri()], capture_output=True, text=True, timeout=120)
+        except subprocess.TimeoutExpired as exc:
+            err = (exc.stderr or b"").decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+            raise AssertionError(f"headless Chrome timed out after 120s on {page.name} (script={script[:120]!r}): {err[-800:]}") from exc
         m = re.search(r'<pre id="r">(.*?)</pre>', r.stdout, re.S); assert m, r.stderr[-800:]
         o = json.loads(html.unescape(m[1]))
         if "store" in o: kept.clear(); kept.update(o.pop("store"))
