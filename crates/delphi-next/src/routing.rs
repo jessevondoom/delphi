@@ -303,11 +303,95 @@ impl Inventory {
     }
 }
 
-/// Layer 3: optional operator overrides (`exclude`, `[pin]`). Starts empty.
+/// Share of a carrier's quota, in percent used, at which routing backs off.
+///
+/// `soft_cap_pct <= hard_cap_pct <= 100` holds for every value read from TOML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuotaCaps {
+    pub soft_cap_pct: u8,
+    pub hard_cap_pct: u8,
+}
+
+impl Default for QuotaCaps {
+    fn default() -> Self {
+        QuotaCaps { soft_cap_pct: 85, hard_cap_pct: 92 }
+    }
+}
+
+impl QuotaCaps {
+    pub fn new(soft_cap_pct: u8, hard_cap_pct: u8) -> Result<QuotaCaps, String> {
+        if soft_cap_pct > 100 || hard_cap_pct > 100 {
+            return Err(format!("routing `[quota]` caps must be at most 100 (soft {soft_cap_pct}, hard {hard_cap_pct})"));
+        }
+        if soft_cap_pct > hard_cap_pct {
+            return Err(format!("routing `[quota]` soft_cap_pct {soft_cap_pct} exceeds hard_cap_pct {hard_cap_pct}"));
+        }
+        Ok(QuotaCaps { soft_cap_pct, hard_cap_pct })
+    }
+
+    /// Read the `[quota]` table; a key left out keeps its default.
+    fn from_toml(value: &toml::Value) -> Result<QuotaCaps, String> {
+        let table = value.as_table().ok_or_else(|| "routing `[quota]` must be a table".to_string())?;
+        let mut caps = QuotaCaps::default();
+        for (key, v) in table {
+            let slot = match key.as_str() {
+                "soft_cap_pct" => &mut caps.soft_cap_pct,
+                "hard_cap_pct" => &mut caps.hard_cap_pct,
+                _ => return Err(format!("routing `[quota]` has unknown key `{key}`")),
+            };
+            *slot = v
+                .as_integer()
+                .and_then(|n| u8::try_from(n).ok())
+                .ok_or_else(|| format!("routing `[quota].{key}` must be a whole number from 0 to 100"))?;
+        }
+        QuotaCaps::new(caps.soft_cap_pct, caps.hard_cap_pct)
+    }
+}
+
+/// Percent of quota used by `carrier`, if known. Aliases (`claude-code`, `antigravity`) may
+/// name one carrier twice; the fullest reading wins.
+fn quota_used(pct_by_carrier: &BTreeMap<String, Option<u8>>, carrier: &str) -> Option<u8> {
+    let canon = normalize_carrier_id(carrier);
+    pct_by_carrier
+        .iter()
+        .filter(|(id, _)| normalize_carrier_id(id) == canon)
+        .filter_map(|(_, pct)| *pct)
+        .max()
+}
+
+/// Reorder `candidates` by carrier quota.
+///
+/// The map holds the percent of quota **used** per carrier (higher means less room).
+/// A carrier that is missing or `None` is unknown and treated as healthy. Carriers at or
+/// over `hard_cap_pct` are dropped; those at or over `soft_cap_pct` move behind the healthy
+/// ones. Order is otherwise preserved.
+///
+/// Pins are not considered here: a caller that honours an operator pin must resolve it
+/// before (or regardless of) this filter.
+pub fn apply_quota_headroom(
+    candidates: &[Candidate],
+    headroom_pct_by_carrier: &BTreeMap<String, Option<u8>>,
+    caps: QuotaCaps,
+) -> Vec<Candidate> {
+    let mut healthy = Vec::new();
+    let mut strained = Vec::new();
+    for cand in candidates {
+        match quota_used(headroom_pct_by_carrier, cand.carrier) {
+            Some(pct) if pct >= caps.hard_cap_pct => {}
+            Some(pct) if pct >= caps.soft_cap_pct => strained.push(*cand),
+            _ => healthy.push(*cand),
+        }
+    }
+    healthy.append(&mut strained);
+    healthy
+}
+
+/// Layer 3: optional operator overrides (`exclude`, `[pin]`, `[quota]`). Starts empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overrides {
     pub exclude: Vec<String>,
     pub pin: BTreeMap<String, String>,
+    pub quota: QuotaCaps,
 }
 
 impl Overrides {
@@ -329,7 +413,8 @@ impl Overrides {
                 pin.insert(k.clone(), target.to_string());
             }
         }
-        Ok(Overrides { exclude, pin })
+        let quota = table.get("quota").map(QuotaCaps::from_toml).transpose()?.unwrap_or_default();
+        Ok(Overrides { exclude, pin, quota })
     }
 
     pub fn load(path: &Path) -> Result<Overrides, String> {
@@ -550,6 +635,31 @@ fn parse_pin(raw: &str) -> (Option<String>, String, Option<String>) {
 
 /// Graceful degradation ladder for one `task_class`.
 pub fn resolve(task_class: TaskClass, inventory: &Inventory, overrides: &Overrides) -> ResolvedRoute {
+    resolve_with_headroom(task_class, inventory, overrides, &BTreeMap::new())
+}
+
+/// Carriers still under the hard cap, those at or over the soft cap last
+/// (the inventory-fallback counterpart of `apply_quota_headroom`).
+fn carriers_by_quota<'a>(
+    inventory: &'a Inventory,
+    used: &BTreeMap<String, Option<u8>>,
+    caps: QuotaCaps,
+) -> Vec<&'a DetectedCarrier> {
+    let mut carriers: Vec<_> = inventory
+        .carriers
+        .iter()
+        .filter(|c| !quota_used(used, &c.descriptor.id).is_some_and(|pct| pct >= caps.hard_cap_pct))
+        .collect();
+    carriers.sort_by_key(|c| quota_used(used, &c.descriptor.id).is_some_and(|pct| pct >= caps.soft_cap_pct));
+    carriers
+}
+
+fn resolve_with_headroom(
+    task_class: TaskClass,
+    inventory: &Inventory,
+    overrides: &Overrides,
+    used: &BTreeMap<String, Option<u8>>,
+) -> ResolvedRoute {
     let mut skipped = Vec::new();
     let mut primary: Option<Route> = None;
 
@@ -591,9 +701,18 @@ pub fn resolve(task_class: TaskClass, inventory: &Inventory, overrides: &Overrid
     }
 
     // 2. Walk Layer 1 shipped candidates for primary if not pinned (or pin unavailable).
-    let candidates = shipped_candidates(task_class);
+    let caps = overrides.quota;
+    let candidates = apply_quota_headroom(shipped_candidates(task_class), used, caps);
     if primary.is_none() {
-        for cand in candidates {
+        for cand in shipped_candidates(task_class) {
+            if !candidates.contains(cand) {
+                skipped.push(Skipped {
+                    target: format!("{}/{}/{}", cand.carrier, cand.model, cand.effort),
+                    reason: format!("quota at or over hard_cap_pct {}", caps.hard_cap_pct),
+                });
+            }
+        }
+        for cand in &candidates {
             let target = format!("{}/{}/{}", cand.carrier, cand.model, cand.effort);
             if overrides.is_excluded(cand.carrier) {
                 skipped.push(Skipped { target, reason: "excluded by Layer 3 override".into() });
@@ -636,7 +755,7 @@ pub fn resolve(task_class: TaskClass, inventory: &Inventory, overrides: &Overrid
     // 2b. If no shipped candidate matched, check any other available carrier with tools (e.g. gateway/local)
     //     while recording skipped tool-less gateways transparently.
     if primary.is_none() {
-        for entry in &inventory.carriers {
+        for entry in carriers_by_quota(inventory, used, caps) {
             if !entry.available || overrides.is_excluded(&entry.descriptor.id) {
                 continue;
             }
@@ -664,8 +783,10 @@ pub fn resolve(task_class: TaskClass, inventory: &Inventory, overrides: &Overrid
     }
 
     // 3. Pick cross-family peer (D-127 aware: checks other CLIs AND other families inside the same CLI).
+    // A pin may put the primary on a carrier at or over the hard cap; never reuse that carrier as the reader.
     let peer = if let Some(ref p) = primary {
-        find_cross_family_peer(task_class, p, inventory, overrides).unwrap_or_else(|| PeerChoice::SameFamilyOnly {
+        let capped = quota_used(used, &p.carrier).is_some_and(|pct| pct >= caps.hard_cap_pct);
+        find_cross_family_peer(task_class, p, inventory, overrides, used).unwrap_or_else(|| if capped { PeerChoice::None } else { PeerChoice::SameFamilyOnly {
             route: Route {
                 carrier: p.carrier.clone(),
                 model: p.model.clone(),
@@ -679,7 +800,7 @@ pub fn resolve(task_class: TaskClass, inventory: &Inventory, overrides: &Overrid
                 "same-family only ({}): no second model family available; fresh-context read is not D-127 cross-family",
                 p.family
             ),
-        })
+        }})
     } else {
         PeerChoice::None
     };
@@ -698,9 +819,10 @@ fn find_cross_family_peer(
     primary: &Route,
     inventory: &Inventory,
     overrides: &Overrides,
+    used: &BTreeMap<String, Option<u8>>,
 ) -> Option<PeerChoice> {
     // First pass: check Layer 1 ranked candidates across all available carriers.
-    for cand in shipped_candidates(task_class) {
+    for cand in apply_quota_headroom(shipped_candidates(task_class), used, overrides.quota) {
         if overrides.is_excluded(cand.carrier) || is_floor_excluded(cand.model) {
             continue;
         }
@@ -734,7 +856,7 @@ fn find_cross_family_peer(
     }
 
     // Second pass: D-127 intra-CLI and other available inventory models (e.g. `agy` exposing Claude models).
-    for entry in &inventory.carriers {
+    for entry in carriers_by_quota(inventory, used, overrides.quota) {
         if !entry.available || overrides.is_excluded(&entry.descriptor.id) {
             continue;
         }
@@ -769,7 +891,19 @@ fn find_cross_family_peer(
 }
 
 pub fn resolve_all(inventory: &Inventory, overrides: &Overrides) -> Vec<ResolvedRoute> {
-    TaskClass::ALL.iter().map(|t| resolve(*t, inventory, overrides)).collect()
+    resolve_all_with_headroom(inventory, overrides, &BTreeMap::new())
+}
+
+/// `resolve_all` with quota readings. `headroom` holds the percent of quota **used** per
+/// carrier; a missing carrier is unknown and treated as healthy. Unpinned choices (primary
+/// and peer) back off at the `[quota]` caps; an explicit `[pin]` is honoured regardless.
+pub fn resolve_all_with_headroom(
+    inventory: &Inventory,
+    overrides: &Overrides,
+    headroom: &BTreeMap<String, u8>,
+) -> Vec<ResolvedRoute> {
+    let used: BTreeMap<String, Option<u8>> = headroom.iter().map(|(id, pct)| (id.clone(), Some(*pct))).collect();
+    TaskClass::ALL.iter().map(|t| resolve_with_headroom(*t, inventory, overrides, &used)).collect()
 }
 
 /// Compact human-readable routing plan table.
@@ -1109,5 +1243,103 @@ bug_hunt = "ollama/qwen3-coder:30b"
         let v1: Value = serde_json::from_str(lines[1]).unwrap();
         assert_eq!(v0["kind"], "effort_capped");
         assert_eq!(v1["kind"], "model_mismatch");
+    }
+
+    fn used(pairs: &[(&str, Option<u8>)]) -> BTreeMap<String, Option<u8>> {
+        pairs.iter().map(|(id, pct)| (id.to_string(), *pct)).collect()
+    }
+
+    fn order(candidates: &[Candidate]) -> Vec<&str> {
+        candidates.iter().map(|c| c.carrier).collect()
+    }
+
+    #[test]
+    fn j_quota_unknown_meter_is_neutral() {
+        let all = shipped_candidates(TaskClass::BugHunt);
+        let caps = QuotaCaps::default();
+        assert_eq!(apply_quota_headroom(all, &BTreeMap::new(), caps), all);
+        assert_eq!(apply_quota_headroom(all, &used(&[("copilot", None), ("agy", Some(84))]), caps), all);
+    }
+
+    #[test]
+    fn k_quota_soft_cap_demotes_and_keeps_relative_order() {
+        let all = shipped_candidates(TaskClass::BugHunt);
+        // BugHunt ships as copilot, claude, agy, claude; the alias must match `claude`.
+        let got = apply_quota_headroom(all, &used(&[("claude-code", Some(85))]), QuotaCaps::default());
+        assert_eq!(order(&got), ["copilot", "agy", "claude", "claude"]);
+        assert_eq!((got[2].model, got[3].model), ("claude-sonnet-5-6", "claude-opus-5-6"));
+    }
+
+    #[test]
+    fn l_quota_hard_cap_skips() {
+        let all = shipped_candidates(TaskClass::BugHunt);
+        let got = apply_quota_headroom(all, &used(&[("claude", Some(92)), ("agy", Some(91))]), QuotaCaps::default());
+        assert_eq!(order(&got), ["copilot", "agy"]);
+    }
+
+    #[test]
+    fn m_quota_toml_defaults_and_rejects_invalid() {
+        assert_eq!(Overrides::parse_toml("").unwrap().quota, QuotaCaps { soft_cap_pct: 85, hard_cap_pct: 92 });
+        assert_eq!(
+            Overrides::parse_toml("[quota]\nsoft_cap_pct = 50\n").unwrap().quota,
+            QuotaCaps { soft_cap_pct: 50, hard_cap_pct: 92 }
+        );
+        assert!(Overrides::parse_toml("[quota]\nsoft_cap_pct = 100\nhard_cap_pct = 100\n").is_ok());
+        for bad in [
+            "quota = 5",
+            "[quota]\nsoft_cap_pct = 93",
+            "[quota]\nsoft_cap_pct = 90\nhard_cap_pct = 80",
+            "[quota]\nhard_cap_pct = 101",
+            "[quota]\nsoft_cap_pct = -1",
+            "[quota]\nsoft_cap_pct = 300",
+            "[quota]\nsoft_cap_pct = \"80\"",
+            "[quota]\nsoft_cap = 80",
+        ] {
+            assert!(Overrides::parse_toml(bad).is_err(), "expected error for {bad:?}");
+        }
+    }
+
+    fn bug_hunt_with(inv: &Inventory, ov: &Overrides, pairs: &[(&str, u8)]) -> ResolvedRoute {
+        let headroom = pairs.iter().map(|(id, pct)| (id.to_string(), *pct)).collect();
+        resolve_all_with_headroom(inv, ov, &headroom)
+            .into_iter()
+            .find(|r| r.task_class == TaskClass::BugHunt)
+            .expect("bug_hunt route")
+    }
+
+    #[test]
+    fn n_resolution_soft_cap_shifts_primary() {
+        let inv = inv_with(&["claude", "agy", "copilot"]);
+        let r = bug_hunt_with(&inv, &Overrides::default(), &[("copilot", 85)]);
+        let p = r.primary.expect("primary");
+        assert_eq!((p.carrier.as_str(), p.model.as_str()), ("claude", "claude-sonnet-5-6"));
+        // Demoted, not skipped.
+        assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+    }
+
+    #[test]
+    fn o_resolution_hard_cap_skips_unless_pinned() {
+        let inv = inv_with(&["claude", "agy", "copilot"]);
+        let r = bug_hunt_with(&inv, &Overrides::default(), &[("copilot", 92)]);
+        assert_eq!(r.primary.expect("primary").carrier, "claude");
+        assert!(r.skipped.iter().any(|s| s.target.starts_with("copilot/") && s.reason.contains("hard_cap_pct")));
+        assert!(matches!(&r.peer, PeerChoice::CrossFamily(p) if p.carrier != "copilot"), "{:?}", r.peer);
+
+        let ov = Overrides::parse_toml("[pin]\nbug_hunt = \"copilot/gpt-6.1-terra\"\n").unwrap();
+        let p = bug_hunt_with(&inv, &ov, &[("copilot", 99)]).primary.expect("pinned primary");
+        assert!(p.pinned);
+        assert_eq!(p.carrier, "copilot");
+    }
+
+    #[test]
+    fn p_pinned_hard_capped_primary_is_not_reused_as_same_family_peer() {
+        let inv = inv_with(&["claude"]);
+        let ov = Overrides::parse_toml("[pin]\nbug_hunt = \"claude/claude-sonnet-5-6\"\n").unwrap();
+        let r = bug_hunt_with(&inv, &ov, &[("claude", 92)]);
+        assert!(r.primary.expect("pinned primary").pinned);
+        assert_eq!(r.peer, PeerChoice::None);
+
+        let under = bug_hunt_with(&inv, &ov, &[("claude", 91)]);
+        assert!(matches!(under.peer, PeerChoice::SameFamilyOnly { .. }), "{:?}", under.peer);
     }
 }

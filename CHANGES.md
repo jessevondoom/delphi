@@ -2,6 +2,23 @@
 
 Newest first. Each version says what is different for the person using it.
 
+## 0.11.0
+
+Enterprise trust, auditability, and planning primitives built cleanly over Delphi's existing plain-file mechanisms — plus quota-aware routing caps and the `W-10` pre-release Ares review gate.
+
+**Enterprise & decision trust (`D-130`, `D-131`)**
+- **`decisions.rs` + `cli.rs`:** added optional `reopen_trigger` and `falsification_gate` fields (parsed/preserved across saves, chunk boundaries, and listings; forwarded as `--reopen-trigger` and `--falsification-gate` on `delphi decision save`).
+- **`skills/due-diligence/SKILL.md`:** dual-use research provenance skill supporting both vendor due-diligence (legal, procurement, security, compliance) and sales scouting / prospect intelligence (recent history, claims, verified sources), reusing `capture`, `library search`, `check`, source-reading depth labels, and `D-120` opt-in sharing.
+- **`skills/retro/SKILL.md`:** opt-in, off-by-default blameless retrospective skill usable for any major inflection point (launches, feature releases, campaigns, or operator-called incidents — never auto-triggered).
+- **`audit_report.rs`:** opt-in CI compliance receipt aggregator emitting a deterministic Markdown + JSON summary with SHA-256 fingerprint (filtering drift JSONL rows by `project_id` and reopening files by raw `OsStr` path).
+- **`ext.rs` (`O-161`):** git-pinned org-bundle extension pointers (HTTPS-only, 40-char `commit_sha`, 64-char `manifest_sha256`, corporate GitHub org allowlist, inert staging, locked vetted activation, zero auto-execution).
+- **`handoff.rs` (`O-163`):** Spec Handoff packager combining a working demo, spec, standalone `spec-review` HTML, optional `plan.toml`, and optional `audit_report` JSON with a SHA-256 `HANDOFF-MANIFEST.json` (ancestor symlink check + `O_NOFOLLOW`, rejects secrets/symlinks).
+
+**Routing & release hygiene (`W-10`)**
+- **`routing.rs`:** added `QuotaCaps` (`85%` soft / `92%` hard defaults), `[quota]` parsing, `apply_quota_headroom`, and `resolve_all_with_headroom` (preserving explicit `[pin]` overrides without copying a hard-capped primary into the `SameFamilyOnly` peer slot).
+- **`ask.rs`:** added `project_id` to all routing drift ledger events (`effort_capped`, `model_mismatch`, `cache_read_breaker`).
+- **`scripts/release.sh`:** enforced the `W-10` pre-release Ares review gate (`--ares-receipt <path>` / `ARES_RECEIPT` requiring an Ares/red-team marker + current short `HEAD` SHA, or explicit `--waive-ares "<reason>"` rejecting empty/flag-like reasons).
+
 ## 0.10.0
 
 Plug-and-play cross-CLI routing with guardrails and drift logging, build plan slice manifest (`delphi plan`), `self-review` skill, hardened role-badge header rules, default post-landing worktree cleanup, and `docs/PHILOSOPHY.md`.

@@ -2138,6 +2138,10 @@ pub fn parse_args(argv: &[String]) -> Result<(String, Ctx), String> {
                 ctx.args.push(a.to_string());
                 ctx.args.push(value(a)?);
             }
+            "--reopen-trigger" | "--falsification-gate" if command.as_deref() == Some("decision") => {
+                ctx.args.push(a.to_string());
+                ctx.args.push(value(a)?);
+            }
             _ if a.starts_with("--") => return Err(format!("unknown option {}", a)),
             _ if command.is_none() => command = Some(a.to_string()),
             _ => ctx.args.push(a.to_string()),

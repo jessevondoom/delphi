@@ -5,6 +5,15 @@
 # creates a local annotated tag, and prints (never runs) publish commands.
 #
 #   scripts/release.sh [--dry-run | --plan] [--config <file>] [--skip-gate] [--no-tag]
+#                      (--ares-receipt <path> | --waive-ares "<reason>")
+#
+# A release needs a fresh-read Ares review (W-10), shown by one of:
+#   --ares-receipt <path>    review receipt file (or ARES_RECEIPT=<path>) that names Ares or
+#                            red-team and the short HEAD SHA (first 7 characters);
+#                            keep it outside the tree or ignored, as the tree must be clean
+#   --waive-ares "<reason>"  explicit operator waiver; the reason must be non-empty and
+#                            must not start with '-'
+# A valid receipt wins over a waiver. With neither, exit 2 (--dry-run only reports it).
 #
 # With no config file (default: spec/release.toml), built-in Delphi defaults apply.
 set -eu
@@ -16,6 +25,15 @@ dry_run=0
 skip_gate=0
 no_tag=0
 config=""
+ares_receipt=${ARES_RECEIPT:-}
+waive_reason=""
+
+# Ares gate failures exit 2.
+ares_fail() {
+  echo "release: $1" >&2
+  echo 'next: pass --ares-receipt <path> (or set ARES_RECEIPT) with an Ares fresh-read receipt naming Ares or red-team and the short HEAD SHA, or, on the operator'\''s word only, --waive-ares "<reason>"' >&2
+  exit 2
+}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -27,14 +45,48 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -gt 0 ] || die "--config requires a path" "pass --config spec/release.toml"
       config="$1"
       ;;
+    --ares-receipt)
+      shift
+      [ "$#" -gt 0 ] && [ -n "$1" ] || ares_fail "--ares-receipt requires a path"
+      ares_receipt="$1"
+      ;;
+    --waive-ares)
+      shift
+      [ "$#" -gt 0 ] || ares_fail "--waive-ares requires a reason"
+      case "$1" in
+        -*) ares_fail "--waive-ares requires a reason, not an option: $1" ;;
+      esac
+      waive_reason=$(printf '%s' "$1" | tr '[:space:]' ' ')
+      case "$waive_reason" in
+        *[![:space:]]*) ;;
+        *) ares_fail "--waive-ares requires a non-empty reason" ;;
+      esac
+      ;;
     --help|-h)
-      sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) die "unknown option: $1" "run scripts/release.sh --help" ;;
   esac
   shift
 done
+
+# Ares fresh-read gate (W-10). Checked before the cd below, so a relative path means the caller's folder.
+ares_status=""
+head_short=$(git rev-parse HEAD 2>/dev/null | cut -c1-7)
+receipt_valid() {
+  [ -n "$head_short" ] && [ -f "$ares_receipt" ] && [ -s "$ares_receipt" ] &&
+    grep -qiwE 'ares|red[ _-]?team' "$ares_receipt" &&
+    grep -qiF "$head_short" "$ares_receipt"
+}
+if [ -n "$ares_receipt" ] && receipt_valid; then
+  ares_status="Ares gate satisfied by review receipt: $ares_receipt"
+elif [ -n "$waive_reason" ]; then
+  ares_status="Ares gate satisfied by operator waiver: $waive_reason"
+elif [ "$dry_run" -eq 0 ]; then
+  [ -z "$ares_receipt" ] || ares_fail "Ares receipt is missing, empty, lacks an Ares/red-team marker or does not name HEAD ${head_short:-unknown}: $ares_receipt"
+  ares_fail "no Ares fresh-read review receipt or waiver"
+fi
 
 root=$(CDPATH= cd "$(git rev-parse --show-toplevel)" && pwd -P) || exit 2
 CDPATH= cd "$root" || exit 2
@@ -249,6 +301,7 @@ head_sha=$(git rev-parse HEAD)
 
 if [ "$dry_run" -eq 1 ]; then
   say "dry-run plan (nothing written, no tag created):"
+  say "${ares_status:-Ares gate NOT satisfied: a real release would exit 2}"
   python3 - "$plan_json" "$head_sha" "$skip_gate" "$no_tag" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
@@ -275,6 +328,8 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+
+say "$ares_status"
 
 run_argv_step() {
   label=$1

@@ -106,7 +106,7 @@ blind2	-	scenario-and-premortem	hit	Walk me through a few futures where our farm
 blind2	-	socratic-interrogation	miss	Don't just agree with my plan to close the city library branch; question my reasoning until I can defend it.
 blind2	-	scope-creep-detection	hit	Our charity's website rebuild keeps growing; tell me which requests have quietly drifted beyond what we agreed to.
 blind2	-	pr-alignment-review	hit	Does this pull request for the bank's loan calculator match what the ticket actually asked for?
-blind2	-	task-decomposition	hit	I need to launch the games studio's spring event; break it into bite-sized pieces my team can start tomorrow.
+blind2	-	task-decomposition,work-breakdown-structures	hit	I need to launch the games studio's spring event; break it into bite-sized pieces my team can start tomorrow.
 blind2	-	work-breakdown-structures	miss	Map out every deliverable and sub-part of the magazine's redesign so nothing gets forgotten in the schedule.
 blind2	-	strategy-cascade	miss	Turn our city council's three-year priorities into department goals that each team can actually track.
 blind2	-	strategic-pattern-matching	hit	Which past moves by rival newspapers look like ours right now, and what did they end up doing next?
