@@ -6,14 +6,17 @@
 #
 #   scripts/release.sh [--dry-run | --plan] [--config <file>] [--skip-gate] [--no-tag]
 #                      (--ares-receipt <path> | --waive-ares "<reason>")
+#   scripts/release.sh --verify-published [<tag>] [--repo <owner/repo>]
 #
 # A release needs a fresh-read Ares review (W-10), shown by one of:
 #   --ares-receipt <path>    review receipt file (or ARES_RECEIPT=<path>) that names Ares or
-#                            red-team and the short HEAD SHA (first 7 characters);
+#                            red-team and has exactly one verdict line matching
+#                            "verdict: ready|ok|pass <short-HEAD-SHA>"
 #                            keep it outside the tree or ignored, as the tree must be clean
 #   --waive-ares "<reason>"  explicit operator waiver; the reason must be non-empty and
 #                            must not start with '-'
 # A valid receipt wins over a waiver. With neither, exit 2 (--dry-run only reports it).
+# The verdict or waiver is recorded in the local annotated tag message.
 #
 # With no config file (default: spec/release.toml), built-in Delphi defaults apply.
 set -eu
@@ -24,6 +27,9 @@ say() { echo "release: $*"; }
 dry_run=0
 skip_gate=0
 no_tag=0
+verify_published=0
+verify_tag=""
+verify_repo=""
 config=""
 ares_receipt=${ARES_RECEIPT:-}
 waive_reason=""
@@ -31,7 +37,7 @@ waive_reason=""
 # Ares gate failures exit 2.
 ares_fail() {
   echo "release: $1" >&2
-  echo 'next: pass --ares-receipt <path> (or set ARES_RECEIPT) with an Ares fresh-read receipt naming Ares or red-team and the short HEAD SHA, or, on the operator'\''s word only, --waive-ares "<reason>"' >&2
+  echo 'next: pass --ares-receipt <path> (or set ARES_RECEIPT) with an Ares fresh-read receipt naming Ares or red-team, the short HEAD SHA, and a verdict line (verdict: ready | ok | pass), or, on the operator'\''s word only, --waive-ares "<reason>"' >&2
   exit 2
 }
 
@@ -40,6 +46,20 @@ while [ "$#" -gt 0 ]; do
     --dry-run|--plan) dry_run=1 ;;
     --skip-gate) skip_gate=1 ;;
     --no-tag) no_tag=1 ;;
+    --verify-published)
+      verify_published=1
+      if [ "$#" -gt 1 ]; then
+        case "$2" in
+          -*) ;;
+          *) shift; verify_tag="$1" ;;
+        esac
+      fi
+      ;;
+    --repo)
+      shift
+      [ "$#" -gt 0 ] && [ -n "$1" ] || die "--repo requires owner/repo" "pass --repo jessevondoom/delphi"
+      verify_repo="$1"
+      ;;
     --config)
       shift
       [ "$#" -gt 0 ] || die "--config requires a path" "pass --config spec/release.toml"
@@ -71,20 +91,135 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
+if [ "$verify_published" -eq 1 ]; then
+  root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
+  root=$(CDPATH= cd "$root" && pwd -P) || exit 2
+  CDPATH= cd "$root" || exit 2
+  if [ -z "$verify_tag" ]; then
+    ver=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/delphi-next/Cargo.toml | head -1)
+    [ -n "$ver" ] || die "cannot determine version from crates/delphi-next/Cargo.toml" "pass --verify-published <tag>"
+    verify_tag="v$ver"
+  fi
+  command -v gh >/dev/null 2>&1 || die "gh CLI not found" "install GitHub CLI (gh) to verify published release assets"
+  repo_args=()
+  if [ -n "$verify_repo" ]; then
+    repo_args=(--repo "$verify_repo")
+  fi
+  rel_json=$(gh release view "$verify_tag" ${repo_args[@]+"${repo_args[@]}"} --json tagName,name,isDraft,isPrerelease,assets,targetCommitish) || die "could not fetch GitHub Release $verify_tag${verify_repo:+ in $verify_repo}" "check that $verify_tag exists and gh is authenticated (or pass --repo <owner/repo>)"
+  dl_tmp=$(mktemp -d)
+  trap 'rm -rf "$dl_tmp"' EXIT
+  gh release download "$verify_tag" ${repo_args[@]+"${repo_args[@]}"} --pattern LATEST.json --dir "$dl_tmp" --clobber >/dev/null 2>&1 || true
+  tag_commit=""
+  if [ -n "$verify_repo" ]; then
+    tag_commit=$(gh api "repos/$verify_repo/git/ref/tags/$verify_tag" --jq '.object.sha' 2>/dev/null || true)
+    tag_type=$(gh api "repos/$verify_repo/git/ref/tags/$verify_tag" --jq '.object.type' 2>/dev/null || true)
+    if [ "$tag_type" = "tag" ] && [ -n "$tag_commit" ]; then
+      tag_commit=$(gh api "repos/$verify_repo/git/tags/$tag_commit" --jq '.object.sha' 2>/dev/null || true)
+    fi
+  else
+    tag_commit=$(git rev-parse --verify "refs/tags/$verify_tag^{commit}" 2>/dev/null || true)
+  fi
+  python3 - "$verify_tag" "$rel_json" "$dl_tmp/LATEST.json" "$tag_commit" <<'PY'
+import json, pathlib, sys
+tag = sys.argv[1]
+rel = json.loads(sys.argv[2])
+manifest_path = pathlib.Path(sys.argv[3])
+tag_commit = sys.argv[4].strip().lower()
+errors = []
+if rel.get("isDraft"):
+    errors.append(f"release {tag} is still a draft")
+assets = {a["name"]: a for a in (rel.get("assets") or [])}
+if not assets:
+    errors.append(f"release {tag} has NO uploaded assets")
+if "LATEST.json" not in assets or not manifest_path.is_file():
+    errors.append(f"release {tag} is missing published LATEST.json")
+else:
+    try:
+        m = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        errors.append(f"published LATEST.json is invalid JSON: {exc}")
+        m = {}
+    expected_ver = tag[1:] if tag.startswith("v") else tag
+    mver = str(m.get("version") or "")
+    if mver != expected_ver:
+        errors.append(f"LATEST.json version '{mver}' does not match tag '{expected_ver}'")
+    mbuild = str(m.get("build") or "").strip().lower()
+    if not mbuild:
+        errors.append("LATEST.json is missing 'build' commit SHA")
+    elif "dirty" in mbuild:
+        errors.append(f"LATEST.json build '{mbuild}' is marked dirty")
+    elif not tag_commit:
+        errors.append(f"could not resolve commit SHA for tag {tag}")
+    elif not tag_commit.startswith(mbuild):
+        errors.append(f"LATEST.json build '{mbuild}' does not match tag {tag} commit '{tag_commit[:12]}'")
+    massets = m.get("assets") or {}
+    if not massets:
+        errors.append("LATEST.json lists no assets")
+    for target, info in massets.items():
+        fname = info.get("file", "")
+        if not fname or fname not in assets:
+            errors.append(f"missing uploaded asset for {target}: {fname or '<empty>'}")
+            continue
+        expected = (info.get("sha256") or "").lower()
+        digest = (assets[fname].get("digest") or "").lower()
+        if not expected:
+            errors.append(f"LATEST.json missing sha256 for {fname}")
+        elif not digest.startswith("sha256:"):
+            errors.append(f"GitHub Release asset {fname} is missing sha256 digest")
+        else:
+            actual = digest.split(":", 1)[1]
+            if actual != expected:
+                errors.append(f"sha256 mismatch for {fname}: LATEST.json {expected}, GitHub {actual}")
+if errors:
+    for e in errors:
+        print(f"release: FAIL: {e}", file=sys.stderr)
+    sys.exit(1)
+print(f"release: ok: {tag} is published with {len(assets)} verified asset(s): {', '.join(sorted(assets))}")
+PY
+  exit $?
+fi
+
 # Ares fresh-read gate (W-10). Checked before the cd below, so a relative path means the caller's folder.
 ares_status=""
-head_short=$(git rev-parse HEAD 2>/dev/null | cut -c1-7)
+ares_tag_line=""
+head_full=$(git rev-parse HEAD 2>/dev/null | tr '[:upper:]' '[:lower:]')
+head_short=$(printf '%s' "$head_full" | cut -c1-7)
 receipt_valid() {
-  [ -n "$head_short" ] && [ -f "$ares_receipt" ] && [ -s "$ares_receipt" ] &&
-    grep -qiwE 'ares|red[ _-]?team' "$ares_receipt" &&
-    grep -qiF "$head_short" "$ares_receipt"
+  [ -n "$head_short" ] && [ -f "$ares_receipt" ] && [ -s "$ares_receipt" ] || return 1
+  python3 - "$ares_receipt" "$head_full" "$head_short" <<'PY'
+import pathlib, re, sys
+path = pathlib.Path(sys.argv[1])
+head_full = sys.argv[2].lower()
+head_short = sys.argv[3].lower()
+text = path.read_text(encoding="utf-8", errors="replace")
+if not re.search(r"\b(?:ares|red[ _-]?team)\b", text, re.I):
+    sys.exit(1)
+if head_short not in text.lower():
+    sys.exit(1)
+verdict_pat = r"(?i)(?:^|[^a-z])verdict\s*:"
+verdict_lines = [
+    l.strip() for l in text.splitlines()
+    if re.search(verdict_pat, l) or re.search(verdict_pat, re.sub(r"[*_`~\\]", "", l))
+]
+if len(verdict_lines) != 1:
+    sys.exit(1)
+m = re.match(r"^verdict:\s*(ready|ok|pass)\s+([0-9a-f]{7,40})\s*$", verdict_lines[0], re.I)
+if not m:
+    sys.exit(1)
+named_sha = m.group(2).lower()
+if not head_full.startswith(named_sha):
+    sys.exit(1)
+sys.exit(0)
+PY
 }
 if [ -n "$ares_receipt" ] && receipt_valid; then
   ares_status="Ares gate satisfied by review receipt: $ares_receipt"
+  ares_tag_line="W-10: Ares fresh-read receipt verified for $head_short"
 elif [ -n "$waive_reason" ]; then
   ares_status="Ares gate satisfied by operator waiver: $waive_reason"
+  ares_tag_line="W-10: waived by operator — $waive_reason"
 elif [ "$dry_run" -eq 0 ]; then
-  [ -z "$ares_receipt" ] || ares_fail "Ares receipt is missing, empty, lacks an Ares/red-team marker or does not name HEAD ${head_short:-unknown}: $ares_receipt"
+  [ -z "$ares_receipt" ] || ares_fail "Ares receipt is missing, empty, lacks an Ares/red-team marker, lacks HEAD ${head_short:-unknown}, or does not have exactly one passing verdict line (verdict: ready | ok | pass [<sha>]): $ares_receipt"
   ares_fail "no Ares fresh-read review receipt or waiver"
 fi
 
@@ -285,6 +420,23 @@ version=$(eval_field version)
 tag=$(eval_field tag)
 manifest=$(eval_field manifest)
 
+# Validate Cargo.lock stays in sync with crates/delphi-next/Cargo.toml before running the gate.
+if [ -f "$root/Cargo.lock" ] && [ -f "$root/crates/delphi-next/Cargo.toml" ]; then
+  python3 - "$root" "$version" <<'PY' || die "Cargo.lock is out of sync with crates/delphi-next/Cargo.toml" "run cargo check --workspace to refresh Cargo.lock and commit it before releasing"
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+expected = sys.argv[2]
+lock = (root / "Cargo.lock").read_text(encoding="utf-8")
+m = re.search(r'\[\[package\]\]\s+name = "delphi-next"\s+version = "([^"]+)"', lock)
+if not m:
+    print("release: could not find delphi-next version in Cargo.lock", file=sys.stderr)
+    sys.exit(1)
+if m.group(1) != expected:
+    print(f"release: Cargo.lock has delphi-next {m.group(1)}, expected {expected}", file=sys.stderr)
+    sys.exit(1)
+PY
+fi
+
 # Validate tag name with git.
 git check-ref-format "refs/tags/$tag" >/dev/null 2>&1 || die "invalid git tag name: $tag" "fix version.tag_template"
 
@@ -413,15 +565,55 @@ PY
 ) || die "artifact verification failed" "inspect the manifest and packed archive"
 
 if [ "$no_tag" -eq 0 ]; then
-  git tag -a "$tag" "$head_sha" -m "$project $version" || die "could not create tag $tag" "check git tag state"
+  tag_msg=$(printf '%s %s\n\n%s' "$project" "$version" "$ares_tag_line")
+  git tag -a "$tag" "$head_sha" -m "$tag_msg" || die "could not create tag $tag" "check git tag state"
   say "created local annotated tag $tag at ${head_sha:0:12}"
 else
   say "skipped local tag (--no-tag)"
 fi
+
+notes_file="$common/release-notes-$version.md"
+python3 - "$root/CHANGES.md" "$version" "$notes_file" <<'PY'
+import pathlib, sys
+changes = pathlib.Path(sys.argv[1])
+version = sys.argv[2]
+out = pathlib.Path(sys.argv[3])
+if not changes.is_file():
+    sys.exit(0)
+lines = changes.read_text(encoding="utf-8").splitlines()
+heading = f"## {version}"
+start = next((i + 1 for i, l in enumerate(lines) if l.strip() == heading), None)
+if start is None:
+    sys.exit(0)
+body = []
+for l in lines[start:]:
+    if l.startswith("## "):
+        break
+    body.append(l)
+out.write_text("\n".join(body).strip() + "\n", encoding="utf-8")
+PY
+
+asset_args=$(python3 - "$receipt_json" "$root" <<'PY'
+import json, pathlib, shlex, sys
+r = json.loads(sys.argv[1])
+root = pathlib.Path(sys.argv[2])
+paths = [info["file"] for info in (r.get("assets") or {}).values()]
+m = root / "target/pack/LATEST.json"
+if m.is_file():
+    paths.append(str(m))
+print(" ".join(shlex.quote(p) for p in paths))
+PY
+)
+
+q_tag=$(python3 -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' "$tag")
+q_title=$(python3 -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' "$project $version")
+q_notes=$(python3 -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' "$notes_file")
 
 say "release receipt:"
 printf '%s\n' "$receipt_json"
 echo
 say "next (NOT executed — run yourself when ready to publish):"
 echo "  git push origin $expected_branch $tag"
-echo "  # then upload the archive(s) and LATEST.json to the GitHub Release for $tag"
+echo "  gh release create $q_tag --draft --verify-tag --title $q_title --notes-file $q_notes $asset_args"
+echo "  gh release edit $q_tag --draft=false"
+echo "  scripts/release.sh --verify-published $q_tag"

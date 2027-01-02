@@ -50,7 +50,7 @@ ENTRY = ROOT / "plugins" / "ENTRY.txt"
 HOST_NAMES = {"claude-code": "Claude Code", "copilot": "Copilot CLI", "antigravity": "Antigravity"}
 
 PLUGIN = "delphi"
-SERVER = "delphi"
+SERVER = "tools"
 
 
 def mcp(tool):
